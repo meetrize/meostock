@@ -9,6 +9,7 @@ import { C06_SEED } from './seed/c06Ascend';
 import { C08_SEED } from './seed/c08Robot';
 import { C09_SEED } from './seed/c09Pcb';
 import { C10_SEED } from './seed/c10Lithography';
+import { C11_SEED } from './seed/c11OpticalComm';
 import type { IndustrialChainGraph } from './types';
 
 const STORAGE_PREFIX = 'industrial-chain.';
@@ -22,6 +23,7 @@ const SEEDS: Record<string, IndustrialChainGraph> = {
   C08: C08_SEED,
   C09: C09_SEED,
   C10: C10_SEED,
+  C11: C11_SEED,
 };
 
 export function supportedChainIds(): string[] {

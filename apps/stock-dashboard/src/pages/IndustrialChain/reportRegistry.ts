@@ -9,6 +9,7 @@ import robotChainHtml from './reports/robot-chain.html?raw';
 import cloudDcHtml from './reports/cloud-dc-chain.html?raw';
 import pcbChainHtml from './reports/pcb-chain.html?raw';
 import lithographyHtml from './reports/lithography-chain.html?raw';
+import opticalCommHtml from './reports/optical-comm-chain.html?raw';
 
 export type ChainReportMeta = {
   id: string;
@@ -54,6 +55,12 @@ const REPORTS: Record<string, ChainReportMeta> = {
     title: '光刻机（胶）产业链全景与公司关系图谱（2026-11-27）',
     publicPath: 'reports/lithography-chain.html',
     html: lithographyHtml,
+  },
+  'optical-comm-chain': {
+    id: 'optical-comm-chain',
+    title: '光通信产业链全景与关系图谱（2026-11-27）',
+    publicPath: 'reports/optical-comm-chain.html',
+    html: opticalCommHtml,
   },
 };
 

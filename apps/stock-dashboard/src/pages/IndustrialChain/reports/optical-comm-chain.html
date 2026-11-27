@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta name="data-asof" content="2026-11-27"/>
+<meta name="chain-id" content="C11"/>
+<meta name="seed-entities" content="93"/>
+
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>光通信产业链全景与关系图谱报告（2026-11-27）</title>
+<style>
+  :root{
+    --navy:#0b1b2b; --navy2:#12283d; --ink:#1c2b3a; --muted:#5b6b7c;
+    --line:#dde5ee; --bg:#f6f8fb; --card:#ffffff;
+    --cyan:#0e8ea8; --cyan-l:#e6f5f8; --gold:#b8862b; --gold-l:#fbf4e4;
+    --red:#c0392b; --red-l:#fdecea; --green:#1f7a52; --green-l:#e8f5ef;
+  }
+  *{box-sizing:border-box;}
+  html{-webkit-text-size-adjust:100%;}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:"Noto Sans CJK JP","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    line-height:1.75; font-size:16px;
+  }
+  .wrap{max-width:1120px; margin:0 auto; padding:0 20px 80px;}
+  header.hero{
+    background:linear-gradient(135deg,#0b1b2b 0%,#123249 55%,#0e5a6b 100%);
+    color:#fff; padding:52px 20px 44px; margin-bottom:34px;
+    border-bottom:3px solid var(--cyan);
+  }
+  header.hero .inner{max-width:1080px; margin:0 auto;}
+  .kicker{font-size:12px; letter-spacing:.22em; color:#7fd6e8; text-transform:uppercase; margin-bottom:14px;}
+  h1{font-size:clamp(24px,4.2vw,40px); line-height:1.3; margin:0 0 14px; font-weight:700;}
+  .sub{color:#b9cddb; font-size:clamp(13px,1.7vw,15px); max-width:820px;}
+  .meta{margin-top:20px; font-size:12.5px; color:#8fa9bb; display:flex; flex-wrap:wrap; gap:8px 22px;}
+  h2{
+    font-size:clamp(19px,2.6vw,25px); margin:52px 0 16px; padding-left:14px;
+    border-left:5px solid var(--cyan); line-height:1.4;
+  }
+  h3{font-size:clamp(16px,2.1vw,19px); margin:32px 0 10px; color:var(--navy);}
+  h4{font-size:15px; margin:22px 0 8px; color:var(--navy2);}
+  p{margin:10px 0;}
+  .lead{font-size:16.5px; color:#2b3f52;}
+  .stats{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:14px; margin:24px 0 8px;}
+  .stat{background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px;}
+  .stat .n{font-size:clamp(22px,3vw,30px); font-weight:700; color:var(--cyan); line-height:1.2;}
+  .stat .l{font-size:12.5px; color:var(--muted); margin-top:4px;}
+  .stat.red .n{color:var(--red);}
+  .stat.gold .n{color:var(--gold);}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px 22px; margin:18px 0;}
+  .callout{border-left:4px solid var(--gold); background:var(--gold-l); padding:14px 18px; border-radius:0 8px 8px 0; margin:18px 0; font-size:14.5px;}
+  .callout.cy{border-left-color:var(--cyan); background:var(--cyan-l);}
+  .callout.rd{border-left-color:var(--red); background:var(--red-l);}
+  .tbl-wrap{overflow-x:auto; -webkit-overflow-scrolling:touch; margin:14px 0 6px; border:1px solid var(--line); border-radius:10px; background:#fff;}
+  table{border-collapse:collapse; width:100%; font-size:13.5px; min-width:620px;}
+  th{background:#eef3f8; color:var(--navy); font-weight:600; text-align:left; padding:10px 12px; border-bottom:2px solid #cfdbe7; white-space:nowrap;}
+  td{padding:9px 12px; border-bottom:1px solid #edf1f6; vertical-align:top;}
+  tr:last-child td{border-bottom:none;}
+  tbody tr:nth-child(even){background:#fafcfe;}
+  .code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12.5px; color:#40566b; white-space:nowrap;}
+  .tag{display:inline-block; font-size:11px; padding:1px 7px; border-radius:20px; margin:1px 3px 1px 0; white-space:nowrap; line-height:1.7;}
+  .t-up{background:var(--red-l); color:var(--red); font-weight:600;}
+  .t-in{background:#e8f0fb; color:#245ea8;}
+  .t-out{background:var(--green-l); color:var(--green);}
+  .t-gray{background:#eef1f4; color:#5b6b7c;}
+  .t-gold{background:var(--gold-l); color:var(--gold);}
+  .chain{display:grid; gap:10px; margin:18px 0;}
+  .node{
+    display:grid; grid-template-columns:150px 1fr; gap:16px; align-items:start;
+    background:#fff; border:1px solid var(--line); border-left:4px solid var(--cyan);
+    border-radius:8px; padding:14px 16px;
+  }
+  .node .k{font-weight:700; color:var(--navy); font-size:14px;}
+  .node .k small{display:block; font-weight:400; color:var(--muted); font-size:11.5px; letter-spacing:.05em;}
+  .node .v{font-size:13.5px; color:#33475b;}
+  .node.out{border-left-color:var(--green);}
+  .node.out .k{color:var(--green);}
+  .flow{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:18px 0; font-size:13px;}
+  .flow span.pill{background:#fff; border:1px solid var(--line); border-radius:20px; padding:6px 14px; color:var(--navy);}
+  .flow span.ar{color:var(--cyan); font-weight:700;}
+  ul,ol{margin:10px 0 10px 22px; padding:0;}
+  li{margin:6px 0;}
+  .two{display:grid; grid-template-columns:1fr 1fr; gap:18px;}
+  .rel{background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px 18px;}
+  .rel h4{margin-top:0; display:flex; align-items:center; gap:8px;}
+  .rel .num{display:inline-flex; width:24px; height:24px; border-radius:50%; background:var(--navy); color:#fff; font-size:12px; align-items:center; justify-content:center; flex:0 0 auto;}
+  footer{margin-top:60px; padding-top:22px; border-top:1px solid var(--line); font-size:12px; color:var(--muted);}
+  .src{font-size:12px; color:var(--muted); margin-top:8px;}
+  @media (max-width:640px){
+    body{font-size:15px;}
+    .wrap{padding:0 14px 60px;}
+    header.hero{padding:36px 14px 30px;}
+    .node{grid-template-columns:1fr; gap:6px;}
+    .two{grid-template-columns:1fr;}
+    table{min-width:560px; font-size:12.5px;}
+    h2{margin-top:40px;}
+  }
+
+  .co{line-height:1.35;vertical-align:middle;}
+  .co-name{display:block;white-space:nowrap;line-height:1.35;font-weight:600;}
+  .co-name strong{font-weight:800;}
+  .co-code,td .code,span.code{display:block;margin-top:2px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.3;white-space:nowrap;color:var(--muted,#64748b);font-weight:400;}
+  span.co{display:inline-block;margin:2px 8px 2px 0;vertical-align:top;}
+  td .co .co-code, .co .code{display:block;}
+
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="inner">
+    <div class="kicker">Industry Chain Map · Optical Communication</div>
+    <h1>光通信产业链全景与关系图谱</h1>
+    <div class="sub">以 2026 年 11 月 27 日 A 股涨停潮为切面，拆解光通信从材料、芯片、器件、模块到设备与网络运营的完整节点，并按"输入 / 输出"两大类重构公司间关系。</div>
+    <div class="meta">
+      <span>数据基准日：2026-11-27（周五）收盘</span>
+      <span>覆盖：A 股光通信相关上市公司 70+ 家</span>
+      <span>口径：Wind 概念板块 + 申万行业 + 公告/研报交叉验证</span>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+<h2>一、核心结论</h2>
+
+<p class="lead">今天不是"某一只股票的故事"，而是<strong>政策定调、海外订单、技术代际切换</strong>三条线在同一周共振的结果。光通信已从"通信设备的一个子行业"，变成 AI 算力基础设施中<strong>价值量增速最快、供给最紧</strong>的环节之一。</p>
+
+<div class="stats">
+  <div class="stat red"><div class="n">37</div><div class="l">光通信相关涨停个股（核心口径）</div></div>
+  <div class="stat"><div class="n">1030.8 亿</div><div class="l">上述个股合计成交额</div></div>
+  <div class="stat gold"><div class="n">22.4%</div><div class="l">占全市场 439 只涨停股成交额的比重</div></div>
+  <div class="stat"><div class="n">12</div><div class="l">20cm 涨停（创业板/科创板）家数</div></div>
+</div>
+
+<div class="card">
+<h3 style="margin-top:0">三句话概括今天的涨停逻辑</h3>
+<ol>
+  <li><strong>政策端给出"量"的天花板。</strong>11 月 17 日印发、11 月 26 日公开的《新一代通信网建设实施方案》，明确到 2030 年建成新一代通信网，并首次把<strong>400Gbps 城域光传输、400Gbps 及以上骨干超高速系统、1.6Tbps 传输系统试点、万兆光网</strong>写进国家级施工图。测算未来五年带动上下游总产出约 7 万亿元。</li>
+  <li><strong>海外订单给出"价"的确定性。</strong>AAOI 与某 Tier-1 超大规模数据中心客户签署<strong>4 年 22 亿美元</strong>长协（800G 模块 + 激光二极管）；摩根大通把 2030 年光模块市场预期上调至 <strong>880 亿美元</strong>；1-10 月中国光模块出口 <strong>71.24 亿美元、同比 +67.4%</strong>，均价显著提升。</li>
+  <li><strong>技术代际给出"结构"的弹性。</strong>2026 年是 1.6T 光模块规模化商用元年，CPO/NPO 从概念进入小批量交付。价值重心由"模块组装"向上游<strong>光芯片、光引擎、高精度耦合器件、测试设备</strong>迁移——这正是今天涨停名单里 20cm 品种集中在芯片与器件端的原因。</li>
+</ol>
+</div>
+
+<h2>二、今日涨停全景：谁在涨，涨在产业链的哪一格</h2>
+
+<p>全市场 439 只涨停股中，按"光通信 / 光模块(CPO) / 光芯片 / 光纤 / 光电路交换机(OCS) / F5G / 数据中心互联"等标签筛选，并剔除仅因"激光加工""房地产""食品"等弱关联被贴标的噪声标的后，得到 <strong>37 只核心光通信涨停股</strong>。下表按产业链环节归位。</p>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th>环节</th><th>公司</th><th>涨幅</th><th>成交额(亿)</th><th>涨停归因要点</th></tr></thead>
+<tbody>
+<tr>
+  <td><strong>光芯片 / 光通信电芯片</strong><br><span class="tag t-in">输入</span></td>
+  <td><span class="co"><span class="co-name">源杰科技</span><span class="code co-code">688498.SH</span></span>；<span class="co"><span class="co-name">长光华芯</span><span class="code co-code">688048.SH</span></span>；<span class="co"><span class="co-name">仕佳光子</span><span class="code co-code">688313.SH</span></span>；<span class="co"><span class="co-name">裕太微-U</span><span class="code co-code">688515.SH</span></span>；<span class="co"><span class="co-name">优迅股份</span><span class="code co-code">688807.SH</span></span></td>
+  <td><span class="tag t-up">20cm×4</span></td>
+  <td>69.8 / 18.4 / 27.0 / 3.0 / 3.1</td>
+  <td>800G 上修带动 EML/CW 缺货；CW 光源成硅光与 CPO 刚需；国产替代窗口打开</td>
+</tr>
+<tr>
+  <td><strong>光器件 / 光组件</strong><br><span class="tag t-in">输入</span></td>
+  <td><span class="co"><span class="co-name">腾景科技</span><span class="code co-code">688195.SH</span></span>；<span class="co"><span class="co-name">长盈通</span><span class="code co-code">688143.SH</span></span>；<span class="co"><span class="co-name">福晶科技</span><span class="code co-code">002222.SZ</span></span>；<span class="co"><span class="co-name">炬光科技</span><span class="code co-code">688167.SH</span></span>；<span class="co"><span class="co-name">意华股份</span><span class="code co-code">002897.SZ</span></span>；<span class="co"><span class="co-name">科瑞技术</span><span class="code co-code">002957.SZ</span></span>；<span class="co"><span class="co-name">华盛昌</span><span class="code co-code">002980.SZ</span></span></td>
+  <td><span class="tag t-up">20cm×3</span></td>
+  <td>11.1 / 15.6 / 12.4 / — / 4.7 / 3.4 / 11.7</td>
+  <td>CPO 带动 FAU/MT-FA/高密度连接；精密光学元件、光纤阵列、测试仪器同步受益</td>
+</tr>
+<tr>
+  <td><strong>光模块 / 光互联</strong><br><span class="tag t-out">输出</span></td>
+  <td><span class="co"><span class="co-name">新易盛</span><span class="code co-code">300502.SZ</span></span>；<span class="co"><span class="co-name">剑桥科技</span><span class="code co-code">603083.SH</span></span>；<span class="co"><span class="co-name">德科立</span><span class="code co-code">688205.SH</span></span>；<span class="co"><span class="co-name">华工科技</span><span class="code co-code">000988.SZ</span></span>；<span class="co"><span class="co-name">东山精密</span><span class="code co-code">002384.SZ</span></span>；<span class="co"><span class="co-name">铭普光磁</span><span class="code co-code">002902.SZ</span></span>；<span class="co"><span class="co-name">共进股份</span><span class="code co-code">603118.SH</span></span>；<span class="co"><span class="co-name">瑞斯康达</span><span class="code co-code">603803.SH</span></span>；<span class="co"><span class="co-name">通宇通讯</span><span class="code co-code">002792.SZ</span></span></td>
+  <td><span class="tag t-up">20cm×2</span></td>
+  <td>269.2 / 37.2 / 11.7 / 36.8 / 121.8 / — / — / — / —</td>
+  <td>1.6T 规模放量、订单排至 2027 年；北美云厂商资本开支超 7400 亿美元</td>
+</tr>
+<tr>
+  <td><strong>光纤光缆 / 特种光纤</strong><br><span class="tag t-out">输出</span></td>
+  <td><span class="co"><span class="co-name">长飞光纤</span><span class="code co-code">601869.SH</span></span>；<span class="co"><span class="co-name">亨通光电</span><span class="code co-code">600487.SH</span></span>；<span class="co"><span class="co-name">烽火通信</span><span class="code co-code">600498.SH</span></span>；<span class="co"><span class="co-name">永鼎股份</span><span class="code co-code">600105.SH</span></span>；<span class="co"><span class="co-name">特发信息</span><span class="code co-code">000070.SZ</span></span>；<span class="co"><span class="co-name">通鼎互联</span><span class="code co-code">002491.SZ</span></span></td>
+  <td><span class="tag t-up">6 只 10cm</span></td>
+  <td>25.7 / 58.6 / 21.3 / 22.4 / 5.7 / 12.6</td>
+  <td>光棒供给硬约束、DCI 互联与出口量价齐升；万兆光网 + 骨干 400G 直接拉动</td>
+</tr>
+<tr>
+  <td><strong>网络设备 / 交换</strong><br><span class="tag t-out">输出</span></td>
+  <td><span class="co"><span class="co-name">紫光股份</span><span class="code co-code">000938.SZ</span></span>；<span class="co"><span class="co-name">星网锐捷</span><span class="code co-code">002396.SZ</span></span>；<span class="co"><span class="co-name">盛科通信-U</span><span class="code co-code">688702.SH</span></span>；<span class="co"><span class="co-name">长江通信</span><span class="code co-code">600345.SH</span></span>；<span class="co"><span class="co-name">智微智能</span><span class="code co-code">001339.SZ</span></span></td>
+  <td><span class="tag t-up">20cm×1</span></td>
+  <td>31.9 / 14.3 / 23.9 / 3.9 / 7.9</td>
+  <td>超节点与 OCS 光电路交换架构；交换机/路由器升级至 800G 端口</td>
+</tr>
+<tr>
+  <td><strong>PCB / 连接器 / 结构件</strong><br><span class="tag t-in">输入</span></td>
+  <td><span class="co"><span class="co-name">兴森科技</span><span class="code co-code">002436.SZ</span></span>；<span class="co"><span class="co-name">华丰科技</span><span class="code co-code">688629.SH</span></span>；<span class="co"><span class="co-name">鼎通科技</span><span class="code co-code">688668.SH</span></span></td>
+  <td><span class="tag t-up">20cm×2</span></td>
+  <td>29.8 / 36.5 / 9.8</td>
+  <td>高速铜连接与光互联并行；800G/1.6T 模块对高速 PCB、连接器用量倍增</td>
+</tr>
+<tr>
+  <td><strong>材料 / 设备 / 其他</strong><br><span class="tag t-in">输入</span></td>
+  <td><span class="co"><span class="co-name">天通股份</span><span class="code co-code">600330.SH</span></span>；<span class="co"><span class="co-name">旭光电子</span><span class="code co-code">600353.SH</span></span>；<span class="co"><span class="co-name">立昂微</span><span class="code co-code">605358.SH</span></span>；<span class="co"><span class="co-name">合锻智能</span><span class="code co-code">603011.SH</span></span>；<span class="co"><span class="co-name">华懋科技</span><span class="code co-code">603306.SH</span></span>；<span class="co"><span class="co-name">中贝通信</span><span class="code co-code">603220.SH</span></span></td>
+  <td><span class="tag t-gray">10cm</span></td>
+  <td>10.3 / 6.6 / 9.0 / 4.4 / 3.9 / 4.5</td>
+  <td>晶体/硅片/封装设备/网络工程服务，属产业链外溢受益</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p class="src">注：成交额单位为亿元；"—"表示该股未进入成交额前序列，未单独列示。涨幅结构显示 20cm 涨停集中在<strong>光芯片与光器件</strong>，10cm 涨停集中在<strong>光纤光缆与网络设备</strong>——这是资金对"上游稀缺性"与"下游确定性"的两种定价。</p>
+
+<div class="callout cy">
+<strong>一个容易被忽略的结构信号：</strong>今天成交额第一是新易盛（269 亿元），但涨停家数最多的是<strong>光芯片与光器件</strong>。这说明增量资金不是简单买"龙头",而是在沿着"模块 → 器件 → 芯片"的价值链向上寻找弹性。CPO 架构下，单台设备的光芯片与精密器件用量是传统可插拔方案的数倍，价值分配正在重排。
+</div>
+
+<h2>三、驱动拆解：政策、订单、技术三线共振</h2>
+
+<h3>3.1 政策线：把"光"写进了国家施工图</h3>
+<p>《新一代通信网建设实施方案》（工信部联通信〔2026〕267 号，2026 年 11 月 17 日印发）是本周最直接的催化。它对光通信的意义不在于"提法",而在于给出了<strong>可被设备招标直接翻译的速率指标</strong>：</p>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th>政策表述</th><th>对应的产业链环节</th><th>受益方向</th></tr></thead>
+<tbody>
+<tr><td>按需部署城域 <strong>400Gbps</strong> 光传输系统与 IP 路由器</td><td>光传输设备、相干光模块、光纤</td><td>烽火通信、中兴通讯、光迅科技</td></tr>
+<tr><td>推进 <strong>100Gbps</strong> 光网络补点建设并向边缘下沉</td><td>接入网、PON、中低速率光模块</td><td>共进股份、瑞斯康达、天邑股份类</td></tr>
+<tr><td>骨干网积极部署 <strong>400Gbps 及以上</strong>超高速光传输系统与全光交叉设备</td><td>相干光模块、WSS/ROADM、光交换</td><td>光迅科技、光库科技、腾景科技</td></tr>
+<tr><td>算力枢纽布局 <strong>400G/800Gbps</strong> 大容量传输通道，试点引入 <strong>1.6Tbps</strong> 传输系统</td><td>800G/1.6T 数通光模块、DCI</td><td>中际旭创、新易盛、长飞光纤</td></tr>
+<tr><td>开展万兆城市全域试点，扩大<strong>万兆光网</strong>覆盖</td><td>50G PON、光纤光缆、光接入器件</td><td>长飞、亨通、中天科技</td></tr>
+<tr><td>统筹推进 <strong>6G、超高速光通信</strong>核心技术攻关；加快星间光通信设备研发</td><td>光芯片、卫星激光通信</td><td>光迅科技、长光华芯、长盈通</td></tr>
+</tbody>
+</table>
+</div>
+<p>配套的《"人工智能+信息通信"创新发展实施意见（2026—2028 年）》进一步提出加速部署 400G/800G 骨干网络与万兆光网。据工信部数据，截至 9 月底我国已建成 5G 基站 525.4 万个、千兆网络能力端口超 3340 万个，6G 第一阶段技术试验任务全面完成、已形成超 300 项关键技术储备。长江证券测算"十五五"期间新一代通信网总投资约 <strong>1.3 万亿元</strong>。</p>
+
+<h3>3.2 订单线：海外长协把景气度"锁"到了 2028 年</h3>
+<ul>
+  <li><strong>AAOI 4 年 22 亿美元长协</strong>：与一家 Tier-1 超大规模数据中心客户签署，覆盖 800G 光模块及激光二极管，是"AI 光互联需求从短单转长单"的标志性事件。</li>
+  <li><strong>摩根大通上调 2030 年光模块市场预期至 880 亿美元</strong>；LightCounting 口径下 2025 年全球光模块市场 268 亿美元、同比 +74%，2026Q1 单季首破 100 亿美元、同比 +90%。</li>
+  <li><strong>1.6T 采购计划翻倍</strong>：海外科技巨头将 2026 年 1.6T 光模块采购计划从 1000 万只上调至 2000 万只；高盛将 2026 年 800G 销量预测从 2500 万只上调至 3350 万只。单台 GB200 服务器需 162 个 1.6T 模块。</li>
+  <li><strong>国内厂商订单能见度</strong>：中际旭创披露主要客户订单已下至 2027 年、部分重点客户给出 2028 年需求指引；新易盛表示 800G/1.6T 为主力产品、1.6T 已进入大规模放量、在手订单充足且无砍单。</li>
+  <li><strong>出口数据</strong>：1-10 月中国光模块出口额 71.24 亿美元、同比 +67.4%，均价显著提升，产能向东南亚出海趋势明显。</li>
+</ul>
+
+<h3>3.3 技术线：CPO/NPO 把价值推向上游</h3>
+<p>英伟达宣告 CPO 进入量产交付阶段；华为联合产业链伙伴启动 OPEN NPO 项目、发起国内首个 NPO 光互连 MSA。技术路线的变化直接改变了"谁最赚钱"：</p>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th>技术路线</th><th>形态特征</th><th>价值量迁移</th><th>核心受益环节</th></tr></thead>
+<tbody>
+<tr><td>可插拔（800G/1.6T）</td><td>模块独立、可热插拔、运维灵活</td><td>模块组装 + DSP 占比较高</td><td>中际旭创、新易盛、剑桥科技</td></tr>
+<tr><td>LPO（线性驱动可插拔）</td><td>去除 DSP，降功耗降成本</td><td>DSP 价值下降，光器件价值上升</td><td>天孚通信、太辰光、光迅科技</td></tr>
+<tr><td>NPO（近封装光学）</td><td>光引擎靠近交换芯片，保留可维护性</td><td>光引擎、FAU、ELS 价值跃升</td><td>天孚通信、仕佳光子、光迅科技</td></tr>
+<tr><td>CPO（共封装光学）</td><td>光电共封装，功耗与带宽密度最优</td><td>价值重心转向硅光芯片、光引擎、高精度耦合、封装测试</td><td>天孚通信、源杰科技、罗博特科、联讯仪器</td></tr>
+</tbody>
+</table>
+</div>
+<div class="callout">
+<strong>量价关系的关键数字：</strong>光芯片在光模块成本中的占比，随速率从低端向高端由约 <strong>30% 提升至 70%</strong>；光芯片与光模块的配比约为 <strong>1:8</strong>。这意味着光模块出货量每翻一倍，光芯片需求翻一倍，但价值额的增长更快。CW 激光器芯片市场规模预计从 2025 年约 2 亿美元增至 2030 年 101 亿美元（CAGR 约 148%）。
+</div>
+
+<h2>四、产业链全景：十三个节点，两类角色</h2>
+
+<p>按用户要求的"输入 / 输出"二分法，我把光通信产业切成两类角色：</p>
+<div class="two">
+  <div class="rel" style="border-left:4px solid #245ea8;">
+    <h4><span class="num" style="background:#245ea8;">入</span>输入侧</h4>
+    <p style="font-size:13.5px;margin-bottom:6px;"><strong>为光通信产业提供产品或服务</strong>。它的客户是光通信企业本身——材料商卖给芯片厂，芯片厂卖给器件厂，器件厂卖给模块厂，设备商卖给产线。</p>
+    <p style="font-size:13px;color:var(--muted);margin:0;">收入来自"产业内部采购"，弹性取决于扩产强度与国产替代进度。</p>
+  </div>
+  <div class="rel" style="border-left:4px solid #1f7a52;">
+    <h4><span class="num" style="background:#1f7a52;">出</span>输出侧</h4>
+    <p style="font-size:13.5px;margin-bottom:6px;"><strong>通过光通信产业对外提供产品或服务</strong>。它的客户是产业外部的运营商、云厂商、AI 算力集群、行业客户。</p>
+    <p style="font-size:13px;color:var(--muted);margin:0;">收入来自"产业外部需求"，弹性取决于资本开支周期与订单能见度。</p>
+  </div>
+</div>
+
+<h3>4.1 全景流程图</h3>
+<div class="flow">
+  <span class="pill">① 半导体材料/衬底</span><span class="ar">→</span>
+  <span class="pill">② 光芯片</span><span class="ar">→</span>
+  <span class="pill">③ 光器件/光组件</span><span class="ar">→</span>
+  <span class="pill">④ 光模块</span><span class="ar">→</span>
+  <span class="pill">⑤ 光通信设备</span><span class="ar">→</span>
+  <span class="pill">⑥ 网络/算力运营</span>
+</div>
+<div class="flow">
+  <span class="pill">⑦ 电芯片（DSP/Driver/TIA/交换）</span><span class="ar">↘</span>
+  <span class="pill">⑧ PCB/连接器/结构件</span><span class="ar">↘</span>
+  <span class="pill">⑨ 光纤预制棒→光纤→光缆</span><span class="ar">→</span>
+  <span class="pill">⑤/⑥</span>
+</div>
+<div class="flow">
+  <span class="pill">⑩ 生产/测试/封装设备</span><span class="ar">⇢</span>
+  <span class="pill">服务于 ②③④</span>
+  <span class="pill">⑪ 辅料耗材</span><span class="ar">⇢</span>
+  <span class="pill">服务于 ②③④⑧</span>
+</div>
+
+<h3>4.2 输入侧：八个节点</h3>
+
+<div class="chain">
+  <div class="node">
+    <div class="k">① 半导体材料与衬底<small>INPUT · 最上游</small></div>
+    <div class="v">
+      <strong>磷化铟(InP)/砷化镓(GaAs)衬底、高纯锗、石英砂与石英套管、光学晶体、四氯化硅。</strong><br>
+      代表公司：<span class="co"><span class="co-name">云南锗业</span><span class="code co-code">002428.SZ</span></span><span class="muted"> 光纤级锗</span>、<span class="co"><span class="co-name">有研新材</span><span class="code co-code">600206.SH</span></span>、<span class="co"><span class="co-name">三安光电</span><span class="code co-code">600703.SH</span></span><span class="muted"> 化合物半导体衬底</span>、<span class="co"><span class="co-name">海特高新</span><span class="code co-code">002023.SZ</span></span>、<span class="co"><span class="co-name">石英股份</span><span class="code co-code">603688.SH</span></span><span class="muted"> 高纯石英砂</span>、<span class="co"><span class="co-name">菲利华</span><span class="code co-code">300395.SZ</span></span><span class="muted"> 预制棒用石英套管</span>、<span class="co"><span class="co-name">飞凯材料</span><span class="code co-code">300398.SZ</span></span><span class="muted"> 光纤涂覆材料</span>、<span class="co"><span class="co-name">福晶科技</span><span class="code co-code">002222.SZ</span></span><span class="muted"> LBO/BBO 非线性晶体，全球市占领先</span>、<span class="co"><span class="co-name">天通股份</span><span class="code co-code">600330.SH</span></span><span class="muted"> 晶体材料</span>。
+    </div>
+  </div>
+  <div class="node">
+    <div class="k">② 光芯片<small>INPUT · 技术制高点</small></div>
+    <div class="v">
+      <strong>有源：</strong>DFB / EML / CW 激光器、VCSEL、探测器（PD/APD）。<strong>无源：</strong>PLC 分路器、AWG 阵列波导光栅、VOA、OSW。<br>
+      代表公司：<span class="co"><span class="co-name">源杰科技</span><span class="code co-code">688498.SH</span></span><span class="muted"> InP IDM，25G-200G EML 与高功率 CW</span>、<span class="co"><span class="co-name">长光华芯</span><span class="code co-code">688048.SH</span></span><span class="muted"> 100G EML 已批量交付</span>、<span class="co"><span class="co-name">仕佳光子</span><span class="code co-code">688313.SH</span></span><span class="muted"> AWG/PLC 全球领先 + CW DFB</span>、<span class="co"><span class="co-name">光迅科技</span><span class="code co-code">002281.SZ</span></span><span class="muted"> 芯片-器件-模块全栈</span>、<span class="co"><span class="co-name">东山精密</span><span class="code co-code">002384.SZ</span></span><span class="muted"> 旗下索尔思，200G EML 自给率近 100%</span>、<span class="co"><span class="co-name">永鼎股份</span><span class="code co-code">600105.SH</span></span><span class="muted"> 旗下芯迪光电布局 CW</span>、<span class="co"><span class="co-name">华工科技</span><span class="code co-code">000988.SZ</span></span><span class="muted"> 硅光 + 自研芯片</span>、<span class="co"><span class="co-name">三安光电</span><span class="code co-code">600703.SH</span></span>。
+      <div class="src">今天涨停：源杰科技、长光华芯、仕佳光子（均 20cm）。</div>
+    </div>
+  </div>
+  <div class="node">
+    <div class="k">⑦ 电芯片<small>INPUT · 与光芯片并列</small></div>
+    <div class="v">
+      <strong>DSP、激光驱动（Driver）、跨阻放大（TIA）、限幅放大（LA）、交换芯片、以太网 PHY、MCU。</strong><br>
+      代表公司：<span class="co"><span class="co-name">盛科通信-U</span><span class="code co-code">688702.SH</span></span><span class="muted"> 以太网交换芯片</span>、<span class="co"><span class="co-name">裕太微-U</span><span class="code co-code">688515.SH</span></span><span class="muted"> 以太网 PHY</span>、<span class="co"><span class="co-name">优迅股份</span><span class="code co-code">688807.SH</span></span><span class="muted"> 光收发芯片</span>、<span class="co"><span class="co-name">卓胜微</span><span class="code co-code">300782.SZ</span></span>、<span class="co"><span class="co-name">圣邦股份</span><span class="code co-code">300661.SZ</span></span><span class="muted"> Driver/TIA 方向</span>、<span class="co"><span class="co-name">大唐电信</span><span class="code co-code">600198.SH</span></span>。
+      <div class="src">今天涨停：盛科通信、裕太微、优迅股份（均 20cm）。</div>
+    </div>
+  </div>
+  <div class="node">
+    <div class="k">③ 光器件 / 光组件<small>INPUT · CPO 时代价值跃升</small></div>
+    <div class="v">
+      <strong>无源器件：</strong>隔离器、合束器、波分复用器(WDM)、光栅、陶瓷插芯、MT 插芯、MPO/MTP 连接器、FAU/MT-FA 光纤阵列。<strong>有源器件：</strong>TOSA/ROSA、光引擎(OE)、ELS 外置光源。<strong>调制器：</strong>铌酸锂(TFLN)薄膜调制器。<br>
+      代表公司：<span class="co"><span class="co-name">天孚通信</span><span class="code co-code">300394.SZ</span></span><span class="muted"> 光引擎与精密器件，1.6T 光引擎全球市占领先</span>、<span class="co"><span class="co-name">太辰光</span><span class="code co-code">300570.SZ</span></span><span class="muted"> MPO/MTP 与陶瓷插芯</span>、<span class="co"><span class="co-name">光库科技</span><span class="code co-code">300620.SZ</span></span><span class="muted"> 铌酸锂调制器 + FAU/MPO</span>、<span class="co"><span class="co-name">仕佳光子</span><span class="code co-code">688313.SH</span></span><span class="muted"> AWG 组件、MT-FA、FAU、MPO/MMC</span>、<span class="co"><span class="co-name">腾景科技</span><span class="code co-code">688195.SH</span></span><span class="muted"> 精密光学元件</span>、<span class="co"><span class="co-name">长盈通</span><span class="code co-code">688143.SH</span></span><span class="muted"> 特种光纤与光纤环</span>、<span class="co"><span class="co-name">东田微</span><span class="code co-code">301183.SZ</span></span>、<span class="co"><span class="co-name">致尚科技</span><span class="code co-code">301486.SZ</span></span>、<span class="co"><span class="co-name">长芯博创</span><span class="code co-code">300548.SZ</span></span>、<span class="co"><span class="co-name">炬光科技</span><span class="code co-code">688167.SH</span></span>、<span class="co"><span class="co-name">铭普光磁</span><span class="code co-code">002902.SZ</span></span>、<span class="co"><span class="co-name">中航光电</span><span class="code co-code">002179.SZ</span></span><span class="muted"> 连接器</span>。
+      <div class="src">今天涨停：腾景科技、长盈通、福晶科技、炬光科技、意华股份、科瑞技术、华盛昌。</div>
+    </div>
+  </div>
+  <div class="node">
+    <div class="k">⑨ 光纤预制棒 / 光纤<small>INPUT · 供给硬约束</small></div>
+    <div class="v">
+      <strong>光棒 → 光纤 → 光缆</strong>三段式。光棒是技术与产能的双重瓶颈，扩产周期长、客户认证慢，因此成为本轮涨价的核心。<br>
+      代表公司：<span class="co"><span class="co-name">长飞光纤</span><span class="code co-code">601869.SH</span></span><span class="muted"> 光棒/光纤/光缆份额连续 10 年全球第一</span>、<span class="co"><span class="co-name">亨通光电</span><span class="code co-code">600487.SH</span></span>、<span class="co"><span class="co-name">中天科技</span><span class="code co-code">600522.SH</span></span>、<span class="co"><span class="co-name">烽火通信</span><span class="code co-code">600498.SH</span></span>、<span class="co"><span class="co-name">永鼎股份</span><span class="code co-code">600105.SH</span></span>、<span class="co"><span class="co-name">通鼎互联</span><span class="code co-code">002491.SZ</span></span>、<span class="co"><span class="co-name">特发信息</span><span class="code co-code">000070.SZ</span></span>、<span class="co"><span class="co-name">通光线缆</span><span class="code co-code">300265.SZ</span></span>、<span class="co"><span class="co-name">杭电股份</span><span class="code co-code">603618.SH</span></span>、<span class="co"><span class="co-name">远东股份</span><span class="code co-code">600869.SH</span></span>、<span class="co"><span class="co-name">华脉科技</span><span class="code co-code">603042.SH</span></span>、<span class="co"><span class="co-name">汇源通信</span><span class="code co-code">000586.SZ</span></span>、<span class="co"><span class="co-name">长盈通</span><span class="code co-code">688143.SH</span></span><span class="muted"> 特种光纤</span>。
+      <div class="src">今天涨停：长飞光纤、亨通光电、烽火通信、永鼎股份、特发信息、通鼎互联、长盈通。</div>
+    </div>
+  </div>
+  <div class="node">
+    <div class="k">⑧ PCB / 连接器 / 结构件<small>INPUT · 高速互连配套</small></div>
+    <div class="v">
+      <strong>高速多层 PCB、HDI、覆铜板、高速背板连接器、I/O 连接器、屏蔽罩、散热件。</strong>800G/1.6T 模块对 PCB 层数、材料损耗（Df）要求显著提升，单模块价值量倍增。<br>
+      代表公司：<span class="co"><span class="co-name">东山精密</span><span class="code co-code">002384.SZ</span></span>、<span class="co"><span class="co-name">胜宏科技</span><span class="code co-code">300476.SZ</span></span>、<span class="co"><span class="co-name">兴森科技</span><span class="code co-code">002436.SZ</span></span>、<span class="co"><span class="co-name">四会富仕</span><span class="code co-code">300852.SZ</span></span>、<span class="co"><span class="co-name">科翔股份</span><span class="code co-code">300903.SZ</span></span>、<span class="co"><span class="co-name">一博科技</span><span class="code co-code">301366.SZ</span></span>、<span class="co"><span class="co-name">中航光电</span><span class="code co-code">002179.SZ</span></span>、<span class="co"><span class="co-name">华丰科技</span><span class="code co-code">688629.SH</span></span>、<span class="co"><span class="co-name">鼎通科技</span><span class="code co-code">688668.SH</span></span>、<span class="co"><span class="co-name">意华股份</span><span class="code co-code">002897.SZ</span></span>、<span class="co"><span class="co-name">瑞可达</span><span class="code co-code">688800.SH</span></span>、<span class="co"><span class="co-name">安洁科技</span><span class="code co-code">002635.SZ</span></span>。
+      <div class="src">今天涨停：东山精密、兴森科技、华丰科技、鼎通科技。</div>
+    </div>
+  </div>
+  <div class="node">
+    <div class="k">⑩ 生产 / 测试 / 封装设备<small>INPUT · 卖铲人</small></div>
+    <div class="v">
+      <strong>采样示波器、误码分析仪、时钟恢复、光模块测试仪、CoC 老化测试、KGD 分选、硅光晶圆测试、耦合封装设备、固晶机。</strong>速率每升一代，测试仪器的带宽与单价同步抬升；CPO 把测试环节从"模块级"前移到"芯片/光引擎级",测试覆盖环节增加。<br>
+      代表公司：<span class="co"><span class="co-name">联讯仪器</span><span class="code co-code">688808.SH</span></span><span class="muted"> 65GHz 示波器、1.6T 与硅光测试</span>、<span class="co"><span class="co-name">罗博特科</span><span class="code co-code">300757.SZ</span></span><span class="muted"> 硅光/CPO 封装设备</span>、<span class="co"><span class="co-name">电科思仪</span><span class="code co-code">301689.SZ</span></span>、<span class="co"><span class="co-name">鼎阳科技</span><span class="code co-code">688112.SH</span></span>、<span class="co"><span class="co-name">华盛昌</span><span class="code co-code">002980.SZ</span></span>、<span class="co"><span class="co-name">科瑞技术</span><span class="code co-code">002957.SZ</span></span>、<span class="co"><span class="co-name">合锻智能</span><span class="code co-code">603011.SH</span></span>。
+      <div class="src">今天涨停：华盛昌、科瑞技术、合锻智能。</div>
+    </div>
+  </div>
+  <div class="node">
+    <div class="k">⑪ 辅料与耗材<small>INPUT · 长尾</small></div>
+    <div class="v">
+      <strong>电子装联材料（焊锡膏/助焊剂）、光纤涂覆树脂、特种气体、光刻胶、靶材、线缆高分子材料、阻燃护套料。</strong><br>
+      代表公司：<span class="co"><span class="co-name">唯特偶</span><span class="code co-code">301319.SZ</span></span><span class="muted"> 电子装联材料</span>、<span class="co"><span class="co-name">仕佳光子</span><span class="code co-code">688313.SH</span></span><span class="muted"> 线缆高分子材料</span>、<span class="co"><span class="co-name">飞凯材料</span><span class="code co-code">300398.SZ</span></span><span class="muted"> 紫外固化光纤涂覆材料</span>、<span class="co"><span class="co-name">江化微</span><span class="code co-code">603078.SH</span></span>、<span class="co"><span class="co-name">雅克科技</span><span class="code co-code">002409.SZ</span></span><span class="muted"> 特种气体/前驱体</span>。
+    </div>
+  </div>
+</div>
+
+<h3>4.3 输出侧：五个节点</h3>
+
+<div class="chain">
+  <div class="node out">
+    <div class="k">④ 光模块 / 光互联<small>OUTPUT · 价值量最大</small></div>
+    <div class="v">
+      <strong>400G/800G/1.6T 可插拔光模块、AOC/DAC、相干模块、CPO/NPO 光引擎。</strong>直接销售给云厂商、AI 服务器厂商、通信设备商，是产业链中收入体量最大、市场最关注的环节。<br>
+      代表公司：<span class="co"><span class="co-name">中际旭创</span><span class="code co-code">300308.SZ</span></span><span class="muted"> 全球高速光模块龙头，1.6T 领先，英伟达/谷歌核心供应商</span>、<span class="co"><span class="co-name">新易盛</span><span class="code co-code">300502.SZ</span></span><span class="muted"> 800G/1.6T 主力，深度绑定海外大客户</span>、<span class="co"><span class="co-name">光迅科技</span><span class="code co-code">002281.SZ</span></span><span class="muted"> 芯片-器件-模块全栈，央企</span>、<span class="co"><span class="co-name">华工科技</span><span class="code co-code">000988.SZ</span></span><span class="muted"> 硅光 + CPO 全链条</span>、<span class="co"><span class="co-name">剑桥科技</span><span class="code co-code">603083.SH</span></span><span class="muted"> 微软合作商</span>、<span class="co"><span class="co-name">联特科技</span><span class="code co-code">301205.SZ</span></span>、<span class="co"><span class="co-name">德科立</span><span class="code co-code">688205.SH</span></span>、<span class="co"><span class="co-name">长芯博创</span><span class="code co-code">300548.SZ</span></span>、<span class="co"><span class="co-name">东山精密</span><span class="code co-code">002384.SZ</span></span>、<span class="co"><span class="co-name">铭普光磁</span><span class="code co-code">002902.SZ</span></span>、<span class="co"><span class="co-name">共进股份</span><span class="code co-code">603118.SH</span></span>、<span class="co"><span class="co-name">瑞斯康达</span><span class="code co-code">603803.SH</span></span>、<span class="co"><span class="co-name">通宇通讯</span><span class="code co-code">002792.SZ</span></span>、<span class="co"><span class="co-name">世嘉科技</span><span class="code co-code">002796.SZ</span></span>、<span class="co"><span class="co-name">华懋科技</span><span class="code co-code">603306.SH</span></span>、<span class="co"><span class="co-name">天孚通信</span><span class="code co-code">300394.SZ</span></span><span class="muted"> 光引擎形态</span>。
+      <div class="src">今天涨停：新易盛（20cm，成交 269 亿）、剑桥科技、德科立（20cm）、华工科技、东山精密、铭普光磁、共进股份、瑞斯康达、通宇通讯。</div>
+    </div>
+  </div>
+  <div class="node out">
+    <div class="k">⑤ 光通信设备<small>OUTPUT · 系统集成</small></div>
+    <div class="v">
+      <strong>OTN/WDM 光传输设备、核心路由器、数据中心交换机、OLT/ONU（PON）、全光交叉（OXC/OCS）、超节点互联设备。</strong>客户是三大运营商与云/IDC 厂商，是政策投资最直接的承接方。<br>
+      代表公司：<span class="co"><span class="co-name">中兴通讯</span><span class="code co-code">000063.SZ</span></span>、<span class="co"><span class="co-name">烽火通信</span><span class="code co-code">600498.SH</span></span>、<span class="co"><span class="co-name">紫光股份</span><span class="code co-code">000938.SZ</span></span><span class="muted"> 新华三</span>、<span class="co"><span class="co-name">星网锐捷</span><span class="code co-code">002396.SZ</span></span>、<span class="co"><span class="co-name">锐捷网络</span><span class="code co-code">301165.SZ</span></span>、<span class="co"><span class="co-name">盛科通信-U</span><span class="code co-code">688702.SH</span></span>、<span class="co"><span class="co-name">长江通信</span><span class="code co-code">600345.SH</span></span>、<span class="co"><span class="co-name">共进股份</span><span class="code co-code">603118.SH</span></span>、<span class="co"><span class="co-name">瑞斯康达</span><span class="code co-code">603803.SH</span></span>、<span class="co"><span class="co-name">智微智能</span><span class="code co-code">001339.SZ</span></span>。
+      <div class="src">今天涨停：紫光股份、星网锐捷、盛科通信（20cm）、长江通信、智微智能。</div>
+    </div>
+  </div>
+  <div class="node out">
+    <div class="k">⑥ 光纤光缆（交付形态）<small>OUTPUT · 网络资产</small></div>
+    <div class="v">
+      <strong>成缆产品、海底光缆、光电复合缆、空芯光纤、多芯光纤。</strong>注意：<em>同一家公司可能同时出现在输入侧与输出侧</em>——光棒/裸光纤作为中间品卖给同行是"输入",成缆交付运营商是"输出"。长飞、亨通、中天的收入结构中两者兼有。<br>
+      代表公司：<span class="co"><span class="co-name">长飞光纤</span><span class="code co-code">601869.SH</span></span>、<span class="co"><span class="co-name">亨通光电</span><span class="code co-code">600487.SH</span></span><span class="muted"> 海缆</span>、<span class="co"><span class="co-name">中天科技</span><span class="code co-code">600522.SH</span></span><span class="muted"> 海缆/空芯</span>、<span class="co"><span class="co-name">烽火通信</span><span class="code co-code">600498.SH</span></span>、<span class="co"><span class="co-name">永鼎股份</span><span class="code co-code">600105.SH</span></span>、<span class="co"><span class="co-name">通鼎互联</span><span class="code co-code">002491.SZ</span></span>、<span class="co"><span class="co-name">特发信息</span><span class="code co-code">000070.SZ</span></span>、<span class="co"><span class="co-name">杭电股份</span><span class="code co-code">603618.SH</span></span>、<span class="co"><span class="co-name">远东股份</span><span class="code co-code">600869.SH</span></span>。
+    </div>
+  </div>
+  <div class="node out">
+    <div class="k">⑫ 网络集成与工程服务<small>OUTPUT · 服务</small></div>
+    <div class="v">
+      <strong>通信网络规划、施工、运维、代维、数据中心布线工程、系统集成。</strong>轻资产、现金流稳定，是设备与线缆落地的"最后一公里"。<br>
+      代表公司：<span class="co"><span class="co-name">中贝通信</span><span class="code co-code">603220.SH</span></span>、<span class="co"><span class="co-name">润建股份</span><span class="code co-code">002929.SZ</span></span>、<span class="co"><span class="co-name">超讯通信</span><span class="code co-code">603322.SH</span></span>、<span class="co"><span class="co-name">宜通世纪</span><span class="code co-code">300310.SZ</span></span>。
+      <div class="src">今天涨停：中贝通信。</div>
+    </div>
+  </div>
+  <div class="node out">
+    <div class="k">⑬ 算力 / IDC / 云与终端应用<small>OUTPUT · 最终需求</small></div>
+    <div class="v">
+      <strong>智算中心、IDC 机柜、算力租赁、云服务；以及 AI 集群、5G/6G 承载、卫星互联网、激光雷达、工业光传感等终端场景。</strong>这是整条产业链的"需求源头",也是资本开支的发起方。<br>
+      代表公司：<span class="co"><span class="co-name">润泽科技</span><span class="code co-code">300442.SZ</span></span>、<span class="co"><span class="co-name">光环新网</span><span class="code co-code">300383.SZ</span></span>、<span class="co"><span class="co-name">数据港</span><span class="code co-code">603881.SH</span></span>、<span class="co"><span class="co-name">奥飞数据</span><span class="code co-code">300738.SZ</span></span>、<strong>中国移动/中国电信/中国联通</strong>；终端侧 <span class="co"><span class="co-name">移远通信</span><span class="code co-code">603236.SH</span></span><span class="muted"> 物联网模组</span>、<span class="co"><span class="co-name">广和通</span><span class="code co-code">300638.SZ</span></span>。
+      <div class="src">今天涨停：移远通信（6G/端侧 AI 关联）。</div>
+    </div>
+  </div>
+</div>
+
+<div class="callout rd">
+<strong>关于"输入/输出"的一个必要澄清：</strong>这不是会计意义上的"采购/销售",而是<strong>产业角色</strong>。一家公司可以同时是输入方和输出方（如长飞光纤既卖光棒给同行、也卖光缆给运营商；东山精密既卖 PCB/光芯片给模块厂、也卖模块给云厂商）。因此下文的归类以<strong>主要收入来源的客户属性</strong>为准，并在关系矩阵中标注其跨环节身份。
+</div>
+
+<h2>五、公司间关系：六类关系，一张矩阵</h2>
+
+<p>产业链不是一条直线，而是一张网。把这张网拆开，公司间关系可以归为六类。前两类（股权、供应）决定"谁给谁打工",后四类（认证、竞争、技术、资本）决定"谁能吃到下一轮"。</p>
+
+<div class="two">
+  <div class="rel">
+    <h4><span class="num">1</span>股权与控制关系</h4>
+    <p style="font-size:13.5px;">同一实控人、母子公司、参股。这类关系决定<strong>关联交易的边界</strong>与<strong>资源调配的方向</strong>，也常是主题行情中"补涨扩散"的路径。</p>
+  </div>
+  <div class="rel">
+    <h4><span class="num">2</span>供应关系</h4>
+    <p style="font-size:13.5px;">上游向下游交付产品，是最核心的产业关系。看供应关系，本质是看<strong>谁卡谁的脖子</strong>——紧缺环节拥有定价权。</p>
+  </div>
+  <div class="rel">
+    <h4><span class="num">3</span>客户认证与绑定关系</h4>
+    <p style="font-size:13.5px;">光通信的认证周期长（通常 6-18 个月），一旦进入供应链则<strong>粘性极强</strong>。认证本身就是护城河。</p>
+  </div>
+  <div class="rel">
+    <h4><span class="num">4</span>竞争关系</h4>
+    <p style="font-size:13.5px;">同一环节的份额争夺。竞争格局决定<strong>毛利率的天花板</strong>，也决定涨价能否传导。</p>
+  </div>
+  <div class="rel">
+    <h4><span class="num">5</span>技术协同与生态联盟</h4>
+    <p style="font-size:13.5px;">联合研发、MSA 联盟、标准制定。CPO/NPO 时代的竞争是<strong>生态对生态</strong>，不是单点对单点。</p>
+  </div>
+  <div class="rel">
+    <h4><span class="num">6</span>资本运作关系</h4>
+    <p style="font-size:13.5px;">并购、定增扩产、增持。资本动作往往<strong>领先于</strong>产能与业绩 6-12 个月，是最早的景气信号。</p>
+  </div>
+</div>
+
+<h3>5.1 关系矩阵（按关系类型）</h3>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th style="width:88px;">关系类型</th><th>A 方</th><th>B 方</th><th>关系内容</th></tr></thead>
+<tbody>
+<tr><td rowspan="5"><span class="tag t-gold">股权/控制</span></td>
+<td>烽火科技集团（中国信科）</td><td><span class="co"><span class="co-name">光迅科技</span><span class="code co-code">002281.SZ</span></span></td><td>持股 35.21%，实控人国务院国资委</td></tr>
+<tr><td>烽火科技集团（中国信科）</td><td><span class="co"><span class="co-name">烽火通信</span><span class="code co-code">600498.SH</span></span></td><td>持股 36.38%，与光迅科技为<strong>同一实控人下的兄弟公司</strong></td></tr>
+<tr><td><span class="co"><span class="co-name">长飞光纤</span><span class="code co-code">601869.SH</span></span></td><td><span class="co"><span class="co-name">长芯博创</span><span class="code co-code">300548.SZ</span></span></td><td>持股 20.00%，为控股股东及实际控制人；2026 年 11 月两日增持 4.21 亿元</td></tr>
+<tr><td><span class="co"><span class="co-name">长飞光纤</span><span class="code co-code">601869.SH</span></span></td><td><span class="co"><span class="co-name">汇源通信</span><span class="code co-code">000586.SZ</span></span></td><td>持股 2.79%，第五大股东（财务性参股）</td></tr>
+<tr><td><span class="co"><span class="co-name">中际旭创</span><span class="code co-code">300308.SZ</span></span>；<span class="co"><span class="co-name">东山精密</span><span class="code co-code">002384.SZ</span></span></td><td>成都智禾光通；索尔思光电</td><td>前者 100% 全资（光通信设备/光电子器件制造）；后者为东山精密旗下高速光芯片与模块平台</td></tr>
+
+<tr><td rowspan="11"><span class="tag t-in">供应</span></td>
+<td><span class="co"><span class="co-name">源杰科技</span><span class="code co-code">688498.SH</span></span></td><td>中际旭创、新易盛等主流光模块厂</td><td>DFB/EML/CW 激光器芯片；已实现国际前十大及国内主流模块厂批量供货，前五大客户占比约 71.8%</td></tr>
+<tr><td><span class="co"><span class="co-name">仕佳光子</span><span class="code co-code">688313.SH</span></span></td><td>主流光模块企业 / 全球布线厂商 / 国内外设备商</td><td>CWDM/LAN WDM AWG 组件、MT-FA 批量用于高速模块；MPO/MMC 通过全球主流布线厂商认证；DWDM AWG 导入设备商供应链</td></tr>
+<tr><td><span class="co"><span class="co-name">天孚通信</span><span class="code co-code">300394.SZ</span></span></td><td>头部光模块厂商；英伟达 CPO 方案</td><td>FAU、隔离器、光引擎；高速一体化光引擎全球市占领先，1.6T 光引擎已量产，CPO 配套 FAU/ELS 已批量交付</td></tr>
+<tr><td><span class="co"><span class="co-name">太辰光</span><span class="code co-code">300570.SZ</span></span></td><td>海外数据中心与布线客户</td><td>MPO/MTP 高密度连接器、陶瓷插芯、MT 插芯，产品以出口为主</td></tr>
+<tr><td><span class="co"><span class="co-name">光库科技</span><span class="code co-code">300620.SZ</span></span></td><td>中际旭创、海信宽带、烽火通信、剑桥科技</td><td>FAU/MPO、铌酸锂调制器；终端配套谷歌等国际客户 AI 服务器集群</td></tr>
+<tr><td><span class="co"><span class="co-name">长光华芯</span><span class="code co-code">688048.SH</span></span></td><td>头部光模块厂商</td><td>100G EML 已通过终端客户认证并进入供应链，200G EML 处客户验证阶段</td></tr>
+<tr><td>东山精密（索尔思）<span class="code">002384</span></td><td>北美头部算力客户</td><td>200G EML 自给率近 100%；800G 模块已批量供货，1.6T 进入批量验证</td></tr>
+<tr><td>中际旭创 / 新易盛</td><td>英伟达、谷歌、微软、Meta、亚马逊</td><td>800G/1.6T 光模块；订单已下至 2027 年，部分客户给出 2028 年指引</td></tr>
+<tr><td><span class="co"><span class="co-name">联讯仪器</span><span class="code co-code">688808.SH</span></span>；<span class="co"><span class="co-name">罗博特科</span><span class="code co-code">300757.SZ</span></span></td><td>光模块厂、光芯片厂</td><td>高速采样示波器/误码仪/CoC 老化测试；硅光与 CPO 耦合封装设备</td></tr>
+<tr><td><span class="co"><span class="co-name">石英股份</span><span class="code co-code">603688.SH</span></span>；<span class="co"><span class="co-name">菲利华</span><span class="code co-code">300395.SZ</span></span>；<span class="co"><span class="co-name">云南锗业</span><span class="code co-code">002428.SZ</span></span></td><td>长飞、亨通、中天及光芯片厂</td><td>高纯石英砂、预制棒用石英套管、光纤级锗——光棒扩产的最前置约束</td></tr>
+<tr><td>兴森科技/胜宏科技/四会富仕；华丰科技/鼎通科技/意华股份</td><td>光模块厂、通信设备厂</td><td>高速多层 PCB、HDI；高速背板与 I/O 连接器、屏蔽结构件</td></tr>
+
+<tr><td rowspan="3"><span class="tag t-gray">客户认证</span></td>
+<td>长光华芯</td><td>终端客户 → 头部模块厂</td><td>100G EML 完成终端认证后进入模块厂供应链，认证周期通常 6-18 个月</td></tr>
+<tr><td>仕佳光子</td><td>全球主流布线厂商</td><td>MPO/MMC 跳线通过认证并进入全球供应链，实现大批量持续出货</td></tr>
+<tr><td><span class="co"><span class="co-name">胜科纳米</span><span class="code co-code">688757.SH</span></span></td><td>中际旭创、中兴通讯、老鹰半导体</td><td>第三方半导体检测分析（失效/材料/可靠性），光电子器件领域收入跨越式增长</td></tr>
+
+<tr><td rowspan="4"><span class="tag t-gray">竞争</span></td>
+<td>中际旭创 / 新易盛 / 光迅科技 / 华工科技 / 剑桥科技</td><td>—</td><td>高速光模块同环节竞争；前两家在 800G/1.6T 规模交付上领先，光迅/华工以"芯片-模块一体化"差异化</td></tr>
+<tr><td>源杰科技 / 长光华芯 / 仕佳光子 / 光迅科技</td><td>—</td><td>光芯片竞争；源杰在高功率 CW 与 EML 领先，仕佳在无源 AWG/PLC 领先，长光华芯处 EML 量产爬坡</td></tr>
+<tr><td>长飞光纤 / 亨通光电 / 中天科技</td><td>—</td><td>光纤光缆"三强"寡头格局，光棒自给率是成本竞争的核心</td></tr>
+<tr><td>天孚通信 / 太辰光 / 光库科技 / 仕佳光子</td><td>—</td><td>无源器件与高密连接竞争；天孚偏光引擎与精密器件，太辰光偏 MPO/插芯，光库偏调制器</td></tr>
+
+<tr><td rowspan="3"><span class="tag t-gold">技术/生态</span></td>
+<td>华为 + 产业链伙伴</td><td>国内首个 NPO 光互连 MSA</td><td>启动 OPEN NPO 项目，推动下一代高速光互连接口标准化，国内器件与模块厂共同参与</td></tr>
+<tr><td>英伟达</td><td>CPO 生态（天孚等）</td><td>CPO 进入量产交付阶段，光引擎、FAU、外置光源(ELS)供应商随之放量</td></tr>
+<tr><td>中际旭创</td><td>重点客户</td><td>围绕 scale-out/scale-up/scale-across/scale-in 全场景联合开发 NPO、XPO，已送样</td></tr>
+
+<tr><td rowspan="4"><span class="tag t-in">资本运作</span></td>
+<td>仕佳光子</td><td>定增募资约 28 亿元</td><td>扩产光芯片、AWG 及 NPO 相关产线，是光芯片扩产进度的关键观察点</td></tr>
+<tr><td>源杰科技</td><td>42.68 亿元产业园</td><td>建设半导体科技产业园，完善"芯片设计—外延—晶圆—封测"IDM 全流程</td></tr>
+<tr><td>天孚通信</td><td>南昌新一代高速光器件项目</td><td>扩产 FAU/ELS 等 CPO 配套器件，预计 2027 年起逐步提量</td></tr>
+<tr><td>长飞光纤</td><td>增持长芯博创</td><td>2026 年 11 月 9-10 日增持 1.22%、金额约 4.21 亿元，持股升至 20%，并计划继续增持不低于 2000 万元</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>5.2 关系网络的三个"枢纽"</h3>
+<div class="card">
+<p><strong>枢纽一：中国信科（烽火科技集团）。</strong>同时控制光迅科技（35.21%）与烽火通信（36.38%）。这让"光芯片-器件-模块-传输设备"在同一实控人下形成闭环：光迅做芯片与模块，烽火做系统设备与光纤光缆。这是国内唯一具备"从芯片到整网"纵向贯通能力的央企系平台。</p>
+<p><strong>枢纽二：长飞光纤。</strong>通过 20% 控股长芯博创，把"光棒/光纤"与"光芯片/光器件/光模块"连成一体；同时参股汇源通信（2.79%），并曾收购长飞先进半导体（SiC）、宝胜海缆、奔腾激光。它是产业链中<strong>资本触角最广</strong>的节点。</p>
+<p><strong>枢纽三：中际旭创与新易盛。</strong>两者是上游所有芯片、器件、PCB、连接器厂商的"总出口"。它们的订单指引（已下至 2027 年、部分 2028 年）实际上是整条产业链的<strong>需求锚</strong>——上游扩产与否，看的是这两家的排产。</p>
+</div>
+
+<h2>六、今日涨停的五条主线</h2>
+
+<p>把 37 只涨停股按"买的是什么逻辑"重新分组，比按行业分组更有解释力。</p>
+
+<div class="tbl-wrap">
+<table>
+<thead><tr><th>主线</th><th>核心逻辑</th><th>今日涨停代表</th><th>持续性判断</th></tr></thead>
+<tbody>
+<tr>
+<td><strong>L1 光芯片国产替代</strong></td>
+<td>800G 需求上修 → EML/CW 缺货 → 国产替代窗口打开；光芯片占模块成本升至 70%</td>
+<td>源杰科技、长光华芯、仕佳光子（20cm）；裕太微、优迅股份（20cm）</td>
+<td><span class="tag t-up">强</span> 供给缺口短期难解，扩产需 12-18 个月</td>
+</tr>
+<tr>
+<td><strong>L2 CPO/NPO 器件与设备</strong></td>
+<td>CPO 量产交付 → FAU/ELS/光引擎/高精度耦合/测试设备用量倍增</td>
+<td>腾景科技、长盈通（20cm）；炬光科技、联讯仪器、罗博特科、科瑞技术、华盛昌</td>
+<td><span class="tag t-up">强</span> 但需跟踪 CPO 实际渗透率，2027 年前仍是小批量</td>
+</tr>
+<tr>
+<td><strong>L3 1.6T 模块与海外订单</strong></td>
+<td>1.6T 规模化元年 + 北美云厂商资本开支超 7400 亿美元 + AAOI 22 亿美元长协</td>
+<td>新易盛（20cm，269 亿）、剑桥科技、德科立（20cm）、华工科技、东山精密、铭普光磁</td>
+<td><span class="tag t-gold">中强</span> 订单确定但估值已高，看季度环比</td>
+</tr>
+<tr>
+<td><strong>L4 政策驱动的网络基建</strong></td>
+<td>《新一代通信网建设实施方案》→ 400G 骨干/万兆光网/1.6T 试点 → 运营商与设备商招标</td>
+<td>长飞光纤、亨通光电、烽火通信、中天科技、紫光股份、星网锐捷、盛科通信（20cm）、长江通信、中贝通信</td>
+<td><span class="tag t-gold">中长期</span> 政策落地到招标有 1-2 个季度时滞</td>
+</tr>
+<tr>
+<td><strong>L5 主题外溢</strong></td>
+<td>光通信热度扩散至晶体、硅片、封装压机、网络工程等弱关联标的</td>
+<td>天通股份、旭光电子、立昂微、合锻智能、华懋科技、智微智能</td>
+<td><span class="tag t-gray">弱</span> 缺乏直接业绩支撑，波动大</td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<div class="callout cy">
+<strong>如何用这张表做判断：</strong>L1 与 L2 是"供给约束"逻辑，看的是<strong>产能与认证进度</strong>；L3 是"订单兑现"逻辑，看的是<strong>季度收入环比与毛利率</strong>；L4 是"政策投资"逻辑，看的是<strong>运营商集采与招标节奏</strong>。三者节奏不同步，因此板块内部会出现轮动而非同涨同跌——今天的 20cm 集中在 L1/L2，正是资金选择了"弹性最大、供给最紧"的一格。
+</div>
+
+<h2>七、跟踪清单与风险</h2>
+
+<h3>7.1 五个可验证的跟踪指标</h3>
+<div class="tbl-wrap">
+<table>
+<thead><tr><th>指标</th><th>为什么重要</th><th>观察频率</th><th>关键阈值/信号</th></tr></thead>
+<tbody>
+<tr><td>1.6T 光模块月度出货与客户指引</td><td>决定 L3 主线的业绩兑现速度</td><td>月度/季报</td><td>2026 年海外采购计划 2000 万只是否继续上修</td></tr>
+<tr><td>800G 供需缺口与价格</td><td>决定模块厂与芯片厂的毛利率</td><td>月度</td><td>缺货是否从 EML 扩散至 CW、AWG</td></tr>
+<tr><td>光芯片扩产投产节奏</td><td>决定 L1 的持续性与价格弹性</td><td>季度</td><td>仕佳 28 亿定增、源杰 42.68 亿园区投产节点</td></tr>
+<tr><td>CPO/NPO 认证与渗透率</td><td>决定 L2 是从 0 到 1 还是从 1 到 10</td><td>半年</td><td>英伟达/华为方案的实际部署量、MSA 成员扩容</td></tr>
+<tr><td>运营商集采与万兆光网招标</td><td>决定 L4 的政策兑现</td><td>季度/事件</td><td>400G 骨干、50G PON 集采规模与中标份额</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>7.2 风险提示</h3>
+<ul>
+  <li><strong>估值与交易拥挤风险。</strong>光模块(CPO)指数 11 月以来多次单日涨超 5%，今日 37 只标的合计成交 1030.8 亿元，占全市场涨停股成交额 22.4%，短期情绪已处高位。</li>
+  <li><strong>技术路线替代节奏不及预期。</strong>CPO 目前仍处小批量部署，若良率、可维护性、散热问题解决慢于预期，L2 相关标的的业绩兑现会推迟。</li>
+  <li><strong>海外贸易政策风险。</strong>美国 FCC 26-50 文件相关规则已于 2026 年 10 月 13 日生效，将设备授权审查延伸至特定主体的逻辑组件。多家券商判断实际实施概率较低（北美数据中心对中国光模块供应存在依赖），但仍是尾部风险。</li>
+  <li><strong>扩产超预期导致价格回落。</strong>光棒、光芯片、模块均在扩产，若 2027 年供给集中释放而需求增速放缓，价格与毛利率可能承压。</li>
+  <li><strong>客户集中度风险。</strong>源杰科技前五大客户占比约 71.8%、第一大客户约 53.35%；模块厂对北美云厂商依赖度高，单一客户砍单影响显著。</li>
+  <li><strong>汇率与出海风险。</strong>光模块出口占比高，人民币汇率波动、东南亚产能爬坡良率均会影响盈利。</li>
+</ul>
+
+<h2>八、数据说明</h2>
+<div class="card" style="font-size:13.5px; color:#3c5063;">
+<p><strong>行情与名单口径：</strong>涨停名单取自 Wind 2026-11-27 收盘数据（全市场 439 只涨停）。光通信相关标的的筛选依据为个股所属概念板块中含"光通信 / 光模块(CPO) / 光芯片 / 光纤 / 光电路交换机(OCS) / F5G / 数据中心互联 / 高速铜连接"等标签，并人工剔除仅因"激光加工""房地产""食品加工"等弱关联被贴标、且主营业务与光通信无实质关联的标的（如京投发展、金字火腿、泰和新材、大族激光、永新光学等）。</p>
+<p><strong>概念板块名单：</strong>Wind 光通信概念 39 只、CPO 概念 41 只、光芯片概念 22 只、光纤概念 16 只，取并集后剔除噪声，形成报告覆盖的 70+ 家上市公司池。同一公司可能同时属于多个概念板块。</p>
+<p><strong>公司关系证据：</strong>股权比例取自 Wind 股东数据（截至最新披露）；供应关系、客户认证、产能规划取自公司公告与募集说明书（如仕佳光子定增问询回复、光库科技重组问询回复、新易盛/中际旭创/源杰科技生产经营情况公告）、券商深度研报（浙商证券、申万宏源、银河证券、开源证券）及公开新闻报道。</p>
+<p><strong>行业数据来源：</strong>LightCounting、Omdia、弗若斯特沙利文、中商产业研究院、高盛、摩根大通、ICC 讯石、Grand View Research，均通过公开研报与公司披露文件转引。</p>
+<p><strong>重要提示：</strong>本报告为产业链结构与关系的梳理，用于研究参考，不构成任何投资建议。文中涉及的产能、订单、市占率等数据存在口径差异，具体以公司公告为准。市场有风险，决策需独立判断。</p>
+</div>
+
+<footer>
+<p>光通信产业链全景与关系图谱报告 · 数据基准日 2026-11-27 · 覆盖 A 股光通信相关上市公司 70+ 家</p>
+<p>结构说明：输入侧 8 个节点（材料、光芯片、电芯片、光器件、光棒光纤、PCB/连接器、设备、辅料）；输出侧 5 个节点（光模块、通信设备、光纤光缆交付、工程服务、算力/应用）。关系分 6 类（股权、供应、认证、竞争、技术生态、资本运作）。</p>
+</footer>
+
+</div>
+</body>
+</html>
