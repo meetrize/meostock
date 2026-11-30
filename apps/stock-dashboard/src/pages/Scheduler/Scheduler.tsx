@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Clock, Play, RefreshCw, ToggleLeft, ToggleRight } from 'lucide-react';
+import { Clock, Play, RefreshCw, Square, ToggleLeft, ToggleRight } from 'lucide-react';
 import { Card, Loading, Empty, useToast } from '@/components/common';
 import styles from './Scheduler.module.css';
 
@@ -33,8 +33,13 @@ type JobRun = {
 type SyncProgress = {
   active?: boolean;
   phase?: string;
+  mode?: string;
+  market?: string;
+  trade_date?: string;
   done?: number;
   total?: number;
+  done_days?: number;
+  total_days?: number;
   ok_count?: number;
   failed?: number;
   tagged?: number;
@@ -57,6 +62,18 @@ type SyncProgress = {
   universe?: number;
   message?: string;
   last_error?: string | null;
+  source?: string;
+  stats?: {
+    total?: number;
+    stocks?: number;
+    source?: string;
+    by_market?: Record<string, number>;
+    backfill?: {
+      tracked?: number;
+      backfill_done?: number;
+      pending?: number;
+    };
+  };
 };
 
 function fmtTime(ts?: number | null): string {
@@ -74,6 +91,7 @@ function jobProgressKey(jobType: string): string | null {
   if (jobType === 'finance_calendar_sync') return 'cal';
   if (jobType === 'cninfo_announcement_sync') return 'cninfo';
   if (jobType === 'cninfo_announcement_impact') return 'cninfoImpact';
+  if (jobType === 'irm_qa_sync') return 'irmQa';
   return null;
 }
 
@@ -87,7 +105,9 @@ export function Scheduler() {
   const [calProgress, setCalProgress] = useState<SyncProgress | null>(null);
   const [cninfoProgress, setCninfoProgress] = useState<SyncProgress | null>(null);
   const [cninfoImpactProgress, setCninfoImpactProgress] = useState<SyncProgress | null>(null);
+  const [irmQaProgress, setIrmQaProgress] = useState<SyncProgress | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [stoppingIrm, setStoppingIrm] = useState(false);
 
   // 顶部条只给其它任务用；巨潮公告进度只画在对应任务卡片内
   const activeProgress = useMemo(() => {
@@ -105,8 +125,17 @@ export function Scheduler() {
 
   const load = useCallback(async () => {
     try {
-      const [jRes, rRes, thsRes, emRes, calRes, cninfoRes, cninfoImpactRes, cninfoStatsRes] =
-        await Promise.all([
+      const [
+        jRes,
+        rRes,
+        thsRes,
+        emRes,
+        calRes,
+        cninfoRes,
+        cninfoImpactRes,
+        cninfoStatsRes,
+        irmQaRes,
+      ] = await Promise.all([
           fetch('/api/scheduler/jobs'),
           fetch('/api/scheduler/runs?limit=30'),
           fetch('/api/scheduler/ths-concept/progress'),
@@ -115,6 +144,7 @@ export function Scheduler() {
           fetch('/api/scheduler/cninfo-announcement/progress'),
           fetch('/api/scheduler/cninfo-announcement-impact/progress'),
           fetch('/api/cninfo/stats'),
+          fetch('/api/scheduler/irm-qa/progress'),
         ]);
       const jData = await jRes.json().catch(() => ({}));
       const rData = await rRes.json().catch(() => ({}));
@@ -124,12 +154,14 @@ export function Scheduler() {
       const cninfoData = await cninfoRes.json().catch(() => ({}));
       const cninfoImpactData = await cninfoImpactRes.json().catch(() => ({}));
       const cninfoStats = await cninfoStatsRes.json().catch(() => ({}));
+      const irmQaData = await irmQaRes.json().catch(() => ({}));
       if (jData?.ok && Array.isArray(jData.jobs)) setJobs(jData.jobs);
       if (rData?.ok && Array.isArray(rData.runs)) setRuns(rData.runs);
       if (thsData?.ok) setThsProgress(thsData);
       if (emData?.ok) setEmProgress(emData);
       if (calData?.ok) setCalProgress(calData);
       if (cninfoImpactData?.ok) setCninfoImpactProgress(cninfoImpactData);
+      if (irmQaData?.ok) setIrmQaProgress(irmQaData);
       if (cninfoData?.ok) {
         const merged: SyncProgress = { ...cninfoData };
         // 用 stats 补全卡片上的全市场回填数（即使任务空闲）
@@ -190,26 +222,33 @@ export function Scheduler() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.ok) throw new Error(data?.error || data?.running || `启动失败 ${res.status}`);
       toast.success(`已启动：${job.name}`);
+      // 启动后立刻放开按钮，避免长轮询期间「停止」一直 disabled
+      setBusyId(null);
       await load();
 
       // 财经日历 / 巨潮公告 / 影响力评估：轮询进度并给出成功/失败结果提示
       if (
         job.job_type === 'finance_calendar_sync' ||
         job.job_type === 'cninfo_announcement_sync' ||
-        job.job_type === 'cninfo_announcement_impact'
+        job.job_type === 'cninfo_announcement_impact' ||
+        job.job_type === 'irm_qa_sync'
       ) {
         const progressUrl =
           job.job_type === 'cninfo_announcement_sync'
             ? '/api/scheduler/cninfo-announcement/progress'
             : job.job_type === 'cninfo_announcement_impact'
               ? '/api/scheduler/cninfo-announcement-impact/progress'
-              : '/api/scheduler/finance-calendar/progress';
+              : job.job_type === 'irm_qa_sync'
+                ? '/api/scheduler/irm-qa/progress'
+                : '/api/scheduler/finance-calendar/progress';
         const maxPoll =
           job.job_type === 'cninfo_announcement_sync'
             ? 900
             : job.job_type === 'cninfo_announcement_impact'
               ? 400
-              : 120;
+              : job.job_type === 'irm_qa_sync'
+                ? 1200
+                : 120;
         let sawActive = false;
         for (let i = 0; i < maxPoll; i += 1) {
           await new Promise((r) => setTimeout(r, 800));
@@ -219,10 +258,13 @@ export function Scheduler() {
             if (job.job_type === 'cninfo_announcement_sync') setCninfoProgress(pData);
             else if (job.job_type === 'cninfo_announcement_impact')
               setCninfoImpactProgress(pData);
+            else if (job.job_type === 'irm_qa_sync') setIrmQaProgress(pData);
             else setCalProgress(pData);
             if (pData.active) sawActive = true;
             if (sawActive && !pData.active) {
-              if (pData.phase === 'error' || pData.last_error) {
+              if (pData.phase === 'cancelled') {
+                toast.success(pData.message || '已停止');
+              } else if (pData.phase === 'error' || pData.last_error) {
                 toast.error(pData.last_error || pData.message || '同步失败');
               } else {
                 toast.success(pData.message || '同步完成');
@@ -240,6 +282,23 @@ export function Scheduler() {
     }
   };
 
+  const stopIrmQa = async () => {
+    if (stoppingIrm) return;
+    setStoppingIrm(true);
+    try {
+      const res = await fetch('/api/scheduler/irm-qa/stop', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) throw new Error(data?.error || `停止失败 ${res.status}`);
+      if (data.cancelled) toast.success(data.message || '已请求停止');
+      else toast.info(data.message || '当前无进行中的任务');
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setStoppingIrm(false);
+    }
+  };
+
   const progressFor = (jobType: string): SyncProgress | null => {
     const key = jobProgressKey(jobType);
     if (key === 'ths') return thsProgress;
@@ -247,6 +306,7 @@ export function Scheduler() {
     if (key === 'cal') return calProgress;
     if (key === 'cninfo') return cninfoProgress;
     if (key === 'cninfoImpact') return cninfoImpactProgress;
+    if (key === 'irmQa') return irmQaProgress;
     return null;
   };
 
@@ -310,7 +370,16 @@ export function Scheduler() {
           <div className={styles.jobList}>
             {jobs.map((job, index) => {
               const p = progressFor(job.job_type);
-              const running = Boolean(p?.active);
+              // 有进度接口的任务以 progress.active 为准，避免重启后库内残留 running 误显「停止」
+              const hasLiveProgress = Boolean(jobProgressKey(job.job_type));
+              const running = hasLiveProgress
+                ? Boolean(p?.active)
+                : job.last_status === 'running';
+              const statusLabel = running
+                ? 'running'
+                : job.last_status === 'running'
+                  ? 'idle'
+                  : job.last_status || 'idle';
               return (
                 <motion.div
                   key={job.id}
@@ -324,7 +393,7 @@ export function Scheduler() {
                     <div className={styles.jobMeta}>
                       <span>类型 {job.job_type}</span>
                       <span>间隔 {job.interval_minutes} 分钟</span>
-                      <span>状态 {running ? 'running' : job.last_status || 'idle'}</span>
+                      <span>状态 {statusLabel}</span>
                     </div>
                     <div className={styles.jobMeta}>
                       <span>上次 {fmtTime(job.last_run_at)}</span>
@@ -359,6 +428,66 @@ export function Scheduler() {
                         每天 03:00（同步后）对近 14 日全部待评估公告做四级影响力评估（标题全量
                         + 候选 PDF/LLM）。「立即运行」不改下次深夜排期。需已配置 AI
                         模型才做正文判定。
+                      </div>
+                    ) : null}
+                    {job.job_type === 'irm_qa_sync' ? (
+                      <div className={styles.jobHint}>
+                        每天 02:30 从全景网（ir.p5w.net）按股票回填近两年已回复问答，完成后改近 14
+                        日增量；独立库 irm_qa.db。「立即运行」不改下次排期，可随时停止。
+                      </div>
+                    ) : null}
+                    {job.job_type === 'irm_qa_sync' && p ? (
+                      <div className={running ? styles.jobProgressLive : styles.jobProgressIdle}>
+                        <div className={styles.jobProgressTitle}>
+                          {running ? '同步中' : '上次同步'}
+                          {p.market ? ` · ${p.market === 'sh' ? '上证' : p.market === 'sz' ? '深证' : p.market}` : ''}
+                          {p.trade_date ? ` · ${p.trade_date}` : ''}
+                          {typeof p.stats?.source === 'string' || p.source
+                            ? ` · 源 ${String(p.stats?.source || p.source || 'p5w')}`
+                            : ''}
+                        </div>
+                        {running && (p.current_code || p.current_name) ? (
+                          <div className={styles.jobProgressStock}>
+                            <span className={styles.jobProgressStockCode}>
+                              {p.current_code || '—'}
+                            </span>
+                            <span className={styles.jobProgressStockName}>
+                              {p.current_name || ''}
+                            </span>
+                          </div>
+                        ) : null}
+                        <div className={styles.jobProgressMeta}>
+                          本轮股 {p.done ?? p.done_days ?? 0}/
+                          {p.total ?? p.total_days ?? '—'}
+                          {typeof p.inserted === 'number' ? ` · 新增 ${p.inserted}` : ''}
+                          {typeof p.unchanged === 'number' ? ` · 跳过 ${p.unchanged}` : ''}
+                          {typeof p.stats?.total === 'number'
+                            ? ` · 库内 ${p.stats.total}`
+                            : ''}
+                          {typeof p.stats?.backfill?.backfill_done === 'number'
+                            ? ` · 已回填 ${p.stats.backfill.backfill_done} 只`
+                            : ''}
+                        </div>
+                        {running && (p.total || p.total_days) ? (
+                          <div className={styles.progressTrack}>
+                            <div
+                              className={styles.progressFill}
+                              style={{
+                                width: `${Math.min(
+                                  100,
+                                  Math.round(
+                                    (((p.done ?? p.done_days ?? 0) as number) /
+                                      ((p.total ?? p.total_days ?? 1) as number)) *
+                                      100
+                                  )
+                                )}%`,
+                              }}
+                            />
+                          </div>
+                        ) : null}
+                        {p.message ? (
+                          <div className={styles.jobProgressMsg}>{p.message}</div>
+                        ) : null}
                       </div>
                     ) : null}
                     {job.job_type === 'cninfo_announcement_impact' && p ? (
@@ -526,15 +655,27 @@ export function Scheduler() {
                       {job.enabled ? <ToggleRight size={16} /> : <ToggleLeft size={16} />}
                       {job.enabled ? '定时开' : '定时关'}
                     </button>
-                    <button
-                      type="button"
-                      className={styles.primaryBtn}
-                      disabled={busyId === job.id || Boolean(running)}
-                      onClick={() => void runJob(job)}
-                    >
-                      <Play size={14} />
-                      {running ? '同步中' : '立即运行'}
-                    </button>
+                    {job.job_type === 'irm_qa_sync' && running ? (
+                      <button
+                        type="button"
+                        className={styles.dangerBtn}
+                        disabled={stoppingIrm}
+                        onClick={() => void stopIrmQa()}
+                      >
+                        <Square size={14} fill="currentColor" />
+                        {stoppingIrm ? '停止中…' : '停止'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className={styles.primaryBtn}
+                        disabled={busyId === job.id || Boolean(running)}
+                        onClick={() => void runJob(job)}
+                      >
+                        <Play size={14} />
+                        {running ? '同步中' : '立即运行'}
+                      </button>
+                    )}
                   </div>
                 </motion.div>
               );

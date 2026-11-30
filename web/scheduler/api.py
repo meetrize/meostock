@@ -48,6 +48,9 @@ def scheduler_status() -> JSONResponse:
 @router.get("/jobs")
 def scheduler_jobs() -> JSONResponse:
     init_db()
+    # 列表前按进程内真实 running 纠正库里残留状态，避免 UI 假「同步中/停止」
+    alive = runner_mod.runtime_status().get("running_job_id")
+    jobs_mod.reconcile_orphaned_running(except_job_id=alive)
     return JSONResponse({"ok": True, "jobs": jobs_mod.list_jobs()})
 
 
@@ -117,3 +120,21 @@ def cninfo_announcement_progress() -> JSONResponse:
 @router.get("/cninfo-announcement-impact/progress")
 def cninfo_announcement_impact_progress() -> JSONResponse:
     return JSONResponse({"ok": True, **cninfo_impact_progress()})
+
+
+@router.get("/irm-qa/progress")
+def irm_qa_sync_progress() -> JSONResponse:
+    try:
+        from irm_qa.sync import get_progress as irm_progress
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"ok": True, "active": False, "message": ""})
+    return JSONResponse({"ok": True, **irm_progress()})
+
+
+@router.post("/irm-qa/stop")
+def irm_qa_sync_stop() -> JSONResponse:
+    try:
+        from irm_qa.sync import cancel_irm_qa_sync
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
+    return JSONResponse(cancel_irm_qa_sync())

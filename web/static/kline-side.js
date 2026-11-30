@@ -669,15 +669,18 @@
  * 资讯侧栏：
  * - 全部/异动/栏目：选股宝消息（不含公告 Style=3）
  * - 公告：本地巨潮库 /api/cninfo/announcements，点击打开 PDF
+ * - 问答：本地全景网库 /api/irm-qa/list
  */
 (function (global) {
   const PAGE_SIZE = 20;
   const NOTICE_PAGE = 50;
+  const QA_PAGE = 30;
   const FILTERS = [
     { id: "all", label: "全部", style: null },
     { id: "flash", label: "异动", style: 1 },
     { id: "column", label: "栏目", style: 2 },
     { id: "notice", label: "公告", style: null, source: "cninfo" },
+    { id: "qa", label: "问答", style: null, source: "irm_qa" },
   ];
 
   const esc = (s) =>
@@ -694,11 +697,15 @@
   let loadingMore = false;
   let lastKey = "";
   let lastNoticeKey = "";
+  let lastQaKey = "";
   let filterId = "all";
   let items = [];
   let notices = [];
   let noticeTotal = 0;
   let noticeOffset = 0;
+  let qaItems = [];
+  let qaTotal = 0;
+  let qaOffset = 0;
   let nextMark = "";
   let yahooSymbol = "";
   let pageSymbol = "";
@@ -781,9 +788,38 @@
   function filteredItems() {
     const f = FILTERS.find((x) => x.id === filterId) || FILTERS[0];
     if (f.id === "notice") return notices;
+    if (f.id === "qa") return qaItems;
     const base = xgbItemsNoNotice();
     if (f.style == null) return base;
     return base.filter((m) => Number(m.Style) === f.style);
+  }
+
+  /** YYYYMMDD / YYYY-MM-DD → Date（本地正午，避免时区偏移） */
+  function parseYmd(s) {
+    const digits = String(s || "").replace(/\D/g, "");
+    if (digits.length < 8) return null;
+    const y = Number(digits.slice(0, 4));
+    const m = Number(digits.slice(4, 6));
+    const d = Number(digits.slice(6, 8));
+    if (!y || !m || !d) return null;
+    const dt = new Date(y, m - 1, d, 12, 0, 0);
+    return Number.isNaN(dt.getTime()) ? null : dt;
+  }
+
+  function fmtYmdShort(s) {
+    const d = parseYmd(s);
+    if (!d) return String(s || "");
+    const now = new Date();
+    const mo = d.getMonth() + 1;
+    const day = d.getDate();
+    if (d.getFullYear() === now.getFullYear()) return `${mo}/${day}`;
+    return `${String(d.getFullYear()).slice(-2)}/${mo}/${day}`;
+  }
+
+  function clipText(s, n = 80) {
+    const t = String(s || "").replace(/\s+/g, " ").trim();
+    if (t.length <= n) return t;
+    return `${t.slice(0, n)}…`;
   }
 
   function setHtml(html) {
@@ -888,20 +924,73 @@
     </tr>`;
   }
 
-  function renderTable(list, { notice = false } = {}) {
+  function renderQaRow(item) {
+    const q = String(item?.q || "").trim() || "（无提问）";
+    const a = String(item?.a || "").trim();
+    const ymd = String(item?.trade_date || "").trim();
+    const pub = String(item?.pub_time || "").trim();
+    const tShort = fmtYmdShort(ymd);
+    const tFull = pub || ymd;
+    const id = String(item?.id || "").trim();
+    const href = (() => {
+      const code = codeOf(item?.ts_code || pageSymbol);
+      return code ? `https://ir.p5w.net/c/${code}/questionlist.shtml` : "";
+    })();
+    const titleHtml = `<button type="button" class="news-title qa-q-btn" data-qa-toggle="${esc(
+      id
+    )}" title="${esc(q)}">${esc(clipText(q, 72))}</button>`;
+    const answerHtml = a
+      ? `<div class="qa-answer" hidden data-qa-answer="${esc(id)}">
+          <div class="qa-label">答</div>
+          <div class="qa-answer-body">${esc(a)}</div>
+          ${
+            href
+              ? `<a class="qa-link" href="${esc(
+                  href
+                )}" target="_blank" rel="noopener noreferrer">全景网原文</a>`
+              : ""
+          }
+        </div>`
+      : `<div class="qa-answer" hidden data-qa-answer="${esc(
+          id
+        )}"><div class="qa-answer-body">暂无回复</div></div>`;
+    const dots = [
+      renderDot("qa", "类型：互动问答"),
+      renderDot("source", "来源：全景网"),
+      a ? renderDot("related", "已回复") : renderDot("weak", "无回复"),
+    ].join("");
+    return `<tr class="news-row qa-row" data-style="qa" data-qa-id="${esc(id)}">
+      <td class="news-col-title">
+        <div class="qa-title-row">
+          <span class="qa-label">问</span>
+          ${titleHtml}
+        </div>
+        ${answerHtml}
+      </td>
+      <td class="news-col-time" title="${esc(tFull)}">${esc(tShort)}</td>
+      <td class="news-col-dots"><div class="news-dots">${dots}</div></td>
+    </tr>`;
+  }
+
+  function renderTable(list, { notice = false, qa = false } = {}) {
+    const markTip = qa
+      ? "类型 / 来源 / 回复"
+      : notice
+        ? "类型 / 来源 / PDF"
+        : "类型 / 栏目 / 来源 / 关联";
     return `<div class="news-table-wrap">
       <table class="news-table">
         <thead>
           <tr>
-            <th class="news-col-title">标题</th>
+            <th class="news-col-title">${qa ? "问答" : "标题"}</th>
             <th class="news-col-time">时间</th>
-            <th class="news-col-dots" title="${
-              notice ? "类型 / 来源 / PDF" : "类型 / 栏目 / 来源 / 关联"
-            }">标记</th>
+            <th class="news-col-dots" title="${markTip}">标记</th>
           </tr>
         </thead>
         <tbody>${list
-          .map((row) => (notice ? renderNoticeRow(row) : renderRow(row)))
+          .map((row) =>
+            qa ? renderQaRow(row) : notice ? renderNoticeRow(row) : renderRow(row)
+          )
           .join("")}</tbody>
       </table>
     </div>`;
@@ -910,10 +999,18 @@
   function render() {
     const code = codeOf(pageSymbol);
     const isNotice = filterId === "notice";
+    const isQa = filterId === "qa";
     const list = filteredItems();
     let moreBtn = "";
     if (isNotice) {
       const canMore = notices.length < noticeTotal;
+      moreBtn = canMore
+        ? `<button type="button" class="news-more-btn" data-news-more${
+            loadingMore ? " disabled" : ""
+          }>${loadingMore ? "加载中…" : "加载更多"}</button>`
+        : "";
+    } else if (isQa) {
+      const canMore = qaItems.length < qaTotal;
       moreBtn = canMore
         ? `<button type="button" class="news-more-btn" data-news-more${
             loadingMore ? " disabled" : ""
@@ -934,18 +1031,24 @@
       ? notices.length || noticeTotal
         ? "暂无更多公告"
         : "暂无本地公告（夜间任务同步巨潮后可见）"
-      : xgbItemsNoNotice().length
-        ? "当前筛选下暂无资讯"
-        : "暂无相关资讯";
+      : isQa
+        ? qaItems.length || qaTotal
+          ? "暂无更多问答"
+          : "暂无本地问答（调度页同步全景网后可见）"
+        : xgbItemsNoNotice().length
+          ? "当前筛选下暂无资讯"
+          : "暂无相关资讯";
 
     const body =
       list.length === 0
         ? `<div class="side-empty">${emptyMsg}</div>`
-        : `${renderTable(list, { notice: isNotice })}${moreBtn}`;
+        : `${renderTable(list, { notice: isNotice, qa: isQa })}${moreBtn}`;
 
     const summary = isNotice
       ? `${esc(code || pageSymbol || "—")} · 巨潮公告 · ${noticeTotal || notices.length} 条`
-      : `${esc(code || pageSymbol || "—")} · 选股宝消息 · ${xgbItemsNoNotice().length} 条`;
+      : isQa
+        ? `${esc(code || pageSymbol || "—")} · 互动问答 · ${qaTotal || qaItems.length} 条`
+        : `${esc(code || pageSymbol || "—")} · 选股宝消息 · ${xgbItemsNoNotice().length} 条`;
 
     setHtml(`<div class="news-side-inner">
       <div class="news-side-summary">${summary}</div>
@@ -1017,6 +1120,74 @@
       if (!append) {
         renderEmpty(e?.message || "加载失败");
         lastNoticeKey = "";
+      }
+    } finally {
+      loading = false;
+      loadingMore = false;
+      if (append && root?.querySelector?.("[data-news-more]")) render();
+    }
+  }
+
+  async function fetchQa({ append = false } = {}) {
+    const symbol = getSymbol() || global.SidePanel?.getState?.()?.symbol || "";
+    const code = codeOf(symbol);
+    if (!code) {
+      lastQaKey = "";
+      qaItems = [];
+      qaTotal = 0;
+      qaOffset = 0;
+      pageSymbol = symbol;
+      renderEmpty("请选择 A 股六位代码");
+      return;
+    }
+
+    if (append) loadingMore = true;
+    else {
+      loading = true;
+      if (!root?.querySelector?.(".news-side-inner")) {
+        setHtml(`<div class="side-empty">加载问答…</div>`);
+      } else {
+        setHtml(`<div class="side-empty">加载互动问答…</div>`);
+      }
+    }
+
+    try {
+      const offset = append ? qaOffset : 0;
+      const qs = new URLSearchParams({
+        symbol: String(symbol),
+        limit: String(QA_PAGE),
+        offset: String(offset),
+      });
+      const res = await fetch(`/api/irm-qa/list?${qs}`, { cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        if (!append) {
+          renderEmpty(data?.error || `加载失败（HTTP ${res.status}）`);
+          lastQaKey = "";
+        }
+        return;
+      }
+      const batch = Array.isArray(data.items) ? data.items : [];
+      pageSymbol = symbol;
+      qaTotal = Number(data.total) || batch.length;
+      if (append) {
+        const seen = new Set(qaItems.map((x) => x.id));
+        for (const row of batch) {
+          if (row?.id && !seen.has(row.id)) {
+            qaItems.push(row);
+            seen.add(row.id);
+          }
+        }
+      } else {
+        qaItems = batch;
+        lastQaKey = code;
+      }
+      qaOffset = qaItems.length;
+      render();
+    } catch (e) {
+      if (!append) {
+        renderEmpty(e?.message || "加载失败");
+        lastQaKey = "";
       }
     } finally {
       loading = false;
@@ -1114,6 +1285,15 @@
       await fetchNotices({ append: false });
       return;
     }
+    if (id === "qa") {
+      const code = codeOf(getSymbol() || global.SidePanel?.getState?.()?.symbol || "");
+      if (code && code === lastQaKey && qaItems.length) {
+        render();
+        return;
+      }
+      await fetchQa({ append: false });
+      return;
+    }
     if (!items.length) {
       await fetchPage({ append: false });
       return;
@@ -1128,8 +1308,10 @@
     if (!code) {
       lastKey = "";
       lastNoticeKey = "";
+      lastQaKey = "";
       items = [];
       notices = [];
+      qaItems = [];
       renderEmpty("请选择 A 股六位代码");
       return;
     }
@@ -1144,6 +1326,19 @@
         return;
       }
       await fetchNotices({ append: false });
+      return;
+    }
+    if (filterId === "qa") {
+      if (
+        !force &&
+        code === lastQaKey &&
+        qaItems.length &&
+        root.querySelector(".news-side-inner")
+      ) {
+        render();
+        return;
+      }
+      await fetchQa({ append: false });
       return;
     }
     if (!force && code === lastKey && items.length && root.querySelector(".news-side-inner")) {
@@ -1161,8 +1356,10 @@
     } else {
       lastKey = "";
       lastNoticeKey = "";
+      lastQaKey = "";
       items = [];
       notices = [];
+      qaItems = [];
       nextMark = "";
       if (root && !loading) {
         const code = codeOf(symbol);
@@ -1184,10 +1381,24 @@
           void applyFilter(id);
           return;
         }
+        const qaToggle = e.target?.closest?.("[data-qa-toggle]");
+        if (qaToggle && root.contains(qaToggle)) {
+          const qid = qaToggle.getAttribute("data-qa-toggle") || "";
+          const ans = root.querySelector(`[data-qa-answer="${CSS.escape(qid)}"]`);
+          if (ans) {
+            const open = ans.hasAttribute("hidden");
+            if (open) ans.removeAttribute("hidden");
+            else ans.setAttribute("hidden", "");
+            qaToggle.classList.toggle("expanded", open);
+          }
+          return;
+        }
         const moreBtn = e.target?.closest?.("[data-news-more]");
         if (moreBtn && root.contains(moreBtn) && !loadingMore) {
           if (filterId === "notice") {
             if (notices.length < noticeTotal) void fetchNotices({ append: true });
+          } else if (filterId === "qa") {
+            if (qaItems.length < qaTotal) void fetchQa({ append: true });
           } else if (nextMark) {
             fetchPage({ mark: nextMark, append: true });
           }

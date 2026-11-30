@@ -58,6 +58,15 @@ DEFAULT_JOBS: list[dict[str, Any]] = [
         "align_next_3am": True,
     },
     {
+        "id": "irm_qa_sync",
+        "name": "沪深互动问答同步",
+        "job_type": "irm_qa_sync",
+        "enabled": 1,
+        "interval_minutes": 1440,
+        # 02:30 续跑历史回填 / 回填完成后做近几日增量
+        "align_next_230am": True,
+    },
+    {
         "id": "zt_pool_eod_snapshot",
         "name": "涨跌停盘后快照",
         "job_type": "zt_pool_eod_snapshot",
@@ -143,6 +152,13 @@ def _default_next_run(job: dict[str, Any], now: float) -> float:
             return next_3am_ts(now)
         except Exception:  # noqa: BLE001
             pass
+    if job.get("align_next_230am"):
+        try:
+            from scheduler.finance_calendar_sync import next_230am_ts
+
+            return next_230am_ts(now)
+        except Exception:  # noqa: BLE001
+            pass
     if job.get("align_zt_eod") or job.get("id") == "zt_pool_eod_snapshot":
         try:
             from zt_history.schedule import next_slot_ts
@@ -180,8 +196,12 @@ def ensure_default_jobs() -> None:
                 (job["id"],),
             ).fetchone()
             if row:
-                # 深夜对齐任务：把已有行的周期/下次运行纠正到 02:00 / 03:00
-                if job.get("align_next_2am") or job.get("align_next_3am"):
+                # 深夜对齐任务：把已有行的周期/下次运行纠正到 02:00 / 02:30 / 03:00
+                if (
+                    job.get("align_next_2am")
+                    or job.get("align_next_3am")
+                    or job.get("align_next_230am")
+                ):
                     want_interval = int(job.get("interval_minutes") or 1440)
                     want_next = _default_next_run(job, now)
                     cur_interval = int(row["interval_minutes"] or 0)
@@ -190,10 +210,14 @@ def ensure_default_jobs() -> None:
                     if cur_next is None:
                         need_fix = True
                     else:
-                        # 已对齐到目标钟点则保留；否则改到下一档深夜
                         local = time.localtime(float(cur_next))
-                        want_hour = 3 if job.get("align_next_3am") else 2
-                        if local.tm_hour != want_hour or local.tm_min != 0:
+                        if job.get("align_next_230am"):
+                            want_hour, want_min = 2, 30
+                        elif job.get("align_next_3am"):
+                            want_hour, want_min = 3, 0
+                        else:
+                            want_hour, want_min = 2, 0
+                        if local.tm_hour != want_hour or local.tm_min != want_min:
                             need_fix = True
                     if need_fix:
                         conn.execute(
@@ -224,6 +248,60 @@ def ensure_default_jobs() -> None:
                 ),
             )
         conn.commit()
+
+
+def reconcile_orphaned_running(*, except_job_id: str | None = None) -> int:
+    """清理残留 running（进程重启 / 任务已结束后库状态未回写）。
+
+    except_job_id：当前进程内真正在跑的任务，予以保留。
+    """
+    ensure_default_jobs()
+    now = time.time()
+    alive = str(except_job_id or "").strip() or None
+    cleared = 0
+    conn = get_conn()
+    with _lock:
+        if alive:
+            cur = conn.execute(
+                """
+                UPDATE scheduled_job_run
+                SET status = 'cancelled', finished_at = ?, message = ?
+                WHERE status = 'running' AND job_id != ?
+                """,
+                (now, "进程中断后清理残留 running", alive),
+            )
+        else:
+            cur = conn.execute(
+                """
+                UPDATE scheduled_job_run
+                SET status = 'cancelled', finished_at = ?, message = ?
+                WHERE status = 'running'
+                """,
+                (now, "进程中断后清理残留 running"),
+            )
+        cleared += int(cur.rowcount or 0)
+
+        if alive:
+            cur = conn.execute(
+                """
+                UPDATE scheduled_job
+                SET last_status = 'interrupted', updated_at = ?
+                WHERE last_status = 'running' AND id != ?
+                """,
+                (now, alive),
+            )
+        else:
+            cur = conn.execute(
+                """
+                UPDATE scheduled_job
+                SET last_status = 'interrupted', updated_at = ?
+                WHERE last_status = 'running'
+                """,
+                (now,),
+            )
+        cleared += int(cur.rowcount or 0)
+        conn.commit()
+    return cleared
 
 
 def list_jobs() -> list[dict[str, Any]]:
@@ -336,6 +414,13 @@ def _next_run_after_finish(job_id: str, now: float, interval_minutes: int) -> fl
             from scheduler.finance_calendar_sync import next_3am_ts
 
             return next_3am_ts(now)
+        except Exception:  # noqa: BLE001
+            pass
+    if meta.get("align_next_230am"):
+        try:
+            from scheduler.finance_calendar_sync import next_230am_ts
+
+            return next_230am_ts(now)
         except Exception:  # noqa: BLE001
             pass
     if job_id == "zt_pool_eod_snapshot":
@@ -513,17 +598,18 @@ def run_job(job_id: str, *, trigger: str = "manual") -> dict[str, Any]:
             )
             return {"ok": True, "run_id": run_id, "async": True, "result": result}
 
+        cancelled = isinstance(result, dict) and bool(result.get("cancelled"))
         _write_run_finish(
             run_id,
             job_id,
-            status="success",
-            message=f"{trigger}: 完成",
+            status="cancelled" if cancelled else "success",
+            message=f"{trigger}: {'已停止' if cancelled else '完成'}",
             result=result if isinstance(result, dict) else {"result": result},
             error=None,
             interval_minutes=interval,
             preserve_next_run=preserve_next,
         )
-        return {"ok": True, "run_id": run_id, "result": result}
+        return {"ok": True, "run_id": run_id, "result": result, "cancelled": cancelled}
     except Exception as e:  # noqa: BLE001
         _log.exception("job %s failed", job_id)
         _write_run_finish(

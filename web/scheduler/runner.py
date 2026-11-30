@@ -58,6 +58,12 @@ def _register_handlers() -> None:
             max_llm=2000,
         )
 
+    def irm_qa_handler() -> dict[str, Any]:
+        from irm_qa.sync import run_irm_qa_sync
+
+        # auto：未回填完续跑历史；完成后近几日增量
+        return run_irm_qa_sync(mode="auto")
+
     def zt_eod_handler() -> dict[str, Any]:
         from zt_history.capture import capture_eod
 
@@ -81,6 +87,7 @@ def _register_handlers() -> None:
     jobs_mod.register_handler("finance_calendar_sync", cal_handler)
     jobs_mod.register_handler("cninfo_announcement_sync", cninfo_ann_handler)
     jobs_mod.register_handler("cninfo_announcement_impact", cninfo_impact_handler)
+    jobs_mod.register_handler("irm_qa_sync", irm_qa_handler)
     jobs_mod.register_handler("zt_pool_eod_snapshot", zt_eod_handler)
     jobs_mod.register_handler("cn_daily_eod_patch", cn_daily_eod_handler)
     for _lane in ("cn", "asia", "eu", "us", "crypto"):
@@ -121,6 +128,13 @@ def start_scheduler() -> None:
     if _thread and _thread.is_alive():
         return
     _stop.clear()
+    try:
+        # 重启后内存中无任务在跑，清理上次残留 running
+        n = jobs_mod.reconcile_orphaned_running(except_job_id=None)
+        if n:
+            _log.info("reconciled %s orphaned running job/run rows", n)
+    except Exception:  # noqa: BLE001
+        _log.exception("reconcile orphaned running failed")
     _thread = threading.Thread(target=_loop, name="job-scheduler", daemon=True)
     _thread.start()
     _log.info("job scheduler started")

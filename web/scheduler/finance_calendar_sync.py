@@ -319,3 +319,13 @@ def next_2am_ts(now: float | None = None) -> float:
 def next_3am_ts(now: float | None = None) -> float:
     """本地时区下一档 03:00（公告同步后跑影响力）。"""
     return next_local_hour_ts(3, now)
+
+
+def next_230am_ts(now: float | None = None) -> float:
+    """本地时区下一档 02:30（互动问答回填，夹在公告同步与影响力之间）。"""
+    ts = now if now is not None else time.time()
+    local = datetime.fromtimestamp(ts)
+    target = local.replace(hour=2, minute=30, second=0, microsecond=0)
+    if local >= target:
+        target = target + timedelta(days=1)
+    return target.timestamp()

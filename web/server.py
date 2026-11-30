@@ -172,6 +172,27 @@ except Exception as _cninfo_exc:  # noqa: BLE001
 
     logging.getLogger("uvicorn.error").warning("cninfo announcements disabled: %s", _cninfo_exc)
 
+# 沪深互动问答（独立 irm_qa.db，不进 quote_cache）
+try:
+    from irm_qa.api import router as _irm_qa_router
+    from irm_qa.db import init_db as _irm_qa_init_db
+
+    app.include_router(_irm_qa_router)
+
+    @app.on_event("startup")
+    def _irm_qa_startup() -> None:
+        try:
+            _irm_qa_init_db()
+        except Exception as exc:  # noqa: BLE001
+            import logging
+
+            logging.getLogger("uvicorn.error").warning("irm_qa init: %s", exc)
+
+except Exception as _irm_exc:  # noqa: BLE001
+    import logging
+
+    logging.getLogger("uvicorn.error").warning("irm_qa disabled: %s", _irm_exc)
+
 # 网址收藏夹
 try:
     from favorites.api import router as _favorites_router

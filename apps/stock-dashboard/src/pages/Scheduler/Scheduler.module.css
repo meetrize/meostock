@@ -30,7 +30,8 @@
 
 .refreshBtn,
 .actionBtn,
-.primaryBtn {
+.primaryBtn,
+.dangerBtn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -56,8 +57,20 @@
   color: var(--text-primary);
 }
 
+.dangerBtn {
+  background: color-mix(in srgb, #dc2626 14%, transparent);
+  border-color: color-mix(in srgb, #dc2626 42%, var(--border-primary));
+  color: #b91c1c;
+}
+
+.dangerBtn:hover:not(:disabled) {
+  background: color-mix(in srgb, #dc2626 22%, transparent);
+  color: #991b1b;
+}
+
 .primaryBtn:disabled,
-.actionBtn:disabled {
+.actionBtn:disabled,
+.dangerBtn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -177,6 +190,27 @@
 .jobProgressTitle {
   font-weight: 600;
   margin-bottom: 2px;
+}
+
+.jobProgressStock {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 0.95rem;
+  line-height: 1.35;
+}
+
+.jobProgressStockCode {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: 0.02em;
+}
+
+.jobProgressStockName {
+  font-weight: 600;
+  color: var(--accent, #2563eb);
 }
 
 .jobProgressMeta {
