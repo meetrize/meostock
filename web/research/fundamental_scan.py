@@ -17,6 +17,7 @@ from research.fina_probe import fetch_fina_indicator, probe_fina_access, to_ts_c
 from research.kline_series import load_daily_bars
 from research.limits import tradability
 from research.rule_engine import eval_ma_above
+from research.scan_progress import emit_progress, scan_cancelled
 from research.strategy_presets import get_preset, rule_block_to_sentence
 
 _log = logging.getLogger("research.fundamental_scan")
@@ -217,15 +218,40 @@ def _map_roe_batch(codes: list[str], *, concurrency: int = 6) -> dict[str, dict[
     out: dict[str, dict[str, Any]] = {}
     if not codes:
         return out
+    total = len(codes)
+    done = 0
+    emit_progress(
+        done=0,
+        total=total,
+        stage="拉取 ROE",
+        message=f"拉取 ROE 0/{total}",
+    )
     with ThreadPoolExecutor(max_workers=max(1, min(concurrency, 12))) as pool:
         futs = {pool.submit(_fetch_roe, c): c for c in codes}
         for fut in as_completed(futs):
+            if scan_cancelled():
+                try:
+                    pool.shutdown(wait=False, cancel_futures=True)
+                except TypeError:
+                    pool.shutdown(wait=False)
+                break
+            done += 1
+            code = futs.get(fut) or ""
             try:
                 row = fut.result()
             except Exception as exc:  # noqa: BLE001
                 _log.debug("roe fetch failed: %s", exc)
-                continue
-            out[str(row.get("code"))] = row
+                row = None
+            if row:
+                out[str(row.get("code"))] = row
+            if done == 1 or done % 5 == 0 or done >= total:
+                emit_progress(
+                    done=done,
+                    total=total,
+                    stage="拉取 ROE",
+                    message=f"拉取 ROE {done}/{total}",
+                    current=str(code or ""),
+                )
     return out
 
 
@@ -233,15 +259,40 @@ def _map_growth_batch(codes: list[str], *, concurrency: int = 6) -> dict[str, di
     out: dict[str, dict[str, Any]] = {}
     if not codes:
         return out
+    total = len(codes)
+    done = 0
+    emit_progress(
+        done=0,
+        total=total,
+        stage="拉取增速",
+        message=f"拉取业绩增速 0/{total}",
+    )
     with ThreadPoolExecutor(max_workers=max(1, min(concurrency, 12))) as pool:
         futs = {pool.submit(_fetch_growth, c): c for c in codes}
         for fut in as_completed(futs):
+            if scan_cancelled():
+                try:
+                    pool.shutdown(wait=False, cancel_futures=True)
+                except TypeError:
+                    pool.shutdown(wait=False)
+                break
+            done += 1
+            code = futs.get(fut) or ""
             try:
                 row = fut.result()
             except Exception as exc:  # noqa: BLE001
                 _log.debug("growth fetch failed: %s", exc)
-                continue
-            out[str(row.get("code"))] = row
+                row = None
+            if row:
+                out[str(row.get("code"))] = row
+            if done == 1 or done % 5 == 0 or done >= total:
+                emit_progress(
+                    done=done,
+                    total=total,
+                    stage="拉取增速",
+                    message=f"拉取业绩增速 {done}/{total}",
+                    current=str(code or ""),
+                )
     return out
 
 
@@ -266,6 +317,13 @@ def run_dividend_roe_scan(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     roe_probe_n = max(20, min(int(cfg.get("roe_probe_n") or 120), 300))
     concurrency = max(1, min(int(cfg.get("concurrency") or 6), 12))
 
+    emit_progress(
+        done=0,
+        total=0,
+        hit_count=0,
+        stage="拉取股息",
+        message="拉取全市场股息数据…",
+    )
     basic = fetch_daily_basic_map()
     quotes = _quote_index()
     data_gaps: list[str] = []
@@ -581,16 +639,41 @@ def run_growth_trend_scan(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
             "data_gaps": [],
         }
 
+    total_ma = len(growth_ok)
+    done_ma = 0
+    emit_progress(
+        done=0,
+        total=total_ma,
+        hit_count=0,
+        stage="均线确认",
+        message=f"均线确认 0/{total_ma}",
+    )
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
         futs = [pool.submit(_eval_one, item) for item in growth_ok]
         for fut in as_completed(futs):
+            if scan_cancelled():
+                try:
+                    pool.shutdown(wait=False, cancel_futures=True)
+                except TypeError:
+                    pool.shutdown(wait=False)
+                break
+            done_ma += 1
             try:
                 row = fut.result()
             except Exception as exc:  # noqa: BLE001
                 _log.debug("growth eval failed: %s", exc)
-                continue
+                row = None
             if row:
                 hits.append(row)
+            if done_ma == 1 or done_ma % 5 == 0 or done_ma >= total_ma:
+                emit_progress(
+                    done=done_ma,
+                    total=total_ma,
+                    hit_count=len(hits),
+                    stage="均线确认",
+                    message=f"均线确认 {done_ma}/{total_ma} · 命中 {len(hits)}",
+                    current=str((row or {}).get("symbol") or ""),
+                )
 
     hits.sort(key=lambda x: (x.get("score") or 0), reverse=True)
     tradeable = [h for h in hits if h.get("tradeable")]

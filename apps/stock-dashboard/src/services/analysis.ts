@@ -1,15 +1,16 @@
 import type { FullQuote, TodayTimelineResponse } from 'stock-sdk';
-import {
-  getAllAShareQuotes,
-  getKlineWithIndicators,
-  getTodayTimeline,
-} from './sdk';
+import { getAllASharePreferCache } from './quoteCache';
+import { getKlineWithIndicators, getTodayTimeline } from './sdk';
 import { normalizeStockCode, parseStockCode, yearsAgoYmd } from '@/utils/format';
 
 export interface AnalysisProgress {
   completed: number;
   total: number;
   stage: string;
+  /** 已命中数量（扫描类） */
+  hitCount?: number;
+  /** 补充说明，如当前代码 */
+  detail?: string;
 }
 
 // 涨跌停幅度按板块区分：创业板/科创板 20%、北交所 30%、主板 ST 5%、其余 10%；
@@ -413,7 +414,7 @@ export async function analyzeEndOfDayStocks(
     stage: '获取行情数据',
   });
 
-  const quotes = await getAllAShareQuotes({
+  const quotes = await getAllASharePreferCache({
     batchSize: 500,
     concurrency: 4,
     onProgress: (completed, total) => {

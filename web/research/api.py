@@ -29,7 +29,14 @@ from research.pattern_events import (
     get_results as get_pattern_results,
     start_scan as start_pattern_scan,
 )
-from research.scanner_run import list_scan_templates, run_scanner
+from research.scanner_run import (
+    cancel_scanner,
+    get_scanner_job_progress,
+    get_scanner_job_result,
+    list_scan_templates,
+    run_scanner,
+    start_scanner,
+)
 from research.scorecard import build_scorecard
 from research.strategy_presets import (
     apply_param_overrides,
@@ -91,6 +98,8 @@ class ScannerRunBody(BaseModel):
     params: dict[str, Any] | None = None
     # { "volume.price_sync_rise": { require_ma20_up: false, ... }, "quote.exclude_st": { enabled: true } }
     rule_param_overrides: dict[str, Any] | None = None
+    # True：后台跑批，前端轮询 /scanner/progress + /scanner/result
+    background: bool = False
 
 
 class PatternEventsRunBody(BaseModel):
@@ -444,6 +453,14 @@ def research_scanner_templates() -> JSONResponse:
 @router.post("/scanner/run")
 def research_scanner_run(body: ScannerRunBody) -> JSONResponse:
     try:
+        if body.background:
+            payload = start_scanner(
+                body.template_id,
+                params=body.params,
+                rule_param_overrides=body.rule_param_overrides,
+            )
+            status = 200 if payload.get("ok") else 409
+            return JSONResponse(payload, status_code=status)
         return JSONResponse(
             run_scanner(
                 body.template_id,
@@ -454,6 +471,35 @@ def research_scanner_run(body: ScannerRunBody) -> JSONResponse:
     except Exception as exc:  # noqa: BLE001
         _log.exception("scanner run failed")
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=502)
+
+
+@router.get("/scanner/progress")
+def research_scanner_progress() -> JSONResponse:
+    return JSONResponse({"ok": True, "progress": get_scanner_job_progress()})
+
+
+@router.get("/scanner/result")
+def research_scanner_result(
+    run_id: str | None = Query(None, description="可选：校验是否为本次任务"),
+) -> JSONResponse:
+    result = get_scanner_job_result(run_id)
+    if result is None:
+        prog = get_scanner_job_progress()
+        if prog.get("active"):
+            return JSONResponse(
+                {"ok": False, "pending": True, "progress": prog, "error": "扫描尚未完成"},
+                status_code=202,
+            )
+        return JSONResponse(
+            {"ok": False, "error": prog.get("error") or "暂无扫描结果", "progress": prog},
+            status_code=404,
+        )
+    return JSONResponse(result)
+
+
+@router.post("/scanner/cancel")
+def research_scanner_cancel() -> JSONResponse:
+    return JSONResponse(cancel_scanner())
 
 
 @router.get("/stock/{code}/timeline")

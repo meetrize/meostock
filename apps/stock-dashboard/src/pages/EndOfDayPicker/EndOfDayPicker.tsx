@@ -785,7 +785,22 @@ function LoadingOverlay({
   progress: AnalysisProgress;
   onCancel: () => void;
 }) {
-  const percentage = progress.total > 0 ? Math.round((progress.completed / progress.total) * 100) : 0;
+  const percentage =
+    progress.total > 0
+      ? Math.min(100, Math.round((progress.completed / progress.total) * 100))
+      : 0;
+  const detailParts: string[] = [];
+  if (progress.total > 0) {
+    detailParts.push(`已处理 ${progress.completed} / ${progress.total}`);
+  } else {
+    detailParts.push('正在准备…');
+  }
+  if (typeof progress.hitCount === 'number') {
+    detailParts.push(`命中 ${progress.hitCount}`);
+  }
+  if (progress.detail) {
+    detailParts.push(progress.detail);
+  }
 
   return (
     <motion.div
@@ -826,11 +841,7 @@ function LoadingOverlay({
 
         <div className={styles.loadingStatus}>
           <p className={styles.loadingText}>{progress.stage || '正在扫描全市场股票数据...'}</p>
-          <p className={styles.loadingDetail}>
-            {progress.total > 0
-              ? `已处理 ${progress.completed} / ${progress.total}`
-              : '正在初始化连接...'}
-          </p>
+          <p className={styles.loadingDetail}>{detailParts.join(' · ')}</p>
         </div>
 
         <button className={styles.cancelAnalysisBtn} onClick={onCancel}>
@@ -1110,10 +1121,97 @@ export function EndOfDayPicker() {
           toast.warning('请至少勾选一条核心量价条件');
           return;
         }
-        const res = await fetch('/api/research/scanner/run', {
+        const startRes = await fetch('/api/research/scanner/run', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ template_id: templateId, params, rule_param_overrides }),
+          body: JSON.stringify({
+            template_id: templateId,
+            params,
+            rule_param_overrides,
+            background: true,
+          }),
+          signal: controller.signal,
+        });
+        const startData = (await startRes.json()) as {
+          ok?: boolean;
+          run_id?: string;
+          error?: string;
+          progress?: {
+            done?: number;
+            total?: number;
+            stage?: string;
+            message?: string;
+            hit_count?: number;
+            current?: string | null;
+          };
+        };
+        if (!startRes.ok || startData.ok === false) {
+          throw new Error(startData.error || '扫描启动失败');
+        }
+        const runId = startData.run_id || '';
+        const applyScannerProgress = (p?: {
+          done?: number;
+          total?: number;
+          stage?: string;
+          message?: string;
+          hit_count?: number;
+          current?: string | null;
+        }) => {
+          if (!p) return;
+          setLoadingProgress({
+            completed: Number(p.done) || 0,
+            total: Number(p.total) || 0,
+            stage: String(p.message || p.stage || `扫描「${activePreset.name}」`),
+            hitCount: typeof p.hit_count === 'number' ? p.hit_count : undefined,
+            detail: p.current ? `当前 ${p.current}` : undefined,
+          });
+        };
+        applyScannerProgress(startData.progress);
+
+        let finished = false;
+        while (!controller.signal.aborted && !finished) {
+          await new Promise((r) => window.setTimeout(r, 700));
+          if (controller.signal.aborted) break;
+          const progRes = await fetch('/api/research/scanner/progress', {
+            cache: 'no-store',
+            signal: controller.signal,
+          });
+          const progData = (await progRes.json()) as {
+            ok?: boolean;
+            progress?: {
+              active?: boolean;
+              done?: number;
+              total?: number;
+              stage?: string;
+              message?: string;
+              hit_count?: number;
+              current?: string | null;
+              error?: string | null;
+              run_id?: string | null;
+            };
+          };
+          const p = progData.progress;
+          applyScannerProgress(p);
+          if (!p?.active) {
+            finished = true;
+            if (p?.error && !String(p.message || '').includes('完成')) {
+              throw new Error(p.error);
+            }
+          }
+        }
+
+        if (controller.signal.aborted) {
+          try {
+            await fetch('/api/research/scanner/cancel', { method: 'POST' });
+          } catch {
+            /* ignore */
+          }
+          throw new DOMException('Aborted', 'AbortError');
+        }
+
+        const resultQs = runId ? `?run_id=${encodeURIComponent(runId)}` : '';
+        const res = await fetch(`/api/research/scanner/result${resultQs}`, {
+          cache: 'no-store',
           signal: controller.signal,
         });
         const data = (await res.json()) as {
@@ -1125,12 +1223,22 @@ export function EndOfDayPicker() {
           hit_count?: number;
           data_gaps?: string[];
           degraded?: boolean;
+          cancelled?: boolean;
         };
         if (!res.ok || data.ok === false) {
           throw new Error(data.error || '扫描失败');
         }
+        if (data.cancelled) {
+          toast.info('已取消分析');
+          return;
+        }
         const mapped = (data.results || []).map(mapScannerHitToStock);
-        setLoadingProgress({ completed: 1, total: 1, stage: '扫描完成' });
+        setLoadingProgress({
+          completed: 1,
+          total: 1,
+          stage: '扫描完成',
+          hitCount: data.hit_count ?? mapped.length,
+        });
         if (data.degraded || (data.data_gaps && data.data_gaps.length > 0)) {
           toast.info(data.data_gaps?.[0] || '本次扫描存在数据降级');
         }
@@ -1168,6 +1276,8 @@ export function EndOfDayPicker() {
 
   const handleCancelAnalysis = useCallback(() => {
     abortRef.current?.abort();
+    // 后台扫描任务需显式取消，否则会继续跑完
+    void fetch('/api/research/scanner/cancel', { method: 'POST' }).catch(() => undefined);
   }, []);
 
   // 加入自选（默认理由=当前策略名）

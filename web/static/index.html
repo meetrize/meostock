@@ -180,6 +180,11 @@
     }
     a.tb-tool { box-sizing: border-box; }
     .tb-tool:hover { color: var(--text); background: var(--btn-active-bg); }
+    .tb-tool.on {
+      color: var(--accent);
+      background: var(--btn-active-bg);
+      font-weight: 650;
+    }
     .tb-tool:disabled {
       opacity: 0.45;
       cursor: not-allowed;
@@ -1120,6 +1125,10 @@
         </button>
         <span class="tb-price" id="tbPrice">--</span>
         <span class="tb-change" id="tbChange">--</span>
+        <button type="button" class="tb-tool" id="btnWatchlist" title="加入自选">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
+          <span class="label" id="btnWatchlistLabel">自选</span>
+        </button>
       </div>
       <div class="tb-periods" id="periods" title="分时 / 周期">
         <button type="button" data-period="fs" title="当日分时">分时</button>
@@ -2792,6 +2801,7 @@
     let chart = null;
     let pollTimer = null;
     let currentSymbol = "600036";
+    let currentPrice = null;
     let currentName = "";
     let mainIndicators = ["MA"];
     let subIndicators = {}; // name -> paneId
@@ -4905,20 +4915,38 @@
       return null;
     }
 
-    function batchAddPasteToWatchlist(codes) {
-      const KEY = "watchlist.groups";
+    const WATCHLIST_KEY = "watchlist.groups";
+
+    function readWatchlistGroups() {
       let groups = null;
       try {
-        groups = JSON.parse(localStorage.getItem(KEY) || "null");
+        groups = JSON.parse(localStorage.getItem(WATCHLIST_KEY) || "null");
       } catch (_) {
         groups = null;
       }
       const now = Date.now();
       if (!Array.isArray(groups) || !groups.length) {
-        groups = [{ id: "default", name: "默认分组", codes: [], createdAt: now, updatedAt: now }];
+        groups = [{ id: "default", name: "默认分组", codes: [], itemMeta: {}, createdAt: now, updatedAt: now }];
       }
+      return groups;
+    }
+
+    function writeWatchlistGroups(groups) {
+      localStorage.setItem(WATCHLIST_KEY, JSON.stringify(groups));
+    }
+
+    function isInWatchlist(code) {
+      if (!code) return false;
+      const groups = readWatchlistGroups();
+      return groups.some((g) => Array.isArray(g.codes) && g.codes.includes(code));
+    }
+
+    function batchAddPasteToWatchlist(codes) {
+      const groups = readWatchlistGroups();
+      const now = Date.now();
       const group = groups.find((g) => g.id === "default") || groups[0];
       if (!Array.isArray(group.codes)) group.codes = [];
+      if (!group.itemMeta || typeof group.itemMeta !== "object") group.itemMeta = {};
       let added = 0;
       let already = 0;
       for (const code of codes) {
@@ -4928,17 +4956,120 @@
           continue;
         }
         group.codes.push(code);
+        group.itemMeta[code] = {
+          addedAt: now,
+          reason: "批量粘贴加入",
+          addedPrice: null,
+        };
         added += 1;
       }
       if (added > 0) {
         group.updatedAt = now;
         try {
-          localStorage.setItem(KEY, JSON.stringify(groups));
+          writeWatchlistGroups(groups);
         } catch (e) {
           return { added: 0, already, error: e?.message || String(e) };
         }
       }
       return { added, already, error: null };
+    }
+
+    function currentWatchlistCode() {
+      return toWatchlistCode({ symbol: currentSymbol });
+    }
+
+    function addCurrentToWatchlist() {
+      const code = currentWatchlistCode();
+      if (!code) return { ok: false, error: "unsupported" };
+      if (isInWatchlist(code)) return { ok: true, already: true, code };
+      const groups = readWatchlistGroups();
+      const now = Date.now();
+      const group = groups.find((g) => g.id === "default") || groups[0];
+      if (!Array.isArray(group.codes)) group.codes = [];
+      if (!group.itemMeta || typeof group.itemMeta !== "object") group.itemMeta = {};
+      group.codes.push(code);
+      const price =
+        currentPrice != null && Number.isFinite(currentPrice) && currentPrice > 0
+          ? currentPrice
+          : null;
+      group.itemMeta[code] = {
+        addedAt: now,
+        reason: "K线页加入",
+        addedPrice: price,
+      };
+      group.updatedAt = now;
+      try {
+        writeWatchlistGroups(groups);
+      } catch (e) {
+        return { ok: false, error: e?.message || String(e), code };
+      }
+      return { ok: true, already: false, code };
+    }
+
+    function removeCurrentFromWatchlist() {
+      const code = currentWatchlistCode();
+      if (!code) return { ok: false, error: "unsupported" };
+      const groups = readWatchlistGroups();
+      let changed = false;
+      const now = Date.now();
+      for (const group of groups) {
+        if (!Array.isArray(group.codes) || !group.codes.includes(code)) continue;
+        group.codes = group.codes.filter((c) => c !== code);
+        if (group.itemMeta) delete group.itemMeta[code];
+        group.updatedAt = now;
+        changed = true;
+      }
+      if (!changed) return { ok: true, missing: true, code };
+      try {
+        writeWatchlistGroups(groups);
+      } catch (e) {
+        return { ok: false, error: e?.message || String(e), code };
+      }
+      return { ok: true, missing: false, code };
+    }
+
+    function syncWatchlistBtn() {
+      const btn = document.getElementById("btnWatchlist");
+      const label = document.getElementById("btnWatchlistLabel");
+      if (!btn) return;
+      const code = currentWatchlistCode();
+      if (!code) {
+        btn.disabled = true;
+        btn.classList.remove("on");
+        btn.title = "当前标的暂不支持加入自选";
+        if (label) label.textContent = "自选";
+        return;
+      }
+      btn.disabled = false;
+      const on = isInWatchlist(code);
+      btn.classList.toggle("on", on);
+      btn.title = on ? "已在自选，点击移除" : "加入自选";
+      if (label) label.textContent = on ? "已自选" : "自选";
+    }
+
+    function toggleWatchlistFromToolbar() {
+      const code = currentWatchlistCode();
+      if (!code) {
+        setStatus("当前标的暂不支持加入自选");
+        return;
+      }
+      const name = currentName || code;
+      if (isInWatchlist(code)) {
+        const result = removeCurrentFromWatchlist();
+        if (!result.ok) {
+          setStatus(`移出自选失败：${result.error || "未知错误"}`);
+          return;
+        }
+        setStatus(`已将 ${name} 移出自选`);
+      } else {
+        const result = addCurrentToWatchlist();
+        if (!result.ok) {
+          setStatus(`加入自选失败：${result.error || "未知错误"}`);
+          return;
+        }
+        setStatus(result.already ? `${name} 已在自选中` : `已将 ${name} 加入自选`);
+      }
+      syncWatchlistBtn();
     }
 
     let pasteToastTimer = 0;
@@ -5774,16 +5905,19 @@
       const sign = change >= 0 ? "+" : "";
       const code = q.code || symbol;
       currentName = q.name || "";
+      const px = Number(q.price);
+      currentPrice = Number.isFinite(px) ? px : null;
       document.getElementById("stockName").textContent = q.name || "--";
       const priceEl = document.getElementById("tbPrice");
       const changeEl = document.getElementById("tbChange");
       priceEl.className = `tb-price ${cls}`;
       changeEl.className = `tb-change ${cls}`;
-      priceEl.textContent = Number(q.price).toFixed(2);
+      priceEl.textContent = currentPrice != null ? currentPrice.toFixed(2) : "--";
       changeEl.textContent = `${sign}${change.toFixed(2)} (${sign}${pct.toFixed(2)}%)`;
-      document.title = `${q.name || code} ${Number(q.price).toFixed(2)} · K线`;
+      document.title = `${q.name || code} ${currentPrice != null ? currentPrice.toFixed(2) : "--"} · K线`;
       // 名称到位后刷新 ST 等涨跌幅档位着色
       refreshCandleStatus();
+      syncWatchlistBtn();
     }
 
     function createInd(name, isStack, paneId) {
@@ -7517,6 +7651,7 @@
         clearZtReasonTags();
       }
       currentSymbol = symbol;
+      syncWatchlistBtn();
       hideCandleTip();
       if (!skipUrlSync) syncUrl(symbol, currentPeriod, !pushUrl);
       try {
@@ -7598,6 +7733,12 @@
     });
     document.getElementById("btnLoadHistory").addEventListener("click", () => {
       void loadOlderHistoryManual();
+    });
+    document.getElementById("btnWatchlist")?.addEventListener("click", () => {
+      toggleWatchlistFromToolbar();
+    });
+    window.addEventListener("storage", (e) => {
+      if (e.key === null || e.key === WATCHLIST_KEY) syncWatchlistBtn();
     });
     document.getElementById("btnCompare").addEventListener("click", openCompareModal);
     document.getElementById("btnPasteResolve")?.addEventListener("click", () => {

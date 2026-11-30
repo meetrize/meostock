@@ -13,6 +13,14 @@ from research.fina_probe import probe_fina_access
 from research.kline_series import load_daily_bars
 from research.limits import tradability
 from research.rule_engine import evaluate_rules_on_bars
+from research.scan_progress import (
+    cancel_scan as cancel_scanner_job,
+    emit_progress,
+    get_progress as get_scanner_progress,
+    get_result as get_scanner_result,
+    scan_cancelled,
+    start_scan_job,
+)
 from research.strategy_presets import apply_param_overrides, get_preset, rule_block_to_sentence
 from research.valuation import build_universe_stats, score_valuation
 
@@ -209,18 +217,39 @@ def _run_valuation_scanner(tmpl: dict[str, Any], cfg: dict[str, Any]) -> dict[st
 
     hits: list[dict[str, Any]] = []
     scanned = 0
-    for q in quotes:
+    # 估值扫描在内存里很快，仍按批上报，避免前端一直停在 0%
+    candidates = [
+        q
+        for q in quotes
+        if str(q.get("code") or "")
+        and not (exclude_st and _is_st(str(q.get("name") or "")))
+        and (_f(q.get("pe")) is not None or _f(q.get("pb")) is not None)
+    ]
+    total = len(candidates)
+    emit_progress(
+        done=0,
+        total=total,
+        hit_count=0,
+        stage="估值筛选",
+        message=f"估值筛选 0/{total}",
+    )
+    for q in candidates:
+        if scan_cancelled():
+            break
         name = str(q.get("name") or "")
         code = str(q.get("code") or "")
-        if not code:
-            continue
-        if exclude_st and _is_st(name):
-            continue
         pe = _f(q.get("pe"))
         pb = _f(q.get("pb"))
-        if pe is None and pb is None:
-            continue
         scanned += 1
+        if scanned == 1 or scanned % 200 == 0 or scanned >= total:
+            emit_progress(
+                done=scanned,
+                total=total,
+                hit_count=len(hits),
+                stage="估值筛选",
+                message=f"估值筛选 {scanned}/{total}",
+                current=code,
+            )
         val = score_valuation(pe, pb, universe)
         pe_pct = val.get("pe_percentile")
         pb_pct = val.get("pb_percentile")
@@ -407,6 +436,14 @@ def _run_tech_rules_scanner(tmpl: dict[str, Any], cfg: dict[str, Any]) -> dict[s
     hits: list[dict[str, Any]] = []
     scanned = 0
     kline_ok = 0
+    total = len(universe)
+    emit_progress(
+        done=0,
+        total=total,
+        hit_count=0,
+        stage="日K规则扫描",
+        message=f"日K规则扫描 0/{total}",
+    )
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
         futs = [
             pool.submit(
@@ -419,16 +456,31 @@ def _run_tech_rules_scanner(tmpl: dict[str, Any], cfg: dict[str, Any]) -> dict[s
             for q in universe
         ]
         for fut in as_completed(futs):
+            if scan_cancelled():
+                try:
+                    pool.shutdown(wait=False, cancel_futures=True)
+                except TypeError:
+                    pool.shutdown(wait=False)
+                break
             scanned += 1
             try:
                 row = fut.result()
             except Exception as exc:  # noqa: BLE001
                 _log.debug("tech eval failed: %s", exc)
-                continue
-            if row is None:
-                continue
-            kline_ok += 1
-            hits.append(row)
+                row = None
+            if row is not None:
+                kline_ok += 1
+                hits.append(row)
+            if scanned == 1 or scanned % 5 == 0 or scanned >= total:
+                code = str((row or {}).get("symbol") or "")
+                emit_progress(
+                    done=scanned,
+                    total=total,
+                    hit_count=len(hits),
+                    stage="日K规则扫描",
+                    message=f"日K规则扫描 {scanned}/{total} · 命中 {len(hits)}",
+                    current=code or None,
+                )
 
     hits.sort(key=lambda x: (x.get("score") or 0), reverse=True)
     tradeable = [h for h in hits if h.get("tradeable")]
@@ -519,6 +571,9 @@ def run_scanner(
     if rule_param_overrides:
         cfg["_rule_param_overrides"] = rule_param_overrides
 
+    label = str(tmpl.get("name") or tid)
+    emit_progress(stage="准备中", message=f"准备运行「{label}」…", done=0, total=0, hit_count=0)
+
     engine = str(tmpl.get("engine") or "valuation")
     if engine == "tech_rules":
         return _run_tech_rules_scanner(tmpl, cfg)
@@ -527,3 +582,29 @@ def run_scanner(
             return run_growth_trend_scan(cfg)
         return run_dividend_roe_scan(cfg)
     return _run_valuation_scanner(tmpl, cfg)
+
+
+def start_scanner(
+    template_id: str = "quality_value",
+    *,
+    params: dict[str, Any] | None = None,
+    rule_param_overrides: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    tid = (template_id or "").strip() or "quality_value"
+    tmpl = SCAN_TEMPLATES.get(tid) or {}
+    label = str(tmpl.get("name") or tid)
+
+    def _runner() -> dict[str, Any]:
+        return run_scanner(
+            tid,
+            params=params,
+            rule_param_overrides=rule_param_overrides,
+        )
+
+    return start_scan_job(_runner, template_id=tid, label=label)
+
+
+# 供 api 层 re-export
+get_scanner_job_progress = get_scanner_progress
+get_scanner_job_result = get_scanner_result
+cancel_scanner = cancel_scanner_job
