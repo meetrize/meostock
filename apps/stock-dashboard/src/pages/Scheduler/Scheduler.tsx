@@ -264,9 +264,10 @@ export function Scheduler() {
             if (sawActive && !pData.active) {
               if (pData.phase === 'cancelled') {
                 toast.success(pData.message || '已停止');
-              } else if (pData.phase === 'error' || pData.last_error) {
+              } else if (pData.phase === 'error') {
                 toast.error(pData.last_error || pData.message || '同步失败');
               } else {
+                // 单票失败只记在 last_error，整轮 done 仍算完成
                 toast.success(pData.message || '同步完成');
               }
               await load();

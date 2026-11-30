@@ -59,11 +59,22 @@ def ts_code_of(code: str) -> str:
 
 
 def fetch_company_meta(code: str, *, timeout: float = 20.0) -> dict[str, str] | None:
-    """从 questionlist 页解析 companyBaseinfoId / 名称。"""
+    """从 questionlist 页解析 companyBaseinfoId / 名称。
+
+    页面不存在 / 无企业 ID 时返回 None（不抛错），便于上层跳过继续下一只。
+    """
     c = code6(code)
     url = f"{BASE}/c/{c}/questionlist.shtml"
-    r = _sess().get(url, timeout=timeout, headers={"Referer": f"{BASE}/"})
-    r.raise_for_status()
+    try:
+        r = _sess().get(url, timeout=timeout, headers={"Referer": f"{BASE}/"})
+    except requests.RequestException as exc:
+        _log.warning("p5w company page request fail code=%s: %s", c, exc)
+        return None
+    if r.status_code == 404:
+        return None
+    if r.status_code >= 400:
+        _log.warning("p5w company page http=%s code=%s", r.status_code, c)
+        return None
     html = r.text or ""
     m_pid = re.search(
         r'id=["\']companyBaseinfoId["\']\s+value=["\']([^"\']+)["\']',
@@ -81,14 +92,18 @@ def fetch_company_meta(code: str, *, timeout: float = 20.0) -> dict[str, str] | 
     if page_code and page_code != c:
         _log.warning("p5w code mismatch want=%s got=%s", c, page_code)
         return None
-    name = ""
+    # 标题像「互动平台（000508）」通常表示无真实公司页
     m_title = re.search(r"<title>([^<]+)</title>", html, re.I)
+    name = ""
     if m_title:
-        # 健康元（600380）投资者关系…
         t = m_title.group(1).strip()
+        if t.startswith("互动平台"):
+            return None
         m_n = re.match(rf"^(.+?)[（(]\s*{c}\s*[）)]", t)
         if m_n:
             name = m_n.group(1).strip()
+            if name in ("互动平台", "投资者关系互动平台"):
+                return None
     return {"code": c, "company_pid": m_pid.group(1).strip(), "name": name}
 
 

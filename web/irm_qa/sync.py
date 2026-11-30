@@ -136,23 +136,61 @@ def _sync_one_stock(stock: dict[str, Any]) -> dict[str, Any]:
         _sleep_visible(MIN_INTERVAL_SEC, label=f"{code} 限速")
 
     _check_cancel()
-    result = p5w_client.iter_replies_since(
-        code,
-        begin=begin,
-        end=end,
-        company_pid=company_pid,
-        name=name,
-        page_delay=PAGE_DELAY_SEC,
-        on_page=on_page,
-        cancel_check=_check_cancel,
-    )
-    if not result.get("ok"):
-        err = str(result.get("error") or "fetch_failed")
+    try:
+        result = p5w_client.iter_replies_since(
+            code,
+            begin=begin,
+            end=end,
+            company_pid=company_pid,
+            name=name,
+            page_delay=PAGE_DELAY_SEC,
+            on_page=on_page,
+            cancel_check=_check_cancel,
+        )
+    except SyncCancelled:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        # 单票网络/解析异常：记错后交给外层继续下一只
+        err = str(exc)[:200]
+        _log.warning("p5w sync exception %s: %s", code, exc)
         irm_store.upsert_stock_state(code, name=name, last_error=err)
         return {
             "ok": False,
             "code": code,
             "error": err,
+            "skipped": False,
+            "inserted": 0,
+            "unchanged": 0,
+            "fetched": 0,
+        }
+
+    if not result.get("ok"):
+        err = str(result.get("error") or "fetch_failed")
+        # 企业页不存在 / 无互动入口：视为跳过，标记已回填以免每轮卡住
+        soft = err in ("company_not_found", "no_company", "empty")
+        irm_store.upsert_stock_state(
+            code,
+            name=name,
+            backfill_done=True if soft else None,
+            last_synced_at=time.time() if soft else None,
+            last_error=None if soft else err,
+            clear_error=soft,
+            qa_count=0 if soft else None,
+        )
+        _set_progress(
+            current_code=p5w_client.ts_code_of(code),
+            current_name=name or ("无问答入口" if soft else "失败"),
+            message=(
+                f"跳过 {code} {name or ''}（无全景网问答）"
+                if soft
+                else f"失败 {code} {name or ''}：{err}"
+            ).strip(),
+        )
+        return {
+            "ok": soft,  # 软跳过不算失败，整轮继续
+            "code": code,
+            "error": None if soft else err,
+            "skipped": soft,
             "inserted": 0,
             "unchanged": 0,
             "fetched": 0,
@@ -170,8 +208,6 @@ def _sync_one_stock(stock: dict[str, Any]) -> dict[str, Any]:
     inserted = int(stats.get("inserted") or 0)
     unchanged = int(stats.get("unchanged") or 0)
 
-    # 统计该股库内条数（近两年窗口外旧数据也算进 qa_count）
-    existing = irm_store.list_by_ts_code(p5w_client.ts_code_of(code), limit=1)
     qa_count = int(result.get("total") or len(rows))
     irm_store.upsert_stock_state(
         code,
@@ -180,12 +216,13 @@ def _sync_one_stock(stock: dict[str, Any]) -> dict[str, Any]:
         backfill_done=True,
         last_synced_at=time.time(),
         clear_error=True,
-        qa_count=qa_count if qa_count else (1 if existing else 0),
+        qa_count=qa_count,
     )
     return {
         "ok": True,
         "code": code,
         "name": got_name,
+        "skipped": False,
         "inserted": inserted,
         "unchanged": unchanged,
         "fetched": len(rows),
@@ -255,6 +292,7 @@ def _run_sync(
     started = time.time()
     total_ins = total_skip = done = 0
     errors = 0
+    skipped = 0
     _cancel.clear()
     _set_progress(
         active=True,
@@ -282,6 +320,7 @@ def _run_sync(
                 phase="done",
                 message=msg,
                 synced_at=time.time(),
+                last_error=None,
             )
             return {
                 "ok": True,
@@ -299,7 +338,9 @@ def _run_sync(
             code = str(stock.get("code") or "")
             try:
                 one = _sync_one_stock(stock)
-                if one.get("ok"):
+                if one.get("skipped"):
+                    skipped += 1
+                elif one.get("ok"):
                     total_ins += int(one.get("inserted") or 0)
                     total_skip += int(one.get("unchanged") or 0)
                 else:
@@ -308,6 +349,7 @@ def _run_sync(
             except SyncCancelled:
                 raise
             except Exception as exc:  # noqa: BLE001
+                # 单票异常绝不中止整轮
                 errors += 1
                 _log.warning("p5w sync fail %s: %s", code, exc)
                 irm_store.upsert_stock_state(code, last_error=str(exc)[:500])
@@ -328,20 +370,24 @@ def _run_sync(
             "stocks": done,
             "inserted": total_ins,
             "unchanged": total_skip,
+            "skipped": skipped,
             "errors": errors,
             "stats": irm_store.stats(),
         }
+        # 整轮成功结束时清掉单票 last_error，避免 UI 误当成任务失败
         _set_progress(
             active=False,
             phase="done",
             message=(
                 f"{'回填' if mode == 'backfill' else '增量'}完成 · "
-                f"{done} 只 · +{total_ins} / 跳过 {total_skip}"
+                f"{done} 只 · +{total_ins} / 跳过入库 {total_skip}"
+                + (f" · 无入口 {skipped}" if skipped else "")
                 + (f" · 失败 {errors}" if errors else "")
             ),
             synced_at=time.time(),
             inserted=total_ins,
             unchanged=total_skip,
+            last_error=None,
         )
         return out
     except SyncCancelled:
