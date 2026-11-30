@@ -61,6 +61,48 @@ import styles from './EndOfDayPicker.module.css';
 const DEFAULT_PRESET_ID = 'eod_intraday_strength';
 const VPR_PRESET_ID = 'volume_price_rise';
 
+/** 技术/成长扫描股票池范围（成交额截断 + 门槛） */
+type UniverseScope = 'liquid' | 'expanded' | 'full';
+
+const UNIVERSE_SCOPE_OPTIONS: {
+  id: UniverseScope;
+  label: string;
+  hint: string;
+}[] = [
+  { id: 'liquid', label: '流动性靠前', hint: '约 250 只，较快' },
+  { id: 'expanded', label: '扩大股票池', hint: '约 800 只' },
+  { id: 'full', label: '全市场', hint: '尽量覆盖 A 股，需拉日 K，较慢' },
+];
+
+const TECH_UNIVERSE_PARAMS: Record<
+  UniverseScope,
+  { universe_size: number; min_amount: number; concurrency: number; limit: number }
+> = {
+  liquid: { universe_size: 250, min_amount: 3.0e4, concurrency: 8, limit: 50 },
+  expanded: { universe_size: 800, min_amount: 1.0e4, concurrency: 10, limit: 50 },
+  full: { universe_size: 5500, min_amount: 500, concurrency: 12, limit: 80 },
+};
+
+const GROWTH_UNIVERSE_PARAMS: Record<
+  UniverseScope,
+  { universe_size: number; min_amount?: number; concurrency: number; limit: number }
+> = {
+  liquid: { universe_size: 120, concurrency: 6, limit: 30 },
+  expanded: { universe_size: 400, concurrency: 6, limit: 40 },
+  full: { universe_size: 1200, min_amount: 1.0e3, concurrency: 8, limit: 50 },
+};
+
+const TECH_TEMPLATE_IDS = new Set([
+  'ma_bull_stack',
+  'dual_ma_coil',
+  'breakout_volume',
+  'volume_price_rise',
+]);
+
+function isUniverseScope(v: unknown): v is UniverseScope {
+  return v === 'liquid' || v === 'expanded' || v === 'full';
+}
+
 // ========== 类型定义 ==========
 
 interface SavedScheme {
@@ -814,6 +856,10 @@ export function EndOfDayPicker() {
   const [activePreset, setActivePreset] = useState<StrategyPreset | null>(null);
   const [resolvedCopy, setResolvedCopy] = useState<StrategyCopy | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [universeScope, setUniverseScope] = useState<UniverseScope>(() => {
+    const saved = getEodPickerState<string>('universeScope', 'liquid');
+    return isUniverseScope(saved) ? saved : 'liquid';
+  });
   const [filters, setFilters] = useState<EndOfDayFilters>(loadFiltersFromStorage);
   const [vprChecks, setVprChecks] = useState<VprCheckState>(loadVprChecks);
   const [isEditing, setIsEditing] = useState(false);
@@ -857,7 +903,14 @@ export function EndOfDayPicker() {
     !!activePreset &&
     (activePreset.run_engine === 'eod_intraday' ||
       (activePreset.run_engine === 'research_scanner' && activePreset.runnable));
+  const scannerTemplateId = activePreset?.scanner_template_id || activePreset?.id || '';
+  const showUniverseScope =
+    activePreset?.run_engine === 'research_scanner' &&
+    (TECH_TEMPLATE_IDS.has(scannerTemplateId) || scannerTemplateId === 'growth_trend');
 
+  useEffect(() => {
+    saveEodPickerState('universeScope', universeScope);
+  }, [universeScope]);
 
   // 拉取官方预设
   useEffect(() => {
@@ -1018,31 +1071,32 @@ export function EndOfDayPicker() {
       if (activePreset.run_engine === 'research_scanner') {
         setResultMode('scanner');
         const templateId = activePreset.scanner_template_id || activePreset.id;
-        const isTech = [
-          'ma_bull_stack',
-          'dual_ma_coil',
-          'breakout_volume',
-          'volume_price_rise',
-        ].includes(templateId);
+        const isTech = TECH_TEMPLATE_IDS.has(templateId);
         const isDividend = templateId === 'dividend_roe';
         const isGrowth = templateId === 'growth_trend';
+        const scopeLabel =
+          UNIVERSE_SCOPE_OPTIONS.find((o) => o.id === universeScope)?.label || '股票池';
+        const techParams = TECH_UNIVERSE_PARAMS[universeScope];
+        const growthParams = GROWTH_UNIVERSE_PARAMS[universeScope];
         setLoadingProgress({
           completed: 0,
           total: 1,
           stage: isTech
-            ? `扫描「${activePreset.name}」（流动性靠前股票池 + K线，约数十秒）`
+            ? `扫描「${activePreset.name}」（${scopeLabel}约 ${techParams.universe_size} 只 + 日K${
+                universeScope === 'full' ? '，可能需数分钟' : '，约数十秒'
+              }）`
             : isDividend
               ? `扫描「${activePreset.name}」（全市场股息 + 抽样 ROE）`
               : isGrowth
-                ? `扫描「${activePreset.name}」（增速 + 均线，约一分钟）`
+                ? `扫描「${activePreset.name}」（${scopeLabel}约 ${growthParams.universe_size} 只 · 增速 + 均线）`
                 : `运行「${activePreset.name}」`,
         });
         const params = isTech
-          ? { universe_size: 250, concurrency: 8, limit: 50 }
+          ? { ...techParams }
           : isDividend
             ? { limit: 40, roe_probe_n: 100, concurrency: 6 }
             : isGrowth
-              ? { universe_size: 120, limit: 30, concurrency: 6 }
+              ? { ...growthParams }
               : undefined;
         const rule_param_overrides =
           templateId === VPR_PRESET_ID ? buildVprRuleOverrides(vprChecks) : undefined;
@@ -1082,11 +1136,11 @@ export function EndOfDayPicker() {
         }
         if (mapped.length === 0) {
           toast.info(
-            isTech
-              ? '当前股票池内无命中；可换时段或稍后重试（需拉取日K）'
+            isTech || isGrowth
+              ? `${scopeLabel}内无命中；可换范围/时段，或稍后重试（需拉取日K）`
               : '没有符合条件的股票，请稍后重试或换预设'
           );
-        } else if (isTech && data.universe) {
+        } else if ((isTech || isGrowth) && data.universe) {
           toast.success(
             `在 ${data.universe} 只候选中命中 ${data.hit_count ?? mapped.length} 只（展示 ${mapped.length}）`
           );
@@ -1110,7 +1164,7 @@ export function EndOfDayPicker() {
       abortRef.current = null;
       setIsLoading(false);
     }
-  }, [activePreset, canRun, filters, toast, vprChecks]);
+  }, [activePreset, canRun, filters, toast, universeScope, vprChecks]);
 
   const handleCancelAnalysis = useCallback(() => {
     abortRef.current?.abort();
@@ -1393,6 +1447,30 @@ export function EndOfDayPicker() {
                     <span>{runButtonLabel(activePreset)}</span>
                   </span>
                 </motion.button>
+                {showUniverseScope && (
+                  <div className={styles.universeScope} role="group" aria-label="股票池范围">
+                    <span className={styles.universeScopeLabel}>股票池</span>
+                    <div className={styles.universeScopeTabs}>
+                      {UNIVERSE_SCOPE_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`${styles.universeScopeTab} ${
+                            universeScope === opt.id ? styles.active : ''
+                          }`}
+                          title={opt.hint}
+                          disabled={isLoading}
+                          onClick={() => setUniverseScope(opt.id)}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className={styles.universeScopeHint}>
+                      {UNIVERSE_SCOPE_OPTIONS.find((o) => o.id === universeScope)?.hint}
+                    </p>
+                  </div>
+                )}
                 {!canRun && activePreset && (
                   <p className={styles.runHint}>M2/M3 将接入该预设跑批；当前可浏览规则与文案</p>
                 )}

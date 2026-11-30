@@ -296,6 +296,65 @@
   max-width: 220px;
 }
 
+.universeScope {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: var(--spacing-lg);
+  width: min(100%, 360px);
+}
+
+.universeScopeLabel {
+  font-size: var(--font-size-xs);
+  color: var(--text-tertiary);
+  letter-spacing: 0.04em;
+}
+
+.universeScopeTabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-secondary);
+  border-radius: var(--radius-lg);
+  width: fit-content;
+}
+
+.universeScopeTab {
+  padding: 6px 12px;
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+  background: transparent;
+  transition: all var(--transition-fast);
+  white-space: nowrap;
+}
+
+.universeScopeTab:hover:not(:disabled) {
+  color: var(--text-primary);
+}
+
+.universeScopeTab.active {
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+
+.universeScopeTab:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.universeScopeHint {
+  margin: 0;
+  text-align: center;
+  font-size: var(--font-size-xs);
+  color: var(--text-tertiary);
+  line-height: 1.4;
+}
+
 .whyHitList {
   margin: 0 0 var(--spacing-sm);
   padding: 8px 10px 8px 1.2rem;

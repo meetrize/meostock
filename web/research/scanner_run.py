@@ -388,7 +388,8 @@ def _run_tech_rules_scanner(tmpl: dict[str, Any], cfg: dict[str, Any]) -> dict[s
             exclude_st = bool((block.get("params") or {}).get("enabled", True))
             break
     limit = max(1, min(int(cfg.get("limit") or 50), 200))
-    universe_size = max(20, min(int(cfg.get("universe_size") or 300), 800))
+    # 全市场约 5k+；上限 6000 以覆盖 A 股快照，避免误传超大值拖垮并发日K
+    universe_size = max(20, min(int(cfg.get("universe_size") or 300), 6000))
     min_amount = float(cfg.get("min_amount") or 3.0e4)
     concurrency = max(1, min(int(cfg.get("concurrency") or 8), 16))
     fetch_kline = bool(cfg.get("fetch_kline", True))
@@ -461,7 +462,8 @@ def _run_tech_rules_scanner(tmpl: dict[str, Any], cfg: dict[str, Any]) -> dict[s
         "results": results,
         "conditions": conditions,
         "disclaimer": (
-            "不构成投资建议；技术扫描默认在成交额靠前股票池内执行；"
+            "不构成投资建议；技术扫描在所选股票池内执行"
+            f"（本次候选 {len(universe)} 只，成交额门槛 {min_amount:g} 万元）；"
             "一字板等标记为信号成立但不可成交。"
         ),
     }

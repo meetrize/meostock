@@ -28,6 +28,7 @@ const STORAGE_KEYS = {
   EOD_PRESET: 'end-of-day-picker-preset',
   EOD_HORIZON: 'end-of-day-picker-horizon',
   EOD_VPR_CHECKS: 'end-of-day-picker-vpr-checks',
+  EOD_UNIVERSE_SCOPE: 'end-of-day-picker-universe-scope',
 } as const;
 
 export const WATCHLIST_STORAGE_KEYS: readonly string[] = [
@@ -556,6 +557,7 @@ const EOD_KEY_MAP = {
   preset: STORAGE_KEYS.EOD_PRESET,
   horizon: STORAGE_KEYS.EOD_HORIZON,
   vprChecks: STORAGE_KEYS.EOD_VPR_CHECKS,
+  universeScope: STORAGE_KEYS.EOD_UNIVERSE_SCOPE,
 } as const;
 
 export function getEodPickerState<T>(kind: keyof typeof EOD_KEY_MAP, fallback: T): T {
@@ -563,7 +565,7 @@ export function getEodPickerState<T>(kind: keyof typeof EOD_KEY_MAP, fallback: T
   const isValid =
     kind === 'filters' || kind === 'vprChecks'
       ? isPlainObject
-      : kind === 'preset' || kind === 'horizon'
+      : kind === 'preset' || kind === 'horizon' || kind === 'universeScope'
         ? (v: unknown): v is string => typeof v === 'string'
         : Array.isArray;
   return safeJsonParse(data, fallback, isValid);
