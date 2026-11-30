@@ -300,11 +300,22 @@ def run_finance_calendar_sync(*, page_delay: float = 0.15) -> dict[str, Any]:
         raise
 
 
-def next_2am_ts(now: float | None = None) -> float:
-    """本地时区次日 02:00（若当前未过今天 02:00 且调用方需要也可用于当天；默认次日）。"""
+def next_local_hour_ts(hour: int, now: float | None = None) -> float:
+    """本地时区下一个 ``hour:00``（若此刻已过则落到次日）。"""
     ts = now if now is not None else time.time()
     local = datetime.fromtimestamp(ts)
-    target = local.replace(hour=2, minute=0, second=0, microsecond=0)
+    h = max(0, min(23, int(hour)))
+    target = local.replace(hour=h, minute=0, second=0, microsecond=0)
     if local >= target:
         target = target + timedelta(days=1)
     return target.timestamp()
+
+
+def next_2am_ts(now: float | None = None) -> float:
+    """本地时区下一档 02:00。"""
+    return next_local_hour_ts(2, now)
+
+
+def next_3am_ts(now: float | None = None) -> float:
+    """本地时区下一档 03:00（公告同步后跑影响力）。"""
+    return next_local_hour_ts(3, now)

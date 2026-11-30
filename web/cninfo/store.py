@@ -379,7 +379,7 @@ def list_pending_impact(
 ) -> list[dict[str, Any]]:
     """待评估公告：缺 impact 行或 judge_status 为 pending/error。"""
     init_db()
-    lim = max(1, min(int(limit), 10000))
+    lim = max(1, min(int(limit), 100000))
     conn = get_conn()
     with _lock:
         if only_missing:

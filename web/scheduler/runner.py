@@ -37,12 +37,26 @@ def _register_handlers() -> None:
     def cninfo_ann_handler() -> dict[str, Any]:
         from cninfo.sync import run_cninfo_announcement_sync
 
-        return run_cninfo_announcement_sync(mode="auto", page_delay=0.2)
+        # 深夜全量：覆盖全 A，提高请求预算（不再每轮只啃几百只）
+        return run_cninfo_announcement_sync(
+            mode="auto",
+            page_delay=0.12,
+            max_stocks=12000,
+            max_requests=80000,
+            backfill_years=2,
+            incremental_days=14,
+        )
 
     def cninfo_impact_handler() -> dict[str, Any]:
         from cninfo.impact_sync import run_cninfo_announcement_impact
 
-        return run_cninfo_announcement_impact()
+        # 深夜全量：扫更长窗口的全部待评估公告（标题全量；PDF/LLM 高上限）
+        return run_cninfo_announcement_impact(
+            days=14,
+            limit=50000,
+            max_pdf=3000,
+            max_llm=2000,
+        )
 
     def zt_eod_handler() -> dict[str, Any]:
         from zt_history.capture import capture_eod

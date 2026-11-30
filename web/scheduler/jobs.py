@@ -45,6 +45,7 @@ DEFAULT_JOBS: list[dict[str, Any]] = [
         "job_type": "cninfo_announcement_sync",
         "enabled": 1,
         "interval_minutes": 1440,
+        # 深夜 02:00 全市场同步（非白天小批量）
         "align_next_2am": True,
     },
     {
@@ -52,7 +53,9 @@ DEFAULT_JOBS: list[dict[str, Any]] = [
         "name": "巨潮公告影响力评估",
         "job_type": "cninfo_announcement_impact",
         "enabled": 1,
-        "interval_minutes": 180,
+        "interval_minutes": 1440,
+        # 深夜 03:00（同步之后）全量待评估
+        "align_next_3am": True,
     },
     {
         "id": "zt_pool_eod_snapshot",
@@ -118,12 +121,26 @@ def register_handler(job_type: str, handler: JobHandler) -> None:
     _HANDLERS[job_type] = handler
 
 
+def _default_job_meta(job_id: str) -> dict[str, Any]:
+    for job in DEFAULT_JOBS:
+        if job.get("id") == job_id:
+            return job
+    return {}
+
+
 def _default_next_run(job: dict[str, Any], now: float) -> float:
     if job.get("align_next_2am"):
         try:
             from scheduler.finance_calendar_sync import next_2am_ts
 
             return next_2am_ts(now)
+        except Exception:  # noqa: BLE001
+            pass
+    if job.get("align_next_3am"):
+        try:
+            from scheduler.finance_calendar_sync import next_3am_ts
+
+            return next_3am_ts(now)
         except Exception:  # noqa: BLE001
             pass
     if job.get("align_zt_eod") or job.get("id") == "zt_pool_eod_snapshot":
@@ -159,9 +176,34 @@ def ensure_default_jobs() -> None:
     with _lock:
         for job in DEFAULT_JOBS:
             row = conn.execute(
-                "SELECT id FROM scheduled_job WHERE id = ?", (job["id"],)
+                "SELECT id, interval_minutes, next_run_at FROM scheduled_job WHERE id = ?",
+                (job["id"],),
             ).fetchone()
             if row:
+                # 深夜对齐任务：把已有行的周期/下次运行纠正到 02:00 / 03:00
+                if job.get("align_next_2am") or job.get("align_next_3am"):
+                    want_interval = int(job.get("interval_minutes") or 1440)
+                    want_next = _default_next_run(job, now)
+                    cur_interval = int(row["interval_minutes"] or 0)
+                    cur_next = row["next_run_at"]
+                    need_fix = cur_interval != want_interval
+                    if cur_next is None:
+                        need_fix = True
+                    else:
+                        # 已对齐到目标钟点则保留；否则改到下一档深夜
+                        local = time.localtime(float(cur_next))
+                        want_hour = 3 if job.get("align_next_3am") else 2
+                        if local.tm_hour != want_hour or local.tm_min != 0:
+                            need_fix = True
+                    if need_fix:
+                        conn.execute(
+                            """
+                            UPDATE scheduled_job
+                            SET interval_minutes = ?, next_run_at = ?, updated_at = ?
+                            WHERE id = ?
+                            """,
+                            (want_interval, want_next, now, job["id"]),
+                        )
                 continue
             conn.execute(
                 """
@@ -281,11 +323,19 @@ def _write_run_start(job_id: str) -> int:
 
 
 def _next_run_after_finish(job_id: str, now: float, interval_minutes: int) -> float:
-    if job_id == "finance_calendar_sync":
+    meta = _default_job_meta(job_id)
+    if meta.get("align_next_2am") or job_id == "finance_calendar_sync":
         try:
             from scheduler.finance_calendar_sync import next_2am_ts
 
             return next_2am_ts(now)
+        except Exception:  # noqa: BLE001
+            pass
+    if meta.get("align_next_3am"):
+        try:
+            from scheduler.finance_calendar_sync import next_3am_ts
+
+            return next_3am_ts(now)
         except Exception:  # noqa: BLE001
             pass
     if job_id == "zt_pool_eod_snapshot":
@@ -321,10 +371,10 @@ def _write_run_finish(
     result: dict[str, Any] | None,
     error: str | None,
     interval_minutes: int,
+    preserve_next_run: bool = False,
 ) -> None:
     conn = get_conn()
     now = time.time()
-    next_run = _next_run_after_finish(job_id, now, interval_minutes)
     with _lock:
         conn.execute(
             """
@@ -340,23 +390,43 @@ def _write_run_finish(
                 run_id,
             ),
         )
-        conn.execute(
-            """
-            UPDATE scheduled_job
-            SET last_run_at = ?, next_run_at = ?, last_status = ?,
-                last_error = ?, last_result_json = ?, updated_at = ?
-            WHERE id = ?
-            """,
-            (
-                now,
-                next_run,
-                status,
-                error,
-                json.dumps(result, ensure_ascii=False) if result is not None else None,
-                now,
-                job_id,
-            ),
-        )
+        if preserve_next_run:
+            # 手动「立即运行」只更新执行状态，不改下次定时点
+            conn.execute(
+                """
+                UPDATE scheduled_job
+                SET last_run_at = ?, last_status = ?,
+                    last_error = ?, last_result_json = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    now,
+                    status,
+                    error,
+                    json.dumps(result, ensure_ascii=False) if result is not None else None,
+                    now,
+                    job_id,
+                ),
+            )
+        else:
+            next_run = _next_run_after_finish(job_id, now, interval_minutes)
+            conn.execute(
+                """
+                UPDATE scheduled_job
+                SET last_run_at = ?, next_run_at = ?, last_status = ?,
+                    last_error = ?, last_result_json = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    now,
+                    next_run,
+                    status,
+                    error,
+                    json.dumps(result, ensure_ascii=False) if result is not None else None,
+                    now,
+                    job_id,
+                ),
+            )
         conn.commit()
 
 
@@ -425,6 +495,8 @@ def run_job(job_id: str, *, trigger: str = "manual") -> dict[str, Any]:
 
     run_id = _write_run_start(job_id)
     interval = int(job.get("interval_minutes") or 360)
+    # 手动触发不改写 next_run_at，避免「立即运行」把深夜排期推走
+    preserve_next = trigger == "manual"
     try:
         result = handler()
         # 若返回 started 异步任务，把状态记为 running，由轮询补完
@@ -437,6 +509,7 @@ def run_job(job_id: str, *, trigger: str = "manual") -> dict[str, Any]:
                 result=result,
                 error=None,
                 interval_minutes=interval,
+                preserve_next_run=preserve_next,
             )
             return {"ok": True, "run_id": run_id, "async": True, "result": result}
 
@@ -448,6 +521,7 @@ def run_job(job_id: str, *, trigger: str = "manual") -> dict[str, Any]:
             result=result if isinstance(result, dict) else {"result": result},
             error=None,
             interval_minutes=interval,
+            preserve_next_run=preserve_next,
         )
         return {"ok": True, "run_id": run_id, "result": result}
     except Exception as e:  # noqa: BLE001
@@ -460,6 +534,7 @@ def run_job(job_id: str, *, trigger: str = "manual") -> dict[str, Any]:
             result=None,
             error=str(e),
             interval_minutes=interval,
+            preserve_next_run=preserve_next,
         )
         return {"ok": False, "run_id": run_id, "error": str(e)}
 
@@ -471,6 +546,7 @@ def mark_job_result(
     message: str,
     result: dict[str, Any] | None = None,
     error: str | None = None,
+    preserve_next_run: bool = False,
 ) -> None:
     """供异步任务完成后回写最近一条 running 记录。"""
     job = get_job(job_id)
@@ -479,34 +555,56 @@ def mark_job_result(
     with _lock:
         row = conn.execute(
             """
-            SELECT id FROM scheduled_job_run
+            SELECT id, message FROM scheduled_job_run
             WHERE job_id = ? AND status = 'running'
             ORDER BY id DESC LIMIT 1
             """,
             (job_id,),
         ).fetchone()
         run_id = int(row["id"]) if row else -1
+        # 启动消息含 manual: 时视为手动触发，收尾不改 next_run
+        run_msg = str(row["message"] or "") if row else ""
+    preserve = preserve_next_run or run_msg.startswith("manual:")
     if run_id < 0:
         # 没有 running 记录则直接更新 job
         now = time.time()
         with _lock:
-            conn.execute(
-                """
-                UPDATE scheduled_job
-                SET last_run_at = ?, next_run_at = ?, last_status = ?,
-                    last_error = ?, last_result_json = ?, updated_at = ?
-                WHERE id = ?
-                """,
-                (
-                    now,
-                    now + interval * 60,
-                    status,
-                    error,
-                    json.dumps(result, ensure_ascii=False) if result else None,
-                    now,
-                    job_id,
-                ),
-            )
+            if preserve:
+                conn.execute(
+                    """
+                    UPDATE scheduled_job
+                    SET last_run_at = ?, last_status = ?,
+                        last_error = ?, last_result_json = ?, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        now,
+                        status,
+                        error,
+                        json.dumps(result, ensure_ascii=False) if result else None,
+                        now,
+                        job_id,
+                    ),
+                )
+            else:
+                next_run = _next_run_after_finish(job_id, now, interval)
+                conn.execute(
+                    """
+                    UPDATE scheduled_job
+                    SET last_run_at = ?, next_run_at = ?, last_status = ?,
+                        last_error = ?, last_result_json = ?, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        now,
+                        next_run,
+                        status,
+                        error,
+                        json.dumps(result, ensure_ascii=False) if result else None,
+                        now,
+                        job_id,
+                    ),
+                )
             conn.commit()
         return
     _write_run_finish(
@@ -517,4 +615,5 @@ def mark_job_result(
         result=result,
         error=error,
         interval_minutes=interval,
+        preserve_next_run=preserve,
     )

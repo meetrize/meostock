@@ -350,13 +350,15 @@ export function Scheduler() {
                     ) : null}
                     {job.job_type === 'cninfo_announcement_sync' ? (
                       <div className={styles.jobHint}>
-                        夜间/手动分批回填巨潮全 A 股近两年公告；单次成功≠全市场完成，看「待回填」续跑。侧栏打开未入库个股会按需即时拉取。
+                        每天 02:00 全市场同步巨潮近两年回填 + 近 14
+                        日增量；「立即运行」不改下次深夜排期。侧栏打开未入库个股仍会按需即时拉取。
                       </div>
                     ) : null}
                     {job.job_type === 'cninfo_announcement_impact' ? (
                       <div className={styles.jobHint}>
-                        对近期新增公告做四级影响力评估（标题分流 + 候选 PDF/LLM）。结果见「公告异动」页与 K
-                        线侧栏。需已配置 AI 模型才做正文判定。
+                        每天 03:00（同步后）对近 14 日全部待评估公告做四级影响力评估（标题全量
+                        + 候选 PDF/LLM）。「立即运行」不改下次深夜排期。需已配置 AI
+                        模型才做正文判定。
                       </div>
                     ) : null}
                     {job.job_type === 'cninfo_announcement_impact' && p ? (
