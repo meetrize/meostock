@@ -42,9 +42,19 @@ def fetch_pool_items(pool_name: str) -> list[dict[str, Any]]:
         raise ValueError(f"unsupported pool: {pool_name}")
     url = f"{POOL_URL}?{urllib.parse.urlencode({'pool_name': pool_name})}"
     payload = _http_get_json(url, referer="https://xuangubao.cn/")
-    items = payload.get("data") if isinstance(payload, dict) else None
-    if not isinstance(items, list):
+    if not isinstance(payload, dict):
         raise ValueError(f"unexpected upstream payload for {pool_name}")
+    items = payload.get("data")
+    if not isinstance(items, list):
+        code = payload.get("code")
+        msg = str(payload.get("message") or payload.get("msg") or "").strip()
+        # 选股宝偶发 timed out（data={}），按空池返回
+        if code in (50000, "50000") or "timed out" in msg.lower() or items == {}:
+            return []
+        raise ValueError(
+            f"unexpected upstream payload for {pool_name}"
+            + (f": {msg}" if msg else "")
+        )
     out: list[dict[str, Any]] = []
     for it in items:
         if isinstance(it, dict):

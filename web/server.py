@@ -2771,21 +2771,57 @@ def zt_plate_data(
     )
 
 
+# 选股宝池短缓存：跌停侧偶发 10s+ timed out，避免行情页 softReload 反复打穿
+_XGB_POOL_CACHE: dict[str, tuple[float, list[Any]]] = {}
+_XGB_POOL_CACHE_TTL_OK = 45.0
+_XGB_POOL_CACHE_TTL_EMPTY = 20.0
+_XGB_POOL_TIMEOUT = 5.0
+
+
 def _xuangubao_pool_items(pool_name: str) -> list[Any]:
+    now = time.time()
+    cached = _XGB_POOL_CACHE.get(pool_name)
+    if cached and cached[0] > now:
+        return list(cached[1])
+
     url = f"{XUANGUBAO_POOL}?{urllib.parse.urlencode({'pool_name': pool_name})}"
-    raw = _http_get_text(
-        url,
-        headers={
-            "User-Agent": "Mozilla/5.0 (compatible; mootdx-fupan/0.1)",
-            "Accept": "application/json",
-            "Referer": "https://xuangubao.cn/",
-        },
-    )
+    try:
+        raw = _http_get_text(
+            url,
+            timeout=_XGB_POOL_TIMEOUT,
+            headers={
+                "User-Agent": "Mozilla/5.0 (compatible; mootdx-fupan/0.1)",
+                "Accept": "application/json",
+                "Referer": "https://xuangubao.cn/",
+            },
+        )
+    except (urllib.error.URLError, TimeoutError, OSError):
+        # 超时：若有过期缓存先顶用，否则空池（别把涨停原因列拖到默认 15s）
+        if cached:
+            return list(cached[1])
+        _XGB_POOL_CACHE[pool_name] = (now + _XGB_POOL_CACHE_TTL_EMPTY, [])
+        return []
+
     payload = json.loads(raw)
-    items = payload.get("data") if isinstance(payload, dict) else None
-    if not isinstance(items, list):
+    if not isinstance(payload, dict):
         raise ValueError(f"unexpected upstream payload for {pool_name}")
-    return items
+    items = payload.get("data")
+    # 上游偶发 timed out：code=50000 且 data={}，按空池处理，避免拖垮整页原因列
+    if isinstance(items, list):
+        out = list(items)
+        _XGB_POOL_CACHE[pool_name] = (now + _XGB_POOL_CACHE_TTL_OK, out)
+        return out
+    code = payload.get("code")
+    msg = str(payload.get("message") or payload.get("msg") or "").strip()
+    if code in (50000, "50000") or "timed out" in msg.lower() or items == {}:
+        if cached:
+            return list(cached[1])
+        _XGB_POOL_CACHE[pool_name] = (now + _XGB_POOL_CACHE_TTL_EMPTY, [])
+        return []
+    raise ValueError(
+        f"unexpected upstream payload for {pool_name}"
+        + (f": {msg}" if msg else "")
+    )
 
 
 def _xgb_yahoo_symbol(symbol: str) -> str | None:

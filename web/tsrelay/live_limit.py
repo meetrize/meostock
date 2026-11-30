@@ -111,6 +111,10 @@ def _fetch_pool(pool_name: str) -> list[dict[str, Any]]:
         raise ValueError(f"xuangubao {pool_name}: unexpected payload type")
     data = payload.get("data")
     if not isinstance(data, list):
+        code = payload.get("code")
+        msg = str(payload.get("message") or payload.get("msg") or "").strip()
+        if code in (50000, "50000") or "timed out" in msg.lower() or data == {}:
+            return []
         raise ValueError(f"xuangubao {pool_name}: data is not a list")
     return [x for x in data if isinstance(x, dict)]
 
