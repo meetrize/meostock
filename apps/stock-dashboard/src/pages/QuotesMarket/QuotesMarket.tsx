@@ -169,6 +169,7 @@ interface QuoteRow {
   change: number | null;
   changePercent: number | null;
   changePercent5d: number | null;
+  changePercent10d: number | null;
   changePercent20d: number | null;
   changePercent60d: number | null;
   changePercentYtd: number | null;
@@ -176,6 +177,8 @@ interface QuoteRow {
   amount: number | null;
   pb: number | null;
   pe: number | null;
+  peDynamic: number | null;
+  peStatic: number | null;
   totalMarketCap: number | null;
   circulatingMarketCap: number | null;
   open: number | null;
@@ -185,12 +188,80 @@ interface QuoteRow {
   turnoverRate: number | null;
   volumeRatio: number | null;
   amplitude: number | null;
+  riseSpeed: number | null;
+  outerVolume: number | null;
+  innerVolume: number | null;
+  orderDiff: number | null;
+  avgPrice: number | null;
+  limitUp: number | null;
+  limitDown: number | null;
+  high52w: number | null;
+  low52w: number | null;
+  floatShares: number | null;
+  totalShares: number | null;
+  quoteTime: string | null;
+  stockType: string | null;
+  currency: string | null;
+  suspended: number | null;
   /** A 股所属概念（拼接文本，便于排序） */
   concept?: string | null;
   /** A 股所属概念名（去重后） */
   concepts?: string[] | null;
   /** A 股概念详情（含多源 sources） */
   conceptItems?: StockConceptItem[] | null;
+}
+
+/** 腾讯快照扩展字段（不含五档盘口） */
+const TENCENT_EXTRA_KEYS = [
+  'changePercent10d',
+  'riseSpeed',
+  'outerVolume',
+  'innerVolume',
+  'orderDiff',
+  'avgPrice',
+  'limitUp',
+  'limitDown',
+  'peDynamic',
+  'peStatic',
+  'high52w',
+  'low52w',
+  'floatShares',
+  'totalShares',
+  'quoteTime',
+  'stockType',
+  'currency',
+  'suspended',
+] as const;
+
+function pickExtraFields(src: Record<string, unknown> | object): Partial<QuoteRow> {
+  const out: Record<string, unknown> = {};
+  const rec = src as Record<string, unknown>;
+  for (const key of TENCENT_EXTRA_KEYS) {
+    const v = rec[key];
+    if (key === 'quoteTime' || key === 'stockType' || key === 'currency') {
+      out[key] = v == null || v === '' ? null : String(v);
+    } else if (v == null || v === '') {
+      out[key] = null;
+    } else {
+      const n = typeof v === 'number' ? v : Number(v);
+      out[key] = Number.isFinite(n) ? n : null;
+    }
+  }
+  return out as Partial<QuoteRow>;
+}
+
+function formatShares(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return '--';
+  const abs = Math.abs(value);
+  if (abs >= 1e8) return `${(value / 1e8).toFixed(2)}亿`;
+  if (abs >= 1e4) return `${(value / 1e4).toFixed(2)}万`;
+  return value.toFixed(0);
+}
+
+function formatQuoteTime(raw: unknown): string {
+  const s = String(raw ?? '').trim();
+  if (!/^\d{14}$/.test(s)) return s || '--';
+  return `${s.slice(4, 6)}-${s.slice(6, 8)} ${s.slice(8, 10)}:${s.slice(10, 12)}:${s.slice(12, 14)}`;
 }
 
 type SortKey = string;
@@ -242,9 +313,11 @@ const QUOTE_SORT_KEYS = new Set<string>([
   'change',
   'changePercent',
   'changePercent5d',
+  'changePercent10d',
   'changePercent20d',
   'changePercent60d',
   'changePercentYtd',
+  ...TENCENT_EXTRA_KEYS,
   'volume',
   'amount',
   'pb',
@@ -405,25 +478,43 @@ const COLUMNS: TushareCol[] = [
   { key: 'code', label: '代码', align: 'left' },
   { key: 'name', label: '名称', align: 'left' },
   { key: 'changePercent', label: '涨幅', align: 'right' },
+  { key: 'riseSpeed', label: '涨速', align: 'right' },
   { key: 'changePercent5d', label: '5日涨幅', align: 'right' },
+  { key: 'changePercent10d', label: '10日涨幅', align: 'right' },
   { key: 'changePercent20d', label: '20日涨幅', align: 'right' },
   { key: 'changePercent60d', label: '60日涨幅', align: 'right' },
   { key: 'changePercentYtd', label: '年初至今', align: 'right' },
   { key: 'price', label: '现价', align: 'right' },
   { key: 'change', label: '涨跌', align: 'right' },
+  { key: 'avgPrice', label: '均价', align: 'right' },
   { key: 'volume', label: '成交量', align: 'right' },
   { key: 'amount', label: '成交额', align: 'right' },
+  { key: 'outerVolume', label: '外盘', align: 'right' },
+  { key: 'innerVolume', label: '内盘', align: 'right' },
+  { key: 'orderDiff', label: '委差', align: 'right' },
   { key: 'turnoverRate', label: '换手率', align: 'right' },
-  { key: 'pe', label: '市盈率', align: 'right' },
+  { key: 'volumeRatio', label: '量比', align: 'right' },
+  { key: 'amplitude', label: '振幅', align: 'right' },
+  { key: 'pe', label: '市盈率(TTM)', align: 'right' },
+  { key: 'peDynamic', label: '市盈(动)', align: 'right' },
+  { key: 'peStatic', label: '市盈(静)', align: 'right' },
   { key: 'pb', label: '市净率', align: 'right' },
   { key: 'totalMarketCap', label: '总市值', align: 'right' },
   { key: 'circulatingMarketCap', label: '流通市值', align: 'right' },
+  { key: 'floatShares', label: '流通股本', align: 'right' },
+  { key: 'totalShares', label: '总股本', align: 'right' },
   { key: 'open', label: '今开', align: 'right' },
   { key: 'prevClose', label: '昨收', align: 'right' },
   { key: 'high', label: '最高', align: 'right' },
   { key: 'low', label: '最低', align: 'right' },
-  { key: 'volumeRatio', label: '量比', align: 'right' },
-  { key: 'amplitude', label: '振幅', align: 'right' },
+  { key: 'limitUp', label: '涨停价', align: 'right' },
+  { key: 'limitDown', label: '跌停价', align: 'right' },
+  { key: 'high52w', label: '52周最高', align: 'right' },
+  { key: 'low52w', label: '52周最低', align: 'right' },
+  { key: 'quoteTime', label: '行情时间', align: 'right' },
+  { key: 'stockType', label: '类型', align: 'left' },
+  { key: 'currency', label: '币种', align: 'left' },
+  { key: 'suspended', label: '停牌', align: 'right' },
 ];
 
 /** A 股：名称后增加概念列（板块模块同源）+ 涨跌停原因（选股宝池） */
@@ -432,26 +523,7 @@ const CN_COLUMNS: TushareCol[] = [
   { key: 'name', label: '名称', align: 'left' },
   { key: 'concept', label: '概念', align: 'left' },
   { key: 'limitReason', label: '涨跌停原因', align: 'left' },
-  { key: 'changePercent', label: '涨幅', align: 'right' },
-  { key: 'changePercent5d', label: '5日涨幅', align: 'right' },
-  { key: 'changePercent20d', label: '20日涨幅', align: 'right' },
-  { key: 'changePercent60d', label: '60日涨幅', align: 'right' },
-  { key: 'changePercentYtd', label: '年初至今', align: 'right' },
-  { key: 'price', label: '现价', align: 'right' },
-  { key: 'change', label: '涨跌', align: 'right' },
-  { key: 'volume', label: '成交量', align: 'right' },
-  { key: 'amount', label: '成交额', align: 'right' },
-  { key: 'turnoverRate', label: '换手率', align: 'right' },
-  { key: 'pe', label: '市盈率', align: 'right' },
-  { key: 'pb', label: '市净率', align: 'right' },
-  { key: 'totalMarketCap', label: '总市值', align: 'right' },
-  { key: 'circulatingMarketCap', label: '流通市值', align: 'right' },
-  { key: 'open', label: '今开', align: 'right' },
-  { key: 'prevClose', label: '昨收', align: 'right' },
-  { key: 'high', label: '最高', align: 'right' },
-  { key: 'low', label: '最低', align: 'right' },
-  { key: 'volumeRatio', label: '量比', align: 'right' },
-  { key: 'amplitude', label: '振幅', align: 'right' },
+  ...COLUMNS.filter((c) => c.key !== 'code' && c.key !== 'name'),
 ];
 
 /** 选股宝涨/跌停池：主题 + 驱动理由 + 个股原因 */
@@ -554,6 +626,7 @@ function emptyRow(partial: Partial<QuoteRow> & Pick<QuoteRow, 'code' | 'name' | 
     change: null,
     changePercent: null,
     changePercent5d: null,
+    changePercent10d: null,
     changePercent20d: null,
     changePercent60d: null,
     changePercentYtd: null,
@@ -561,6 +634,8 @@ function emptyRow(partial: Partial<QuoteRow> & Pick<QuoteRow, 'code' | 'name' | 
     amount: null,
     pb: null,
     pe: null,
+    peDynamic: null,
+    peStatic: null,
     totalMarketCap: null,
     circulatingMarketCap: null,
     open: null,
@@ -570,6 +645,21 @@ function emptyRow(partial: Partial<QuoteRow> & Pick<QuoteRow, 'code' | 'name' | 
     turnoverRate: null,
     volumeRatio: null,
     amplitude: null,
+    riseSpeed: null,
+    outerVolume: null,
+    innerVolume: null,
+    orderDiff: null,
+    avgPrice: null,
+    limitUp: null,
+    limitDown: null,
+    high52w: null,
+    low52w: null,
+    floatShares: null,
+    totalShares: null,
+    quoteTime: null,
+    stockType: null,
+    currency: null,
+    suspended: null,
     ...partial,
   };
 }
@@ -598,7 +688,7 @@ function fromFullQuote(q: {
   volumeRatio?: number | null;
   amplitude?: number | null;
   market?: string;
-}): QuoteRow {
+} & Partial<QuoteRow>): QuoteRow {
   const raw = normalizeStockCode(q.code) || q.code;
   let displayCode = raw.replace(/^(sh|sz|bj|hk|us)/i, '') || raw;
   let klineSymbol = raw;
@@ -639,6 +729,7 @@ function fromFullQuote(q: {
     turnoverRate: q.turnoverRate ?? null,
     volumeRatio: q.volumeRatio ?? null,
     amplitude: q.amplitude ?? null,
+    ...pickExtraFields(q),
   });
 }
 
@@ -677,6 +768,7 @@ function itemToQuoteRow(item: Record<string, unknown>): QuoteRow {
     turnoverRate: (item.turnoverRate as number | null) ?? null,
     volumeRatio: (item.volumeRatio as number | null) ?? null,
     amplitude: (item.amplitude as number | null) ?? null,
+    ...pickExtraFields(item),
   });
 }
 
@@ -777,6 +869,7 @@ async function persistQuotesToCache(market: MarketId, rows: QuoteRow[]): Promise
       pb: r.pb,
       totalMarketCap: r.totalMarketCap,
       circulatingMarketCap: r.circulatingMarketCap,
+      ...pickExtraFields(r),
     }));
   if (!items.length) return;
   try {
@@ -1121,9 +1214,11 @@ function formatCell(key: SortKey, row: TopicRow): ReactNode {
     }
     case 'changePercent':
     case 'changePercent5d':
+    case 'changePercent10d':
     case 'changePercent20d':
     case 'changePercent60d':
     case 'changePercentYtd':
+    case 'riseSpeed':
     case 'pctChg':
     case 'pctChange': {
       const n =
@@ -1145,12 +1240,20 @@ function formatCell(key: SortKey, row: TopicRow): ReactNode {
     case 'high':
     case 'low':
     case 'close':
+    case 'avgPrice':
+    case 'limitUp':
+    case 'limitDown':
+    case 'high52w':
+    case 'low52w':
     case 'upLimit':
     case 'downLimit':
     case 'exercisePrice':
       return formatPrice(numOf(row, key));
     case 'volume':
-      return formatVolume(numOf(row, 'volume'));
+    case 'outerVolume':
+    case 'innerVolume':
+    case 'orderDiff':
+      return formatVolume(numOf(row, key));
     case 'amount':
     case 'fdAmount':
     case 'lBuy':
@@ -1179,6 +1282,8 @@ function formatCell(key: SortKey, row: TopicRow): ReactNode {
       return formatAmount(numOf(row, key));
     case 'pb':
     case 'pe':
+    case 'peDynamic':
+    case 'peStatic':
     case 'volumeRatio':
     case 'bondOverRate':
     case 'extra':
@@ -1196,6 +1301,16 @@ function formatCell(key: SortKey, row: TopicRow): ReactNode {
     case 'totalMarketCap':
     case 'circulatingMarketCap':
       return formatMarketCap(numOf(row, key));
+    case 'floatShares':
+    case 'totalShares':
+      return formatShares(numOf(row, key));
+    case 'quoteTime':
+      return formatQuoteTime(row.quoteTime);
+    case 'suspended': {
+      const n = numOf(row, 'suspended');
+      if (n == null) return '--';
+      return n ? '是' : '否';
+    }
     default: {
       const v = row[key];
       if (v == null || v === '') return '--';

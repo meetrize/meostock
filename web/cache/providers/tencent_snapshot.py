@@ -104,6 +104,19 @@ def _row_from_tencent(
     total_mcap = _num(fields[45]) if len(fields) > 45 else None  # 亿
     circ_mcap = _num(fields[44]) if len(fields) > 44 else None
 
+    def _f(i: int) -> float | None:
+        return _num(fields[i]) if len(fields) > i else None
+
+    def _s(i: int) -> str | None:
+        if len(fields) <= i:
+            return None
+        raw = (fields[i] or "").strip()
+        return raw or None
+
+    quote_time = _s(30)
+    suspended_raw = _f(83)
+    suspended = None if suspended_raw is None else (1 if suspended_raw else 0)
+
     return {
         "code": display,
         "name": name or str(seed.get("name") or display),
@@ -114,32 +127,43 @@ def _row_from_tencent(
         "change": change,
         "volume": volume,
         "amount": amount_wan,
-        "amplitude": _num(fields[43]) if len(fields) > 43 else seed.get("amplitude"),
-        "turnoverRate": _num(fields[38]) if len(fields) > 38 else seed.get("turnoverRate"),
-        "pe": _num(fields[39]) if len(fields) > 39 else seed.get("pe"),
-        "volumeRatio": _num(fields[49]) if len(fields) > 49 else seed.get("volumeRatio"),
-        "high": _num(fields[33]) if len(fields) > 33 else seed.get("high"),
-        "low": _num(fields[34]) if len(fields) > 34 else seed.get("low"),
-        "open": _num(fields[5]) if len(fields) > 5 else seed.get("open"),
+        "amplitude": _f(43) if _f(43) is not None else seed.get("amplitude"),
+        "turnoverRate": _f(38) if _f(38) is not None else seed.get("turnoverRate"),
+        "pe": _f(39) if _f(39) is not None else seed.get("pe"),
+        "volumeRatio": _f(49) if _f(49) is not None else seed.get("volumeRatio"),
+        "high": _f(33) if _f(33) is not None else seed.get("high"),
+        "low": _f(34) if _f(34) is not None else seed.get("low"),
+        "open": _f(5) if _f(5) is not None else seed.get("open"),
         "prevClose": prev_close if prev_close is not None else seed.get("prevClose"),
         "totalMarketCap": total_mcap if total_mcap is not None else seed.get("totalMarketCap"),
         "circulatingMarketCap": circ_mcap
         if circ_mcap is not None
         else seed.get("circulatingMarketCap"),
-        "pb": _num(fields[46]) if len(fields) > 46 else seed.get("pb"),
-        # 实测对齐日 K：62=年初至今、63=5日、70=20日、71=60日
-        "changePercentYtd": (
-            _num(fields[62]) if len(fields) > 62 else seed.get("changePercentYtd")
-        ),
-        "changePercent5d": (
-            _num(fields[63]) if len(fields) > 63 else seed.get("changePercent5d")
-        ),
-        "changePercent20d": (
-            _num(fields[70]) if len(fields) > 70 else seed.get("changePercent20d")
-        ),
-        "changePercent60d": (
-            _num(fields[71]) if len(fields) > 71 else seed.get("changePercent60d")
-        ),
+        "pb": _f(46) if _f(46) is not None else seed.get("pb"),
+        # 阶段涨幅：62=年初至今、63=5日、69=10日、70=20日、71=60日（日 K 实测）
+        "changePercentYtd": _f(62) if _f(62) is not None else seed.get("changePercentYtd"),
+        "changePercent5d": _f(63) if _f(63) is not None else seed.get("changePercent5d"),
+        "changePercent10d": _f(69) if _f(69) is not None else seed.get("changePercent10d"),
+        "changePercent20d": _f(70) if _f(70) is not None else seed.get("changePercent20d"),
+        "changePercent60d": _f(71) if _f(71) is not None else seed.get("changePercent60d"),
+        # 腾讯扩展（列表可用；不含五档盘口）
+        "outerVolume": _f(7) if _f(7) is not None else seed.get("outerVolume"),
+        "innerVolume": _f(8) if _f(8) is not None else seed.get("innerVolume"),
+        "limitUp": _f(47) if _f(47) is not None else seed.get("limitUp"),
+        "limitDown": _f(48) if _f(48) is not None else seed.get("limitDown"),
+        "orderDiff": _f(50) if _f(50) is not None else seed.get("orderDiff"),
+        "avgPrice": _f(51) if _f(51) is not None else seed.get("avgPrice"),
+        "peDynamic": _f(52) if _f(52) is not None else seed.get("peDynamic"),
+        "peStatic": _f(53) if _f(53) is not None else seed.get("peStatic"),
+        "riseSpeed": _f(56) if _f(56) is not None else seed.get("riseSpeed"),
+        "high52w": _f(67) if _f(67) is not None else seed.get("high52w"),
+        "low52w": _f(68) if _f(68) is not None else seed.get("low52w"),
+        "floatShares": _f(72) if _f(72) is not None else seed.get("floatShares"),
+        "totalShares": _f(73) if _f(73) is not None else seed.get("totalShares"),
+        "quoteTime": quote_time or seed.get("quoteTime"),
+        "stockType": _s(61) or seed.get("stockType"),
+        "currency": _s(82) or seed.get("currency"),
+        "suspended": suspended if suspended is not None else seed.get("suspended"),
     }
 
 

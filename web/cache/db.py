@@ -79,12 +79,33 @@ def init_db() -> Path:
             # 旧库的 base_url 曾是 NOT NULL；平台化后允许留空（从平台继承）
         except sqlite3.Error:
             pass
-        # 行情阶段涨幅（东财 f109/f110/f24/f25；腾讯 63/70/71/62）
+        # 腾讯/东财阶段涨幅 + 腾讯扩展字段
         try:
-            _ensure_column(conn, "quote_snapshot", "change_percent_5d", "REAL")
-            _ensure_column(conn, "quote_snapshot", "change_percent_20d", "REAL")
-            _ensure_column(conn, "quote_snapshot", "change_percent_60d", "REAL")
-            _ensure_column(conn, "quote_snapshot", "change_percent_ytd", "REAL")
+            for col, decl in (
+                ("change_percent_5d", "REAL"),
+                ("change_percent_10d", "REAL"),
+                ("change_percent_20d", "REAL"),
+                ("change_percent_60d", "REAL"),
+                ("change_percent_ytd", "REAL"),
+                ("outer_volume", "REAL"),
+                ("inner_volume", "REAL"),
+                ("limit_up", "REAL"),
+                ("limit_down", "REAL"),
+                ("order_diff", "REAL"),
+                ("avg_price", "REAL"),
+                ("pe_dynamic", "REAL"),
+                ("pe_static", "REAL"),
+                ("rise_speed", "REAL"),
+                ("high_52w", "REAL"),
+                ("low_52w", "REAL"),
+                ("float_shares", "REAL"),
+                ("total_shares", "REAL"),
+                ("quote_time", "TEXT"),
+                ("stock_type", "TEXT"),
+                ("currency", "TEXT"),
+                ("suspended", "INTEGER"),
+            ):
+                _ensure_column(conn, "quote_snapshot", col, decl)
         except sqlite3.Error:
             pass
         cur = conn.execute("SELECT value FROM cache_config WHERE key = ?", ("mode",))
