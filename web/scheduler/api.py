@@ -138,3 +138,21 @@ def irm_qa_sync_stop() -> JSONResponse:
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
     return JSONResponse(cancel_irm_qa_sync())
+
+
+@router.get("/irm-cninfo-sz/progress")
+def irm_cninfo_sz_progress() -> JSONResponse:
+    try:
+        from irm_qa.cninfo_sync import get_progress as cninfo_progress
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"ok": True, "active": False, "message": ""})
+    return JSONResponse({"ok": True, **cninfo_progress()})
+
+
+@router.post("/irm-cninfo-sz/stop")
+def irm_cninfo_sz_stop() -> JSONResponse:
+    try:
+        from irm_qa.cninfo_sync import cancel_cninfo_track
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
+    return JSONResponse(cancel_cninfo_track())

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import time
 from typing import Any
 
@@ -51,14 +52,60 @@ def make_item_id(
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
 
+def _norm_q_key(q: str) -> str:
+    return re.sub(r"\s+", "", str(q or "").strip())[:200]
+
+
+def existing_question_keys(
+    pairs: list[tuple[str, str]],
+) -> set[tuple[str, str, str]]:
+    """已存在的 (ts_code, trade_date, norm_q) 集合，用于标题+日期去重。"""
+    if not pairs:
+        return set()
+    init_db()
+    codes = sorted({_normalize_ts_code(c) for c, _ in pairs if c})
+    dates = sorted({str(d).replace("-", "")[:8] for _, d in pairs if d})
+    if not codes or not dates:
+        return set()
+    conn = get_conn()
+    out: set[tuple[str, str, str]] = set()
+    with _lock:
+        # 分批 IN 查询，避免超长 SQL
+        for i in range(0, len(codes), 200):
+            chunk = codes[i : i + 200]
+            placeholders = ",".join("?" * len(chunk))
+            date_ph = ",".join("?" * len(dates))
+            rows = conn.execute(
+                f"""
+                SELECT ts_code, trade_date, q FROM irm_qa_item
+                WHERE ts_code IN ({placeholders})
+                  AND trade_date IN ({date_ph})
+                """,
+                (*chunk, *dates),
+            ).fetchall()
+            for r in rows:
+                out.add(
+                    (
+                        str(r["ts_code"]),
+                        str(r["trade_date"]),
+                        _norm_q_key(str(r["q"] or "")),
+                    )
+                )
+    return out
+
+
 def upsert_items(rows: list[dict[str, Any]]) -> dict[str, int]:
-    """INSERT OR IGNORE；返回 inserted / unchanged。"""
+    """INSERT OR IGNORE；同标题+日期已存在则跳过；若旧行无答复而新行有，则补 a。"""
     if not rows:
-        return {"inserted": 0, "unchanged": 0}
+        return {"inserted": 0, "unchanged": 0, "updated": 0, "skipped_dup": 0}
     init_db()
     now = time.time()
     payload: list[tuple[Any, ...]] = []
     seen: set[str] = set()
+    answer_updates: list[tuple[str, str, str, str, str, str]] = []
+    q_pairs: list[tuple[str, str]] = []
+    prepared: list[dict[str, Any]] = []
+
     for r in rows:
         market = str(r.get("market") or "").strip().lower()
         ts_code = str(r.get("ts_code") or "").strip().upper()
@@ -69,6 +116,7 @@ def upsert_items(rows: list[dict[str, Any]]) -> dict[str, int]:
         pub_time = str(r.get("pub_time") or "").strip() or None
         if pub_time in ("None", "null"):
             pub_time = None
+        a = str(r.get("a") or "").strip() or None
         iid = str(r.get("id") or "").strip() or make_item_id(
             market=market,
             ts_code=ts_code,
@@ -79,37 +127,94 @@ def upsert_items(rows: list[dict[str, Any]]) -> dict[str, int]:
         if iid in seen:
             continue
         seen.add(iid)
+        q_pairs.append((ts_code, trade_date))
+        prepared.append(
+            {
+                "id": iid,
+                "market": market,
+                "ts_code": ts_code,
+                "name": str(r.get("name") or "").strip() or None,
+                "trade_date": trade_date,
+                "pub_time": pub_time,
+                "q": q,
+                "a": a,
+                "industry": str(r.get("industry") or "").strip() or None,
+            }
+        )
+
+    existing = existing_question_keys(q_pairs)
+    skipped_dup = 0
+    for item in prepared:
+        key = (item["ts_code"], item["trade_date"], _norm_q_key(item["q"]))
+        if key in existing:
+            skipped_dup += 1
+            if item.get("a"):
+                answer_updates.append(
+                    (
+                        item["a"],
+                        item.get("pub_time") or "",
+                        item.get("name") or "",
+                        item["ts_code"],
+                        item["trade_date"],
+                        item["q"],
+                    )
+                )
+            continue
+        existing.add(key)
         payload.append(
             (
-                iid,
-                market,
-                ts_code,
-                str(r.get("name") or "").strip() or None,
-                trade_date,
-                pub_time,
-                q,
-                str(r.get("a") or "").strip() or None,
-                str(r.get("industry") or "").strip() or None,
+                item["id"],
+                item["market"],
+                item["ts_code"],
+                item["name"],
+                item["trade_date"],
+                item["pub_time"],
+                item["q"],
+                item["a"],
+                item["industry"],
                 now,
             )
         )
-    if not payload:
-        return {"inserted": 0, "unchanged": 0}
 
+    inserted = 0
+    updated = 0
     conn = get_conn()
     with _lock:
-        before = conn.total_changes
-        conn.executemany(
-            """
-            INSERT OR IGNORE INTO irm_qa_item(
-              id, market, ts_code, name, trade_date, pub_time, q, a, industry, fetched_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            payload,
-        )
+        if payload:
+            before = conn.total_changes
+            conn.executemany(
+                """
+                INSERT OR IGNORE INTO irm_qa_item(
+                  id, market, ts_code, name, trade_date, pub_time, q, a, industry, fetched_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                payload,
+            )
+            inserted = max(0, conn.total_changes - before)
+        # 补全答复：同票同日同问、旧 a 为空
+        for a, pub_time, name, ts_code, trade_date, q in answer_updates:
+            cur = conn.execute(
+                """
+                UPDATE irm_qa_item
+                SET a = ?,
+                    pub_time = COALESCE(NULLIF(?, ''), pub_time),
+                    name = COALESCE(NULLIF(?, ''), name),
+                    fetched_at = ?
+                WHERE ts_code = ? AND trade_date = ? AND q = ?
+                  AND (a IS NULL OR TRIM(a) = '')
+                """,
+                (a, pub_time, name, now, ts_code, trade_date, q),
+            )
+            updated += int(cur.rowcount or 0)
         conn.commit()
-        inserted = max(0, conn.total_changes - before)
-    return {"inserted": inserted, "unchanged": len(payload) - inserted}
+    unchanged = max(0, len(prepared) - inserted - skipped_dup)
+    # skipped_dup 里已计入「标题日期重复」；unchanged 仅统计主键冲突等
+    return {
+        "inserted": inserted,
+        "unchanged": unchanged + max(0, skipped_dup - updated),
+        "updated": updated,
+        "skipped_dup": skipped_dup,
+    }
 
 
 def get_sync_state(market: str) -> dict[str, Any]:

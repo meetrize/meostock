@@ -6,6 +6,8 @@ from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
 
 from irm_qa import store as irm_store
+from irm_qa.cninfo_sync import get_progress as cninfo_progress
+from irm_qa.cninfo_sync import run_cninfo_sz_today
 from irm_qa.db import init_db
 from irm_qa.sync import get_progress, run_irm_qa_sync
 
@@ -53,3 +55,19 @@ def irm_qa_sync_now(
     result = run_irm_qa_sync(mode=mode)
     status = 200 if result.get("ok") else 500
     return JSONResponse(result, status_code=status)
+
+
+@router.post("/cninfo-sz/sync")
+def irm_cninfo_sz_sync_now(
+    day: str | None = Query(None, description="YYYYMMDD / YYYY-MM-DD，默认今天"),
+) -> JSONResponse:
+    """深证互动易当日增量（阻塞）。调度页：/api/scheduler/jobs/irm_cninfo_sz_track/run。"""
+    init_db()
+    result = run_cninfo_sz_today(day=day)
+    status = 200 if result.get("ok") else 500
+    return JSONResponse(result, status_code=status)
+
+
+@router.get("/cninfo-sz/progress")
+def irm_cninfo_sz_progress_api() -> JSONResponse:
+    return JSONResponse({"ok": True, **cninfo_progress()})

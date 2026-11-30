@@ -64,6 +64,11 @@ def _register_handlers() -> None:
         # auto：未回填完续跑历史；完成后近几日增量
         return run_irm_qa_sync(mode="auto")
 
+    def irm_cninfo_sz_handler() -> dict[str, Any]:
+        from irm_qa.cninfo_sync import run_cninfo_sz_today
+
+        return run_cninfo_sz_today()
+
     def zt_eod_handler() -> dict[str, Any]:
         from zt_history.capture import capture_eod
 
@@ -88,6 +93,7 @@ def _register_handlers() -> None:
     jobs_mod.register_handler("cninfo_announcement_sync", cninfo_ann_handler)
     jobs_mod.register_handler("cninfo_announcement_impact", cninfo_impact_handler)
     jobs_mod.register_handler("irm_qa_sync", irm_qa_handler)
+    jobs_mod.register_handler("irm_cninfo_sz_track", irm_cninfo_sz_handler)
     jobs_mod.register_handler("zt_pool_eod_snapshot", zt_eod_handler)
     jobs_mod.register_handler("cn_daily_eod_patch", cn_daily_eod_handler)
     for _lane in ("cn", "asia", "eu", "us", "crypto"):

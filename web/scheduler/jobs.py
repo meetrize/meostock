@@ -67,6 +67,14 @@ DEFAULT_JOBS: list[dict[str, Any]] = [
         "align_next_230am": True,
     },
     {
+        "id": "irm_cninfo_sz_track",
+        "name": "深证互动易当日跟踪",
+        "job_type": "irm_cninfo_sz_track",
+        "enabled": 1,
+        # 源头平台增量：每 2 小时扫当日新问答
+        "interval_minutes": 120,
+    },
+    {
         "id": "zt_pool_eod_snapshot",
         "name": "涨跌停盘后快照",
         "job_type": "zt_pool_eod_snapshot",
