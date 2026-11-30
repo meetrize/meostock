@@ -1,4 +1,4 @@
-import type { AlertRule, WatchlistGroup } from '@/types';
+import type { AddToWatchlistOptions, AlertRule, WatchlistGroup } from '@/types';
 import {
   WATCHLIST_STORAGE_KEYS,
   addAlertRule,
@@ -8,12 +8,14 @@ import {
   createWatchlistGroup,
   deleteAlertRule,
   deleteWatchlistGroup,
+  fillWatchlistAddedPrice,
   getAlertRules,
   getWatchlistGroups,
   markAlertRulesTriggered,
   moveWatchlistCode,
   removeFromWatchlist,
   renameWatchlistGroup,
+  updateWatchlistItemReason,
 } from './storage';
 
 export interface WatchlistState {
@@ -72,13 +74,31 @@ export function selectAllCodes(snapshot: WatchlistState): string[] {
 export const watchlistActions = {
   /** 外部写入 localStorage（如云端拉取）后强制重读 */
   reloadFromStorage: () => reload(),
-  add: (code: string, groupId?: string) => mutate(() => addToWatchlist(code, groupId)),
+  add: (
+    code: string,
+    options?: AddToWatchlistOptions & { groupId?: string }
+  ) => mutate(() => addToWatchlist(code, options?.groupId ?? 'default', options)),
   remove: (code: string, groupId?: string) => mutate(() => removeFromWatchlist(code, groupId)),
-  batchAdd: (codes: string[], groupId?: string) => mutate(() => batchAddToWatchlist(codes, groupId)),
+  batchAdd: (
+    codes: string[],
+    options?: AddToWatchlistOptions & {
+      groupId?: string;
+      prices?: Record<string, number | null | undefined>;
+    }
+  ) =>
+    mutate(() =>
+      batchAddToWatchlist(codes, options?.groupId ?? 'default', options)
+    ),
   batchRemove: (codes: string[], groupId: string) =>
     mutate(() => batchRemoveFromWatchlist(codes, groupId)),
   move: (groupId: string, code: string, beforeCode: string | null) =>
     mutate(() => moveWatchlistCode(groupId, code, beforeCode)),
+  updateReason: (code: string, reason: string, groupId?: string) =>
+    mutate(() => updateWatchlistItemReason(code, reason, groupId)),
+  fillAddedPrice: (
+    updates: Array<{ code: string; price: number }>,
+    groupId?: string
+  ) => mutate(() => fillWatchlistAddedPrice(updates, groupId)),
   createGroup: (name: string) => mutate(() => createWatchlistGroup(name)),
   deleteGroup: (groupId: string) => mutate(() => deleteWatchlistGroup(groupId)),
   renameGroup: (groupId: string, name: string) => mutate(() => renameWatchlistGroup(groupId, name)),

@@ -54,9 +54,10 @@
 .fullscreenCard {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  overflow: visible;
+  overflow: hidden;
 }
 
 /* Card.body（全屏时无 header，唯一直接子节点） */
@@ -65,21 +66,24 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  overflow: visible;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .pageFullscreen .panel {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  overflow: visible;
+  overflow: hidden;
 }
 
 .pageFullscreen .tableWrap {
   flex: none;
   max-height: none;
-  overflow: visible;
+  overflow-x: auto;
+  overflow-y: visible;
 }
 
 .pageFullscreen .pager {
@@ -237,11 +241,14 @@
 
 .main {
   min-width: 0;
+  overflow: hidden;
 }
 
 .panel {
   position: relative;
   min-height: 280px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .overlay {
@@ -461,15 +468,18 @@
 }
 
 .tableWrap {
-  /* 表格随本页行数撑开，由页面滚动，不在表格内竖滚 */
-  overflow: visible;
+  /* 竖向随页面滚；列多时在此横向滚动，避免撑破布局 */
+  overflow-x: auto;
+  overflow-y: visible;
   max-height: none;
+  max-width: 100%;
   border: 1px solid var(--border-secondary);
   border-radius: var(--radius-md);
+  -webkit-overflow-scrolling: touch;
 }
 
 .table {
-  width: 100%;
+  width: max-content;
   min-width: 100%;
   table-layout: auto;
   border-collapse: collapse;

@@ -558,7 +558,7 @@ function StockCard({
   stock: EndOfDayStock;
   index: number;
   inWatchlist: boolean;
-  onAddWatchlist: (routeCode: string, name: string) => void;
+  onAddWatchlist: (routeCode: string, name: string, price?: number) => void;
   onOpenKline?: (stock: EndOfDayStock) => void;
   onOpenResearch?: (routeCode: string) => void;
   onCreateCard?: (stock: EndOfDayStock) => void;
@@ -745,7 +745,7 @@ function StockCard({
           onClick={(e) => {
             e.stopPropagation();
             if (!inWatchlist) {
-              onAddWatchlist(stock.routeCode, stock.name);
+              onAddWatchlist(stock.routeCode, stock.name, stock.price);
             }
           }}
           disabled={inWatchlist}
@@ -1170,13 +1170,16 @@ export function EndOfDayPicker() {
     abortRef.current?.abort();
   }, []);
 
-  // 加入自选
+  // 加入自选（默认理由=当前策略名）
   const handleAddWatchlist = useCallback(
-    (routeCode: string, name: string) => {
-      watchlistActions.add(routeCode);
+    (routeCode: string, name: string, price?: number) => {
+      watchlistActions.add(routeCode, {
+        reason: activePreset ? `策略选股「${activePreset.name}」` : '',
+        addedPrice: price ?? null,
+      });
       toast.success(`已将 ${name} 加入自选`);
     },
-    [toast]
+    [activePreset, toast]
   );
 
   const navigate = useNavigate();
@@ -1369,10 +1372,21 @@ export function EndOfDayPicker() {
 
   // 批量加入自选
   const handleBatchAddWatchlist = useCallback(() => {
-    const routeCodes = stocks
-      .filter((stock) => selectedStocks.has(stock.code) && !isInWatchlist(stock.routeCode))
-      .map((stock) => stock.routeCode);
-    const addedCount = routeCodes.length > 0 ? watchlistActions.batchAdd(routeCodes) : 0;
+    const selected = stocks.filter(
+      (stock) => selectedStocks.has(stock.code) && !isInWatchlist(stock.routeCode)
+    );
+    const routeCodes = selected.map((stock) => stock.routeCode);
+    const prices: Record<string, number> = {};
+    selected.forEach((stock) => {
+      if (stock.price > 0) prices[stock.routeCode] = stock.price;
+    });
+    const addedCount =
+      routeCodes.length > 0
+        ? watchlistActions.batchAdd(routeCodes, {
+            reason: activePreset ? `策略选股「${activePreset.name}」` : '',
+            prices,
+          })
+        : 0;
     if (addedCount > 0) {
       toast.success(`已将 ${addedCount} 只股票加入自选`);
     } else {
@@ -1380,7 +1394,7 @@ export function EndOfDayPicker() {
     }
     setSelectedStocks(new Set());
     setShowSelectMode(false);
-  }, [isInWatchlist, selectedStocks, stocks, toast]);
+  }, [activePreset, isInWatchlist, selectedStocks, stocks, toast]);
 
   return (
     <div className={styles.container}>

@@ -5,6 +5,8 @@
 
 import type {
   WatchlistGroup,
+  WatchlistItemMeta,
+  AddToWatchlistOptions,
   AlertRule,
   AppSettings,
   SearchHistoryItem,
@@ -73,6 +75,7 @@ function createDefaultWatchlistGroups(): WatchlistGroup[] {
       id: 'default',
       name: '默认分组',
       codes: [],
+      itemMeta: {},
       createdAt: now,
       updatedAt: now,
     },
@@ -81,6 +84,57 @@ function createDefaultWatchlistGroups(): WatchlistGroup[] {
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isWatchlistItemMeta(value: unknown): value is WatchlistItemMeta {
+  return (
+    isPlainObject(value) &&
+    typeof value.addedAt === 'number' &&
+    typeof value.reason === 'string' &&
+    (value.addedPrice === null || typeof value.addedPrice === 'number')
+  );
+}
+
+function createWatchlistItemMeta(options?: AddToWatchlistOptions): WatchlistItemMeta {
+  const price = options?.addedPrice;
+  return {
+    addedAt: Date.now(),
+    reason: (options?.reason ?? '').trim(),
+    addedPrice:
+      price == null || !Number.isFinite(price) || price <= 0 ? null : price,
+  };
+}
+
+function normalizeItemMeta(
+  codes: string[],
+  raw: unknown
+): { meta: Record<string, WatchlistItemMeta>; changed: boolean } {
+  const meta: Record<string, WatchlistItemMeta> = {};
+  let changed = false;
+  const source = isPlainObject(raw) ? raw : null;
+  if (!source) changed = true;
+
+  for (const code of codes) {
+    const existing = source?.[code];
+    if (isWatchlistItemMeta(existing)) {
+      meta[code] = existing;
+      continue;
+    }
+    // 旧数据只有 codes：补空元数据，日期未知
+    meta[code] = { addedAt: 0, reason: '', addedPrice: null };
+    changed = true;
+  }
+
+  if (source) {
+    for (const key of Object.keys(source)) {
+      if (!codes.includes(key)) {
+        changed = true;
+        break;
+      }
+    }
+  }
+
+  return { meta, changed };
 }
 
 function isWatchlistGroupArray(value: unknown): value is WatchlistGroup[] {
@@ -139,10 +193,14 @@ export function getWatchlistGroups(): WatchlistGroup[] {
   const normalizedGroups = groups.map((group) => {
     let groupChanged = false;
     const seen = new Set<string>();
+    const codeRemap = new Map<string, string>();
     const normalizedCodes = group.codes
       .map((code) => {
         const normalized = normalizeStockCode(code);
-        if (normalized !== code) groupChanged = true;
+        if (normalized !== code) {
+          groupChanged = true;
+          if (normalized) codeRemap.set(code, normalized);
+        }
         return normalized;
       })
       .filter((code) => {
@@ -158,12 +216,29 @@ export function getWatchlistGroups(): WatchlistGroup[] {
         return true;
       });
 
-    if (groupChanged || normalizedCodes.length !== group.codes.length) {
-      changed = true;
-      return { ...group, codes: normalizedCodes };
+    // 代码规范化后，把旧 key 的 meta 迁到新 code
+    let rawMeta: unknown = group.itemMeta;
+    if (codeRemap.size > 0 && isPlainObject(group.itemMeta)) {
+      const remapped: Record<string, unknown> = { ...group.itemMeta };
+      for (const [from, to] of codeRemap) {
+        if (remapped[from] != null && remapped[to] == null) {
+          remapped[to] = remapped[from];
+        }
+        delete remapped[from];
+      }
+      rawMeta = remapped;
+      groupChanged = true;
     }
 
-    return group;
+    const { meta, changed: metaChanged } = normalizeItemMeta(normalizedCodes, rawMeta);
+    if (metaChanged) groupChanged = true;
+
+    if (groupChanged || normalizedCodes.length !== group.codes.length) {
+      changed = true;
+      return { ...group, codes: normalizedCodes, itemMeta: meta };
+    }
+
+    return { ...group, itemMeta: meta };
   });
 
   if (changed) {
@@ -183,13 +258,21 @@ export function saveWatchlistGroups(groups: WatchlistGroup[]): void {
 /**
  * 添加股票到自选
  */
-export function addToWatchlist(code: string, groupId = 'default'): void {
+export function addToWatchlist(
+  code: string,
+  groupId = 'default',
+  options?: AddToWatchlistOptions
+): void {
   const normalizedCode = normalizeStockCode(code);
   if (!normalizedCode) return;
   const groups = getWatchlistGroups();
   const group = groups.find((g) => g.id === groupId);
   if (group && !group.codes.includes(normalizedCode)) {
     group.codes.push(normalizedCode);
+    group.itemMeta = {
+      ...(group.itemMeta || {}),
+      [normalizedCode]: createWatchlistItemMeta(options),
+    };
     group.updatedAt = Date.now();
     saveWatchlistGroups(groups);
   }
@@ -206,16 +289,87 @@ export function removeFromWatchlist(code: string, groupId?: string): void {
     const group = groups.find((g) => g.id === groupId);
     if (group) {
       group.codes = group.codes.filter((c) => c !== normalizedCode);
+      if (group.itemMeta) delete group.itemMeta[normalizedCode];
       group.updatedAt = Date.now();
     }
   } else {
     // 从所有分组移除
     groups.forEach((group) => {
       group.codes = group.codes.filter((c) => c !== normalizedCode);
+      if (group.itemMeta) delete group.itemMeta[normalizedCode];
       group.updatedAt = Date.now();
     });
   }
   saveWatchlistGroups(groups);
+}
+
+/**
+ * 更新自选加入理由
+ */
+export function updateWatchlistItemReason(
+  code: string,
+  reason: string,
+  groupId?: string
+): void {
+  const normalizedCode = normalizeStockCode(code);
+  if (!normalizedCode) return;
+  const groups = getWatchlistGroups();
+  const targets = groupId
+    ? groups.filter((g) => g.id === groupId)
+    : groups.filter((g) => g.codes.includes(normalizedCode));
+  let changed = false;
+  targets.forEach((group) => {
+    if (!group.codes.includes(normalizedCode)) return;
+    const prev = group.itemMeta?.[normalizedCode];
+    group.itemMeta = {
+      ...(group.itemMeta || {}),
+      [normalizedCode]: {
+        addedAt: prev?.addedAt ?? 0,
+        reason: reason.trim(),
+        addedPrice: prev?.addedPrice ?? null,
+      },
+    };
+    group.updatedAt = Date.now();
+    changed = true;
+  });
+  if (changed) saveWatchlistGroups(groups);
+}
+
+/**
+ * 补写加入时价格（仅当尚未记录时）
+ */
+export function fillWatchlistAddedPrice(
+  updates: Array<{ code: string; price: number }>,
+  groupId?: string
+): void {
+  if (!updates.length) return;
+  const groups = getWatchlistGroups();
+  const targets = groupId ? groups.filter((g) => g.id === groupId) : groups;
+  let changed = false;
+  updates.forEach(({ code, price }) => {
+    const normalizedCode = normalizeStockCode(code);
+    if (!normalizedCode || !Number.isFinite(price) || price <= 0) return;
+    targets.forEach((group) => {
+      if (!group.codes.includes(normalizedCode)) return;
+      const prev = group.itemMeta?.[normalizedCode];
+      if (prev?.addedPrice != null && prev.addedPrice > 0) return;
+      group.itemMeta = {
+        ...(group.itemMeta || {}),
+        [normalizedCode]: {
+          addedAt: prev?.addedAt ?? 0,
+          reason: prev?.reason ?? '',
+          addedPrice: price,
+        },
+      };
+      changed = true;
+    });
+  });
+  if (changed) {
+    targets.forEach((g) => {
+      g.updatedAt = Date.now();
+    });
+    saveWatchlistGroups(groups);
+  }
 }
 
 /**
@@ -227,6 +381,7 @@ export function createWatchlistGroup(name: string): WatchlistGroup {
     id: `group_${Date.now()}`,
     name,
     codes: [],
+    itemMeta: {},
     createdAt: Date.now(),
     updatedAt: Date.now(),
   };
@@ -268,6 +423,11 @@ export function batchRemoveFromWatchlist(codes: string[], groupId: string): void
   const group = groups.find((g) => g.id === groupId);
   if (group) {
     group.codes = group.codes.filter((c) => !normalizedCodes.includes(c));
+    if (group.itemMeta) {
+      normalizedCodes.forEach((code) => {
+        delete group.itemMeta![code];
+      });
+    }
     group.updatedAt = Date.now();
     saveWatchlistGroups(groups);
   }
@@ -275,8 +435,15 @@ export function batchRemoveFromWatchlist(codes: string[], groupId: string): void
 
 /**
  * 批量添加股票到自选
+ * options.reason 为共用理由；options.prices 可按代码补写加入价
  */
-export function batchAddToWatchlist(codes: string[], groupId = 'default'): number {
+export function batchAddToWatchlist(
+  codes: string[],
+  groupId = 'default',
+  options?: AddToWatchlistOptions & {
+    prices?: Record<string, number | null | undefined>;
+  }
+): number {
   const groups = getWatchlistGroups();
   const group = groups.find((g) => g.id === groupId);
   if (!group) return 0;
@@ -286,6 +453,17 @@ export function batchAddToWatchlist(codes: string[], groupId = 'default'): numbe
     const normalizedCode = normalizeStockCode(code);
     if (normalizedCode && !group.codes.includes(normalizedCode)) {
       group.codes.push(normalizedCode);
+      const price =
+        options?.prices?.[normalizedCode] ??
+        options?.prices?.[code] ??
+        options?.addedPrice;
+      group.itemMeta = {
+        ...(group.itemMeta || {}),
+        [normalizedCode]: createWatchlistItemMeta({
+          reason: options?.reason,
+          addedPrice: price,
+        }),
+      };
       addedCount++;
     }
   });

@@ -127,6 +127,17 @@ def _row_from_tencent(
         if circ_mcap is not None
         else seed.get("circulatingMarketCap"),
         "pb": _num(fields[46]) if len(fields) > 46 else seed.get("pb"),
+        # 实测对齐日 K：63=5日、70=20日、71=60日（无 30 日字段）
+        "changePercent5d": (
+            _num(fields[63]) if len(fields) > 63 else seed.get("changePercent5d")
+        ),
+        "changePercent20d": (
+            _num(fields[70]) if len(fields) > 70 else seed.get("changePercent20d")
+        ),
+        "changePercent60d": (
+            _num(fields[71]) if len(fields) > 71 else seed.get("changePercent60d")
+        ),
+        "changePercent30d": seed.get("changePercent30d"),
     }
 
 

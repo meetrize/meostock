@@ -88,7 +88,7 @@ export function Header({ sidebarCollapsed, onToggleSidebar }: HeaderProps) {
       toast.info('已在自选中');
       return;
     }
-    watchlistActions.add(item.code);
+    watchlistActions.add(item.code, { reason: '搜索加入' });
     toast.success(`已将 ${item.name} 加入自选`);
   };
 

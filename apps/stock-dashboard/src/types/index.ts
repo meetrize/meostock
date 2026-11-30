@@ -2,11 +2,29 @@
  * 应用级类型定义
  */
 
+/** 自选个股元数据（加入日期 / 理由 / 加入时价格） */
+export interface WatchlistItemMeta {
+  /** 加入自选时间戳（ms）；0 表示历史数据未知 */
+  addedAt: number;
+  /** 加入理由，默认来自策略选股，可手动改 */
+  reason: string;
+  /** 加入时现价，用于计算「加入后涨幅」；未知则为 null */
+  addedPrice: number | null;
+}
+
+/** 加入自选时的可选参数 */
+export interface AddToWatchlistOptions {
+  reason?: string;
+  addedPrice?: number | null;
+}
+
 /** 自选分组 */
 export interface WatchlistGroup {
   id: string;
   name: string;
   codes: string[];
+  /** 按规范化代码索引的个股元数据 */
+  itemMeta?: Record<string, WatchlistItemMeta>;
   createdAt: number;
   updatedAt: number;
 }

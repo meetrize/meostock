@@ -56,6 +56,40 @@ describe('addToWatchlist', () => {
     addToWatchlist('00700');
     expect(getWatchlistGroups()[0].codes).toEqual(['usAAPL', 'hk00700']);
   });
+
+  it('stores addedAt / reason / addedPrice meta', () => {
+    addToWatchlist('sh600519', 'default', {
+      reason: '策略选股「尾盘」',
+      addedPrice: 1800.5,
+    });
+    const meta = getWatchlistGroups()[0].itemMeta?.sh600519;
+    expect(meta?.reason).toBe('策略选股「尾盘」');
+    expect(meta?.addedPrice).toBe(1800.5);
+    expect(meta?.addedAt).toBeGreaterThan(0);
+  });
+});
+
+describe('watchlist item meta migration', () => {
+  it('backfills empty meta for legacy codes-only groups', () => {
+    localStorage.setItem(
+      'watchlist.groups',
+      JSON.stringify([
+        {
+          id: 'default',
+          name: '默认分组',
+          codes: ['sh600519'],
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ])
+    );
+    const group = getWatchlistGroups()[0];
+    expect(group.itemMeta?.sh600519).toEqual({
+      addedAt: 0,
+      reason: '',
+      addedPrice: null,
+    });
+  });
 });
 
 describe('getAlertRules', () => {

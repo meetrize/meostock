@@ -45,6 +45,10 @@ export function cacheItemToFullQuote(item: Record<string, unknown>): FullQuote {
     price: num(item.price) ?? 0,
     change: num(item.change) ?? 0,
     changePercent: num(item.changePercent) ?? 0,
+    changePercent5d: num(item.changePercent5d) ?? undefined,
+    changePercent20d: num(item.changePercent20d) ?? undefined,
+    changePercent30d: num(item.changePercent30d) ?? undefined,
+    changePercent60d: num(item.changePercent60d) ?? undefined,
     volume: num(item.volume) ?? 0,
     amount: num(item.amount) ?? 0,
     open: num(item.open) ?? undefined,
@@ -58,7 +62,7 @@ export function cacheItemToFullQuote(item: Record<string, unknown>): FullQuote {
     pb: num(item.pb) ?? undefined,
     totalMarketCap: num(item.totalMarketCap) ?? undefined,
     circulatingMarketCap: num(item.circulatingMarketCap) ?? undefined,
-  } as FullQuote;
+  } as unknown as FullQuote;
 }
 
 async function fetchSnapshotItems(

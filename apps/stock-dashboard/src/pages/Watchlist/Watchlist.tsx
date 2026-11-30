@@ -1,8 +1,18 @@
 /**
  * 自选管理页
+ * 列表样式对齐行情页：单行、代码前置、概念标签、涨跌停原因
  */
 
-import { useState, useCallback, useEffect, useMemo } from 'react';
+import {
+  useState,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type MouseEvent as ReactMouseEvent,
+} from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -28,6 +38,7 @@ import { useAppSettings } from '@/contexts';
 import { getQuotesByCodesPreferCache } from '@/services/quoteCache';
 import { getTableColumns, saveTableColumns } from '@/services/storage';
 import { watchlistActions, watchlistStore } from '@/services/watchlistStore';
+import { getStockConcepts, type StockConceptItem } from '@/services/sdk';
 import {
   formatPrice,
   formatPercent,
@@ -37,47 +48,78 @@ import {
   normalizeStockCode,
 } from '@/utils/format';
 import { openMultipanel } from '@/utils/multipanel';
-import type { AlertRule, ColumnConfig } from '@/types';
+import type { AlertRule, ColumnConfig, WatchlistItemMeta } from '@/types';
 import type { FullQuote } from 'stock-sdk';
 import styles from './Watchlist.module.css';
 
-// 排序类型
-type SortField = 'default' | 'changePercent' | 'amount' | 'turnoverRate' | 'totalMarketCap';
+type SortField =
+  | 'default'
+  | 'changePercent'
+  | 'amount'
+  | 'turnoverRate'
+  | 'totalMarketCap'
+  | 'sinceAdded'
+  | 'addedAt';
 type SortOrder = 'asc' | 'desc';
 
 const SORT_OPTIONS: { field: SortField; label: string }[] = [
   { field: 'default', label: '默认' },
   { field: 'changePercent', label: '涨幅' },
+  { field: 'sinceAdded', label: '加入后涨幅' },
+  { field: 'addedAt', label: '加入日期' },
   { field: 'amount', label: '成交额' },
   { field: 'turnoverRate', label: '换手率' },
   { field: 'totalMarketCap', label: '市值' },
 ];
 
 const DEFAULT_COLUMNS: ColumnConfig[] = [
-  { key: 'name', label: '名称/代码', visible: true },
+  { key: 'code', label: '代码', visible: true },
+  { key: 'name', label: '名称', visible: true },
+  { key: 'concept', label: '概念', visible: true },
+  { key: 'limitReason', label: '涨跌停原因', visible: true },
   { key: 'price', label: '现价', visible: true },
   { key: 'change', label: '涨跌幅', visible: true },
   { key: 'amount', label: '成交额', visible: true },
   { key: 'turnover', label: '换手', visible: true },
+  { key: 'addedAt', label: '加入日期', visible: true },
+  { key: 'reason', label: '加入理由', visible: true },
+  { key: 'sinceAdded', label: '加入后涨幅', visible: true },
 ];
+
+type LimitReasonInfo = {
+  side: 'up' | 'down';
+  theme: string;
+  drive: string;
+  reason: string;
+};
+
+type LimitReasonMap = Record<string, LimitReasonInfo>;
 
 function createInitialColumns() {
   const storedColumns = getTableColumns('watchlist');
-  if (!storedColumns) {
-    return DEFAULT_COLUMNS;
-  }
+  const base = storedColumns
+    ? DEFAULT_COLUMNS.map((column) => ({
+        ...column,
+        ...storedColumns.find((item) => item.key === column.key),
+      }))
+    : DEFAULT_COLUMNS;
 
-  return DEFAULT_COLUMNS.map((column) => ({
-    ...column,
-    ...storedColumns.find((item) => item.key === column.key),
-  }));
+  // 旧版「名称/代码」合并列迁移为 code + name
+  const hasLegacyName = base.some((c) => c.key === 'name' && c.label === '名称/代码');
+  if (hasLegacyName || !base.some((c) => c.key === 'code')) {
+    return DEFAULT_COLUMNS.map((column) => {
+      const stored = storedColumns?.find((item) => item.key === column.key);
+      if (column.key === 'code' || column.key === 'name') {
+        return { ...column, visible: stored?.visible ?? true };
+      }
+      return { ...column, ...stored };
+    });
+  }
+  return base;
 }
 
 function matchesAlertRule(rule: AlertRule, quote: FullQuote) {
-  // SDK 对空行情字段一律填 0，price=0 的行触发的告警全是误报（停牌/退市/脏数据）
-  if (!quote.price) {
-    return false;
-  }
+  if (!quote.price) return false;
   switch (rule.type) {
     case 'price_gte':
       return quote.price >= rule.value;
@@ -121,48 +163,435 @@ function formatAlertRule(rule: AlertRule) {
   }
 }
 
+function pureAshareCode(raw: unknown): string {
+  const s = String(raw ?? '').trim();
+  const m = s.match(/(\d{6})/);
+  return m ? m[1] : s.replace(/^(sh|sz|bj|hk|us)/i, '').replace(/\.(SS|SZ|BJ)$/i, '');
+}
+
+function displayCodeOf(code: string): string {
+  const normalized = normalizeStockCode(code) || code;
+  if (/^us/i.test(normalized)) {
+    return normalized.replace(/^us/i, '').replace(/\.(OQ|N|A|O|P|OB|PK|OTC)$/i, '');
+  }
+  if (/^hk/i.test(normalized)) {
+    const pure = normalized.replace(/^hk/i, '').replace(/\D/g, '');
+    return pure.length <= 5 ? pure.padStart(5, '0') : pure;
+  }
+  return normalized.replace(/^(sh|sz|bj)/i, '') || normalized;
+}
+
+function formatAddedDate(ts: number | undefined): string {
+  if (!ts) return '--';
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '--';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function calcSinceAdded(
+  currentPrice: number | null | undefined,
+  addedPrice: number | null | undefined
+): number | null {
+  if (
+    currentPrice == null ||
+    addedPrice == null ||
+    !Number.isFinite(currentPrice) ||
+    !Number.isFinite(addedPrice) ||
+    addedPrice <= 0 ||
+    currentPrice <= 0
+  ) {
+    return null;
+  }
+  return ((currentPrice - addedPrice) / addedPrice) * 100;
+}
+
+function parseLimitPoolItems(payload: unknown): unknown[] {
+  if (!payload || typeof payload !== 'object') return [];
+  const obj = payload as Record<string, unknown>;
+  if (Array.isArray(obj.items)) return obj.items;
+  if (Array.isArray(obj.data)) return obj.data;
+  return [];
+}
+
+function mergeLimitPoolIntoMap(
+  out: LimitReasonMap,
+  data: unknown,
+  side: 'up' | 'down'
+): void {
+  for (const raw of parseLimitPoolItems(data)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Record<string, unknown>;
+    const code = pureAshareCode(item.symbol ?? item.code);
+    if (!code || code.length !== 6) continue;
+    if (out[code] && side === 'down') continue;
+    const surge =
+      item.surge_reason && typeof item.surge_reason === 'object'
+        ? (item.surge_reason as Record<string, unknown>)
+        : null;
+    const platesRaw = Array.isArray(surge?.related_plates) ? surge!.related_plates : [];
+    const plates: Array<{ plate_name: string; plate_reason: string }> = [];
+    for (const p of platesRaw) {
+      if (!p || typeof p !== 'object') continue;
+      const plate = p as Record<string, unknown>;
+      const name = String(plate.plate_name || '').trim();
+      if (!name) continue;
+      plates.push({
+        plate_name: name,
+        plate_reason: String(plate.plate_reason || '').trim(),
+      });
+    }
+    const primary = plates[0];
+    out[code] = {
+      side,
+      theme: primary?.plate_name || '',
+      drive: primary?.plate_reason || '',
+      reason: String(surge?.stock_reason || '').trim(),
+    };
+  }
+}
+
+async function fetchLimitPoolPayload(pool: 'limit_up' | 'limit_down'): Promise<unknown> {
+  const res = await fetch(`/api/zt/pool?pool=${pool}`);
+  if (!res.ok) throw new Error(`涨跌停池 ${pool} HTTP ${res.status}`);
+  const data = (await res.json()) as unknown;
+  if (
+    data &&
+    typeof data === 'object' &&
+    (data as Record<string, unknown>).ok === false
+  ) {
+    throw new Error(
+      String((data as Record<string, unknown>).error || `${pool} upstream failed`)
+    );
+  }
+  return data;
+}
+
+function conceptSourceClass(sources: string[] | undefined): string {
+  const set = new Set((sources || []).map((s) => String(s).toLowerCase()));
+  const hasEm = set.has('eastmoney');
+  const hasThs = set.has('ths');
+  if (hasEm && hasThs) return styles.conceptTagBoth;
+  if (hasThs) return styles.conceptTagThs;
+  return styles.conceptTagEm;
+}
+
+function conceptSourceLabel(sources: string[] | undefined): string {
+  const set = new Set((sources || []).map((s) => String(s).toLowerCase()));
+  const parts: string[] = [];
+  if (set.has('eastmoney')) parts.push('东财');
+  if (set.has('ths')) parts.push('同花顺');
+  return parts.length ? parts.join('+') : '未知来源';
+}
+
+/** 概念标签：单行，放不下时省略号弹出剩余 */
+function ConceptTagsCell({ items }: { items: StockConceptItem[] }) {
+  const cellRef = useRef<HTMLSpanElement>(null);
+  const measureRef = useRef<HTMLSpanElement>(null);
+  const moreBtnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [visibleCount, setVisibleCount] = useState(items.length);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState({ top: 0, left: 0 });
+
+  const updateVisible = useCallback(() => {
+    const cell = cellRef.current;
+    const measure = measureRef.current;
+    if (!cell || !measure || items.length === 0) {
+      setVisibleCount(items.length);
+      return;
+    }
+    const avail = cell.clientWidth;
+    if (avail <= 0) {
+      setVisibleCount(items.length);
+      return;
+    }
+    const kids = Array.from(measure.children) as HTMLElement[];
+    const gap = 4;
+    const moreW = 28;
+    let used = 0;
+    let count = 0;
+    for (let i = 0; i < kids.length; i++) {
+      const w = kids[i].offsetWidth;
+      const isLast = i === kids.length - 1;
+      const budget = isLast ? avail : avail - moreW - gap;
+      const next = used + (count > 0 ? gap : 0) + w;
+      if (next <= budget) {
+        used = next;
+        count += 1;
+      } else {
+        break;
+      }
+    }
+    setVisibleCount(count >= items.length ? items.length : count);
+  }, [items]);
+
+  useLayoutEffect(() => {
+    updateVisible();
+  }, [updateVisible, items]);
+
+  useEffect(() => {
+    const cell = cellRef.current;
+    if (!cell || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => updateVisible());
+    ro.observe(cell);
+    return () => ro.disconnect();
+  }, [updateVisible]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDoc = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (menuRef.current?.contains(t)) return;
+      if (moreBtnRef.current?.contains(t)) return;
+      setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDoc);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [menuOpen]);
+
+  const openMenu = (e: ReactMouseEvent) => {
+    e.stopPropagation();
+    const btn = moreBtnRef.current;
+    if (!btn) return;
+    const rect = btn.getBoundingClientRect();
+    const width = 260;
+    const maxH = Math.min(280, window.innerHeight - 16);
+    const left = Math.min(
+      Math.max(8, rect.left),
+      Math.max(8, window.innerWidth - width - 8)
+    );
+    let top = rect.bottom + 4;
+    if (top + maxH > window.innerHeight - 8) {
+      top = Math.max(8, rect.top - maxH - 4);
+    }
+    setMenuPos({ top, left });
+    setMenuOpen((v) => !v);
+  };
+
+  if (!items.length) return <span className={styles.muted}>--</span>;
+
+  const visible = items.slice(0, visibleCount);
+  const restCount = Math.max(0, items.length - visibleCount);
+
+  return (
+    <>
+      <span className={styles.conceptCell} ref={cellRef}>
+        <span className={styles.conceptMeasure} ref={measureRef} aria-hidden>
+          {items.map((item) => (
+            <span
+              key={item.name}
+              className={`${styles.conceptTag} ${conceptSourceClass(item.sources)}`}
+            >
+              {item.name}
+            </span>
+          ))}
+        </span>
+        <span className={styles.conceptRow}>
+          {visible.map((item) => (
+            <span
+              key={item.name}
+              className={`${styles.conceptTag} ${conceptSourceClass(item.sources)}`}
+              title={`${item.name} · ${conceptSourceLabel(item.sources)}`}
+            >
+              {item.name}
+            </span>
+          ))}
+          {restCount > 0 && (
+            <button
+              type="button"
+              ref={moreBtnRef}
+              className={styles.conceptMoreBtn}
+              title={`还有 ${restCount} 个概念`}
+              aria-label={`还有 ${restCount} 个概念`}
+              aria-expanded={menuOpen}
+              onClick={openMenu}
+            >
+              …
+            </button>
+          )}
+        </span>
+      </span>
+      {menuOpen &&
+        createPortal(
+          <div
+            ref={menuRef}
+            className={styles.conceptOverflowMenu}
+            style={{ top: menuPos.top, left: menuPos.left }}
+            role="menu"
+            aria-label="更多概念"
+          >
+            <div className={styles.conceptOverflowTitle}>概念（{items.length}）</div>
+            <div className={styles.conceptOverflowList}>
+              {items.map((item) => (
+                <span
+                  key={item.name}
+                  className={`${styles.conceptTag} ${conceptSourceClass(item.sources)}`}
+                  title={`${item.name} · ${conceptSourceLabel(item.sources)}`}
+                >
+                  {item.name}
+                </span>
+              ))}
+            </div>
+          </div>,
+          document.body
+        )}
+    </>
+  );
+}
+
+function LimitReasonCell({ info }: { info: LimitReasonInfo | null | undefined }) {
+  if (!info || (!info.theme && !info.drive && !info.reason)) {
+    return <span className={styles.limitReasonEmpty}>--</span>;
+  }
+  return (
+    <span className={styles.limitReasonCell}>
+      {info.theme ? (
+        <span
+          className={`${styles.limitThemeTag} ${
+            info.side === 'up' ? styles.limitThemeUp : styles.limitThemeDown
+          }`}
+          title={info.theme}
+        >
+          {info.theme}
+        </span>
+      ) : null}
+      {info.drive ? (
+        <span className={styles.limitDrive} title={info.drive}>
+          {info.drive}
+        </span>
+      ) : null}
+      {info.reason ? (
+        <span className={styles.limitStockReason} title={info.reason}>
+          {info.reason}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+function ReasonCell({
+  code,
+  groupId,
+  reason,
+}: {
+  code: string;
+  groupId: string;
+  reason: string;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(reason);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!editing) setDraft(reason);
+  }, [reason, editing]);
+
+  useEffect(() => {
+    if (editing) inputRef.current?.focus();
+  }, [editing]);
+
+  const save = () => {
+    const next = draft.trim();
+    if (next !== reason) {
+      watchlistActions.updateReason(code, next, groupId);
+    }
+    setEditing(false);
+  };
+
+  if (editing) {
+    return (
+      <input
+        ref={inputRef}
+        className={styles.reasonInput}
+        value={draft}
+        onClick={(e) => e.stopPropagation()}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            save();
+          }
+          if (e.key === 'Escape') {
+            setDraft(reason);
+            setEditing(false);
+          }
+        }}
+        placeholder="加入理由…"
+      />
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      className={styles.reasonBtn}
+      title={reason || '点击编辑加入理由'}
+      onClick={(e) => {
+        e.stopPropagation();
+        setEditing(true);
+      }}
+    >
+      <span className={reason ? styles.reasonText : styles.reasonPlaceholder}>
+        {reason || '点击填写理由'}
+      </span>
+      <Edit3 size={11} className={styles.reasonEditIcon} />
+    </button>
+  );
+}
+
 export function Watchlist() {
   const navigate = useNavigate();
   const toast = useToast();
   const { getRefreshInterval } = useAppSettings();
 
-  // 初始化分组数据
   const { groups, alerts } = useWatchlistState();
 
-  // 状态
   const [selectedGroupId, setSelectedGroupId] = useState(() => groups[0]?.id ?? 'default');
   const [quotes, setQuotes] = useState<Map<string, FullQuote>>(new Map());
   const [editingGroup, setEditingGroup] = useState<string | null>(null);
   const [newGroupName, setNewGroupName] = useState('');
 
-  // 排序
   const [sortField, setSortField] = useState<SortField>('default');
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
 
-  // 批量选择
   const [selectedStocks, setSelectedStocks] = useState<Set<string>>(new Set());
   const [showSelectMode, setShowSelectMode] = useState(false);
 
-  // 导入导出
   const [showImportModal, setShowImportModal] = useState(false);
   const [importText, setImportText] = useState('');
   const [columns, setColumns] = useState<ColumnConfig[]>(createInitialColumns);
   const [showColumnPanel, setShowColumnPanel] = useState(false);
   const [showAlertPanel, setShowAlertPanel] = useState(false);
 
-  // 拖拽：dragover 只改本地预览，drop 才持久化——Esc 取消的拖拽不能落库
   const [draggedCode, setDraggedCode] = useState<string | null>(null);
   const [dragPreviewCodes, setDragPreviewCodes] = useState<string[] | null>(null);
   const [quotesError, setQuotesError] = useState(false);
   const [quotesReady, setQuotesReady] = useState(false);
 
-  // 当前分组
+  const [conceptMap, setConceptMap] = useState<Record<string, StockConceptItem[]>>({});
+  const [limitReasonMap, setLimitReasonMap] = useState<LimitReasonMap>({});
+
   const activeGroup =
     groups.find((g) => g.id === selectedGroupId) ??
     groups.find((g) => g.id === 'default') ??
     groups[0];
   const activeGroupId = activeGroup?.id ?? 'default';
   const activeCodes = useMemo(() => activeGroup?.codes || [], [activeGroup?.codes]);
+  const activeItemMeta = useMemo(
+    () => activeGroup?.itemMeta || {},
+    [activeGroup?.itemMeta]
+  );
   const visibleColumns = useMemo(
     () => columns.filter((column) => column.visible).map((column) => column.key),
     [columns]
@@ -172,12 +601,11 @@ export function Watchlist() {
     const codes = new Set<string>();
     activeCodes.forEach((code) => {
       const normalized = normalizeStockCode(code);
-      if (normalized) {
-        codes.add(normalized);
-      }
+      if (normalized) codes.add(normalized);
     });
     return Array.from(codes);
   }, [activeCodes]);
+
   const groupAlerts = useMemo(
     () =>
       alerts.filter((rule) =>
@@ -186,7 +614,6 @@ export function Watchlist() {
     [alerts, normalizedActiveCodes]
   );
 
-  // 计算加载状态
   const isEmptyGroup = useMemo(() => {
     const group = groups.find((g) => g.id === activeGroupId);
     return !group || group.codes.length === 0;
@@ -243,7 +670,6 @@ export function Watchlist() {
     [toast]
   );
 
-  // 加载行情：先本地快照秒开，再联网补缺/刷新（cn/hk/us 分市场）
   const fetchQuotes = useCallback(async () => {
     if (normalizedActiveCodes.length === 0) {
       setQuotes(new Map());
@@ -276,7 +702,6 @@ export function Watchlist() {
     setQuotesReady(false);
   }, [activeCodesKey]);
 
-  // 轮询（优化：从 5s 改为 10s，减少 API 请求）
   usePolling(fetchQuotes, {
     interval: getRefreshInterval('list'),
     enabled: normalizedActiveCodes.length > 0,
@@ -284,7 +709,6 @@ export function Watchlist() {
     refreshKey: activeCodesKey,
   });
 
-  // 空分组也要结束 loading，否则切回有票分组前会卡在「加载中」
   useEffect(() => {
     if (normalizedActiveCodes.length === 0) {
       setQuotesReady(true);
@@ -293,7 +717,51 @@ export function Watchlist() {
     }
   }, [normalizedActiveCodes.length]);
 
-  // 创建分组
+  // 拉取 A 股概念
+  useEffect(() => {
+    const ashare = normalizedActiveCodes.filter((c) => /^(sh|sz|bj)\d{6}$/i.test(c));
+    if (!ashare.length) {
+      setConceptMap({});
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const map = await getStockConcepts(ashare);
+        if (!cancelled) setConceptMap(map);
+      } catch (err) {
+        console.warn('[Watchlist] concepts failed', err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCodesKey, normalizedActiveCodes]);
+
+  // 涨跌停原因（选股宝池）
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const out: LimitReasonMap = {};
+      try {
+        const upData = await fetchLimitPoolPayload('limit_up');
+        if (!cancelled) mergeLimitPoolIntoMap(out, upData, 'up');
+      } catch (err) {
+        console.warn('[Watchlist] limit_up reason pool failed', err);
+      }
+      try {
+        const downData = await fetchLimitPoolPayload('limit_down');
+        if (!cancelled) mergeLimitPoolIntoMap(out, downData, 'down');
+      } catch (err) {
+        console.warn('[Watchlist] limit_down reason pool failed', err);
+      }
+      if (!cancelled) setLimitReasonMap(out);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const handleCreateGroup = () => {
     if (!newGroupName.trim()) return;
     const newGroup = watchlistActions.createGroup(newGroupName.trim());
@@ -301,7 +769,6 @@ export function Watchlist() {
     setNewGroupName('');
   };
 
-  // 删除分组
   const handleDeleteGroup = (groupId: string) => {
     if (groupId === 'default') return;
     if (confirm('确定删除该分组？分组内的股票将被移除。')) {
@@ -312,28 +779,22 @@ export function Watchlist() {
     }
   };
 
-  // 重命名分组
   const handleRenameGroup = (groupId: string, name: string) => {
     watchlistActions.renameGroup(groupId, name);
     setEditingGroup(null);
   };
 
-  // 移除股票
   const handleRemoveStock = (code: string) => {
     watchlistActions.remove(code, activeGroupId);
   };
 
-  // 跳转详情（带 sh/sz/bj 前缀）
   const handleStockClick = (code: string) => {
     navigate(`/s/${normalizeStockCode(code) || code}`);
   };
 
-  /** 勾选优先，否则当前分组全部（可超一屏，多面板内翻页） */
   const openMultipanelFromWatchlist = () => {
     const picked =
-      selectedStocks.size > 0
-        ? Array.from(selectedStocks)
-        : normalizedActiveCodes;
+      selectedStocks.size > 0 ? Array.from(selectedStocks) : normalizedActiveCodes;
     if (!picked.length) {
       toast.info('当前分组暂无自选');
       return;
@@ -341,30 +802,27 @@ export function Watchlist() {
     openMultipanel(picked, { period: '1d' });
   };
 
-  // 切换排序
-  const handleSortChange = useCallback((field: SortField) => {
-    if (field === sortField) {
-      setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'));
-    } else {
-      setSortField(field);
-      setSortOrder('desc');
-    }
-  }, [sortField]);
+  const handleSortChange = useCallback(
+    (field: SortField) => {
+      if (field === sortField) {
+        setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+      } else {
+        setSortField(field);
+        setSortOrder('desc');
+      }
+    },
+    [sortField]
+  );
 
-  // 切换选择
   const handleToggleSelect = useCallback((code: string) => {
     setSelectedStocks((prev) => {
-      const newSet = new Set(prev);
-      if (newSet.has(code)) {
-        newSet.delete(code);
-      } else {
-        newSet.add(code);
-      }
-      return newSet;
+      const next = new Set(prev);
+      if (next.has(code)) next.delete(code);
+      else next.add(code);
+      return next;
     });
   }, []);
 
-  // 全选/取消全选
   const handleSelectAll = useCallback(() => {
     if (selectedStocks.size === normalizedActiveCodes.length) {
       setSelectedStocks(new Set());
@@ -373,7 +831,6 @@ export function Watchlist() {
     }
   }, [selectedStocks.size, normalizedActiveCodes]);
 
-  // 批量删除
   const handleBatchDelete = useCallback(() => {
     if (selectedStocks.size === 0) return;
     watchlistActions.batchRemove(Array.from(selectedStocks), activeGroupId);
@@ -382,31 +839,30 @@ export function Watchlist() {
     setShowSelectMode(false);
   }, [selectedStocks, activeGroupId, toast]);
 
-  // 导出自选
   const handleExport = useCallback(() => {
     const codes = normalizedActiveCodes.join('\n');
-    navigator.clipboard.writeText(codes).then(() => {
-      toast.success(`已复制 ${normalizedActiveCodes.length} 只股票代码到剪贴板`);
-    }).catch(() => {
-      // 降级处理：创建下载文件
-      const blob = new Blob([codes], { type: 'text/plain' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `watchlist_${activeGroup?.name || 'default'}.txt`;
-      a.click();
-      URL.revokeObjectURL(url);
-      toast.success('已导出股票代码');
-    });
+    navigator.clipboard
+      .writeText(codes)
+      .then(() => {
+        toast.success(`已复制 ${normalizedActiveCodes.length} 只股票代码到剪贴板`);
+      })
+      .catch(() => {
+        const blob = new Blob([codes], { type: 'text/plain' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `watchlist_${activeGroup?.name || 'default'}.txt`;
+        a.click();
+        URL.revokeObjectURL(url);
+        toast.success('已导出股票代码');
+      });
   }, [normalizedActiveCodes, activeGroup?.name, toast]);
 
-  // 导入自选
   const handleImport = useCallback(() => {
     if (!importText.trim()) {
       toast.info('请输入股票代码');
       return;
     }
-    // 解析输入的代码，支持逗号、空格、换行分隔
     const codes = importText
       .split(/[\s,;，；\n]+/)
       .map((s) => s.trim())
@@ -438,7 +894,10 @@ export function Watchlist() {
       return;
     }
 
-    const addedCount = watchlistActions.batchAdd(Array.from(validCodes), activeGroupId);
+    const addedCount = watchlistActions.batchAdd(Array.from(validCodes), {
+      groupId: activeGroupId,
+      reason: '导入加入',
+    });
     setImportText('');
     setShowImportModal(false);
 
@@ -446,48 +905,54 @@ export function Watchlist() {
       const suffix =
         invalidCodes.size > 0 ? `，已跳过 ${invalidCodes.size} 个无效代码` : '';
       toast.success(`已导入 ${addedCount} 只股票${suffix}`);
+    } else if (invalidCodes.size > 0) {
+      toast.warning(`未导入新股票，且跳过了 ${invalidCodes.size} 个无效代码`);
     } else {
-      if (invalidCodes.size > 0) {
-        toast.warning(`未导入新股票，且跳过了 ${invalidCodes.size} 个无效代码`);
-      } else {
-        toast.info('所有股票已在自选中');
-      }
+      toast.info('所有股票已在自选中');
     }
   }, [importText, activeGroupId, toast]);
 
-  // 拖拽排序处理
-  const handleDragStart = useCallback((code: string) => {
-    setDraggedCode(code);
-    setDragPreviewCodes(normalizedActiveCodes);
-  }, [normalizedActiveCodes]);
+  const handleDragStart = useCallback(
+    (code: string) => {
+      setDraggedCode(code);
+      setDragPreviewCodes(normalizedActiveCodes);
+    },
+    [normalizedActiveCodes]
+  );
 
-  const handleDragOver = useCallback((e: React.DragEvent, targetCode: string) => {
-    e.preventDefault();
-    if (!draggedCode || draggedCode === targetCode) return;
+  const handleDragOver = useCallback(
+    (e: React.DragEvent, targetCode: string) => {
+      e.preventDefault();
+      if (!draggedCode || draggedCode === targetCode) return;
 
-    setDragPreviewCodes((prev) => {
-      const currentCodes = [...(prev ?? normalizedActiveCodes)];
-      const dragIndex = currentCodes.indexOf(draggedCode);
-      const targetIndex = currentCodes.indexOf(targetCode);
-      if (dragIndex === -1 || targetIndex === -1) return prev;
+      setDragPreviewCodes((prev) => {
+        const currentCodes = [...(prev ?? normalizedActiveCodes)];
+        const dragIndex = currentCodes.indexOf(draggedCode);
+        const targetIndex = currentCodes.indexOf(targetCode);
+        if (dragIndex === -1 || targetIndex === -1) return prev;
 
-      currentCodes.splice(dragIndex, 1);
-      currentCodes.splice(targetIndex, 0, draggedCode);
-      return currentCodes;
-    });
-  }, [draggedCode, normalizedActiveCodes]);
+        currentCodes.splice(dragIndex, 1);
+        currentCodes.splice(targetIndex, 0, draggedCode);
+        return currentCodes;
+      });
+    },
+    [draggedCode, normalizedActiveCodes]
+  );
 
   const handleDrop = useCallback(() => {
     const draggedIndex =
       draggedCode && dragPreviewCodes ? dragPreviewCodes.indexOf(draggedCode) : -1;
     if (draggedCode && dragPreviewCodes && draggedIndex !== -1) {
-      watchlistActions.move(activeGroupId, draggedCode, dragPreviewCodes[draggedIndex + 1] ?? null);
+      watchlistActions.move(
+        activeGroupId,
+        draggedCode,
+        dragPreviewCodes[draggedIndex + 1] ?? null
+      );
     }
     setDraggedCode(null);
     setDragPreviewCodes(null);
   }, [draggedCode, dragPreviewCodes, activeGroupId]);
 
-  // dragend 在 drop 之后触发；未 drop（Esc/拖出去）则丢弃预览，持久化顺序不变
   const handleDragEnd = useCallback(() => {
     setDraggedCode(null);
     setDragPreviewCodes(null);
@@ -503,34 +968,59 @@ export function Watchlist() {
     });
   }, []);
 
-  // 排序后的股票列表：行情缺失时仍保留占位行，避免美股等「有自选但看不见」
+  const getMeta = useCallback(
+    (code: string): WatchlistItemMeta =>
+      activeItemMeta[code] ?? { addedAt: 0, reason: '', addedPrice: null },
+    [activeItemMeta]
+  );
+
   const sortedStocks = useMemo(() => {
     const orderedCodes = dragPreviewCodes ?? normalizedActiveCodes;
     const stockList = orderedCodes.map((code) => {
       const hit = quotes.get(code) || quotes.get(code.toLowerCase());
-      if (hit) return hit;
-      const bare = code.replace(/^(sh|sz|bj|hk|us)/i, '') || code;
-      return {
-        code,
-        name: bare,
-        price: 0,
-        change: 0,
-        changePercent: 0,
-        volume: 0,
-        amount: 0,
-      } as FullQuote;
+      const meta = getMeta(code);
+      const quote =
+        hit ||
+        ({
+          code,
+          name: displayCodeOf(code),
+          price: 0,
+          change: 0,
+          changePercent: 0,
+          volume: 0,
+          amount: 0,
+        } as FullQuote);
+      const sinceAdded = calcSinceAdded(quote.price, meta.addedPrice);
+      return { quote, meta, sinceAdded, rowCode: code };
     });
 
-    if (sortField === 'default') {
-      return stockList; // 保持原始顺序
-    }
+    if (sortField === 'default') return stockList;
 
     return [...stockList].sort((a, b) => {
-      const aVal = a[sortField] ?? 0;
-      const bVal = b[sortField] ?? 0;
-      return sortOrder === 'desc' ? (bVal as number) - (aVal as number) : (aVal as number) - (bVal as number);
+      let aVal = 0;
+      let bVal = 0;
+      if (sortField === 'sinceAdded') {
+        aVal = a.sinceAdded ?? -Infinity;
+        bVal = b.sinceAdded ?? -Infinity;
+      } else if (sortField === 'addedAt') {
+        aVal = a.meta.addedAt || 0;
+        bVal = b.meta.addedAt || 0;
+      } else {
+        aVal = (a.quote[sortField as keyof FullQuote] as number) ?? 0;
+        bVal = (b.quote[sortField as keyof FullQuote] as number) ?? 0;
+      }
+      return sortOrder === 'desc' ? bVal - aVal : aVal - bVal;
     });
-  }, [dragPreviewCodes, normalizedActiveCodes, quotes, sortField, sortOrder]);
+  }, [
+    dragPreviewCodes,
+    normalizedActiveCodes,
+    quotes,
+    sortField,
+    sortOrder,
+    getMeta,
+  ]);
+
+  const colVisible = (key: string) => visibleColumns.includes(key);
 
   return (
     <div className={styles.watchlist}>
@@ -615,11 +1105,10 @@ export function Watchlist() {
       <div className={styles.main}>
         <Card
           title={activeGroup?.name || '自选股'}
+          padding="sm"
           extra={
             <div className={styles.mainActions}>
-              <span className={styles.stockCount}>
-                共 {activeCodes.length} 只
-              </span>
+              <span className={styles.stockCount}>共 {activeCodes.length} 只</span>
               {activeCodes.length > 0 && (
                 <>
                   <button
@@ -651,9 +1140,7 @@ export function Watchlist() {
                     className={`${styles.toolBtn} ${showSelectMode ? styles.active : ''}`}
                     onClick={() => {
                       setShowSelectMode(!showSelectMode);
-                      if (showSelectMode) {
-                        setSelectedStocks(new Set());
-                      }
+                      if (showSelectMode) setSelectedStocks(new Set());
                     }}
                     title={showSelectMode ? '取消选择' : '批量选择'}
                   >
@@ -735,7 +1222,6 @@ export function Watchlist() {
                 </div>
               )}
 
-              {/* 排序栏 */}
               <div className={styles.sortBar}>
                 <div className={styles.sortSection}>
                   <ArrowUpDown size={14} />
@@ -748,7 +1234,11 @@ export function Watchlist() {
                     >
                       {option.label}
                       {sortField === option.field && option.field !== 'default' && (
-                        sortOrder === 'desc' ? <ArrowDown size={12} /> : <ArrowUp size={12} />
+                        sortOrder === 'desc' ? (
+                          <ArrowDown size={12} />
+                        ) : (
+                          <ArrowUp size={12} />
+                        )
                       )}
                     </button>
                   ))}
@@ -756,7 +1246,9 @@ export function Watchlist() {
                 {showSelectMode && (
                   <div className={styles.batchSection}>
                     <button className={styles.selectAllBtn} onClick={handleSelectAll}>
-                      {selectedStocks.size === normalizedActiveCodes.length ? '取消全选' : '全选'}
+                      {selectedStocks.size === normalizedActiveCodes.length
+                        ? '取消全选'
+                        : '全选'}
                     </button>
                     <button
                       className={styles.batchDeleteBtn}
@@ -770,41 +1262,66 @@ export function Watchlist() {
                 )}
               </div>
 
-              <div className={styles.stockTable}>
-                <div className={styles.tableHeader}>
-                  {showSelectMode && <span className={styles.colSelect}></span>}
-                  {sortField === 'default' && <span className={styles.colDrag}></span>}
-                  {visibleColumns.includes('name') && (
-                    <span className={styles.colName}>名称/代码</span>
-                  )}
-                  {visibleColumns.includes('price') && (
-                    <span className={styles.colPrice}>现价</span>
-                  )}
-                  {visibleColumns.includes('change') && (
-                    <span className={styles.colChange}>涨跌幅</span>
-                  )}
-                  {visibleColumns.includes('amount') && (
-                    <span className={styles.colAmount}>成交额</span>
-                  )}
-                  {visibleColumns.includes('turnover') && (
-                    <span className={styles.colTurnover}>换手</span>
-                  )}
-                  <span className={styles.colAction}>操作</span>
-                </div>
-
-                <div className={styles.tableBody}>
-                  <AnimatePresence>
-                    {sortedStocks.map((quote) => {
-                      const rowCode = normalizeStockCode(quote.code);
+              <div className={styles.tableWrap}>
+                <table className={styles.table}>
+                  <thead>
+                    <tr>
+                      {showSelectMode && <th className={styles.colSelect} />}
+                      {sortField === 'default' && !showSelectMode && (
+                        <th className={styles.colDrag} />
+                      )}
+                      {colVisible('code') && (
+                        <th className={`${styles.left} ${styles.colCode}`}>代码</th>
+                      )}
+                      {colVisible('name') && (
+                        <th className={`${styles.left} ${styles.colName}`}>名称</th>
+                      )}
+                      {colVisible('concept') && (
+                        <th className={`${styles.left} ${styles.conceptCol}`}>概念</th>
+                      )}
+                      {colVisible('limitReason') && (
+                        <th className={`${styles.left} ${styles.limitReasonCol}`}>
+                          涨跌停原因
+                        </th>
+                      )}
+                      {colVisible('price') && (
+                        <th className={`${styles.right} ${styles.colPrice}`}>现价</th>
+                      )}
+                      {colVisible('change') && (
+                        <th className={`${styles.right} ${styles.colChange}`}>涨跌幅</th>
+                      )}
+                      {colVisible('amount') && (
+                        <th className={`${styles.right} ${styles.colAmount}`}>成交额</th>
+                      )}
+                      {colVisible('turnover') && (
+                        <th className={`${styles.right} ${styles.colTurnover}`}>换手</th>
+                      )}
+                      {colVisible('addedAt') && (
+                        <th className={`${styles.left} ${styles.colAddedAt}`}>加入日期</th>
+                      )}
+                      {colVisible('reason') && (
+                        <th className={`${styles.left} ${styles.reasonCol}`}>加入理由</th>
+                      )}
+                      {colVisible('sinceAdded') && (
+                        <th className={`${styles.right} ${styles.colSinceAdded}`}>
+                          加入后涨幅
+                        </th>
+                      )}
+                      <th className={styles.colAction} />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sortedStocks.map(({ quote, meta, sinceAdded, rowCode }) => {
                       const isSelected = selectedStocks.has(rowCode);
+                      const pure = pureAshareCode(rowCode);
+                      const concepts = conceptMap[pure] || conceptMap[rowCode] || [];
                       return (
-                        <motion.div
-                          key={quote.code}
-                          className={`${styles.tableRow} ${isSelected ? styles.selected : ''} ${draggedCode === rowCode ? styles.dragging : ''}`}
-                          initial={{ opacity: 0, x: -10 }}
-                          animate={{ opacity: 1, x: 0 }}
-                          exit={{ opacity: 0, x: 10 }}
-                          onClick={() => !showSelectMode && handleStockClick(quote.code)}
+                        <tr
+                          key={rowCode}
+                          className={`${styles.tableRow} ${isSelected ? styles.selected : ''} ${
+                            draggedCode === rowCode ? styles.dragging : ''
+                          }`}
+                          onClick={() => !showSelectMode && handleStockClick(rowCode)}
                           draggable={sortField === 'default' && !showSelectMode}
                           onDragStart={() => handleDragStart(rowCode)}
                           onDragOver={(e) => handleDragOver(e, rowCode)}
@@ -812,71 +1329,126 @@ export function Watchlist() {
                           onDragEnd={handleDragEnd}
                         >
                           {showSelectMode && (
-                            <div className={styles.colSelect}>
+                            <td className={styles.colSelect}>
                               <button
+                                type="button"
                                 className={styles.selectBtn}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   handleToggleSelect(rowCode);
                                 }}
                               >
-                                {isSelected ? <CheckSquare size={16} /> : <Square size={16} />}
+                                {isSelected ? (
+                                  <CheckSquare size={14} />
+                                ) : (
+                                  <Square size={14} />
+                                )}
                               </button>
-                            </div>
+                            </td>
                           )}
                           {sortField === 'default' && !showSelectMode && (
-                            <div className={styles.colDrag}>
-                              <GripVertical size={14} className={styles.dragHandle} />
-                            </div>
+                            <td className={styles.colDrag}>
+                              <GripVertical size={12} className={styles.dragHandle} />
+                            </td>
                           )}
-                          {visibleColumns.includes('name') && (
-                            <div className={styles.colName}>
-                              <span className={styles.stockName}>{quote.name}</span>
-                              <span className={styles.stockCode}>{quote.code}</span>
-                            </div>
+                          {colVisible('code') && (
+                            <td
+                              className={`${styles.left} ${styles.colCode} ${styles.codeCell}`}
+                            >
+                              {displayCodeOf(rowCode)}
+                            </td>
                           )}
-                          {visibleColumns.includes('price') && (
-                            <span className={`${styles.colPrice} ${getChangeColorClass(quote.changePercent)}`}>
+                          {colVisible('name') && (
+                            <td className={`${styles.left} ${styles.colName}`}>
+                              {quote.name || '--'}
+                            </td>
+                          )}
+                          {colVisible('concept') && (
+                            <td className={`${styles.left} ${styles.conceptCol}`}>
+                              <ConceptTagsCell items={concepts} />
+                            </td>
+                          )}
+                          {colVisible('limitReason') && (
+                            <td className={`${styles.left} ${styles.limitReasonCol}`}>
+                              <LimitReasonCell info={limitReasonMap[pure]} />
+                            </td>
+                          )}
+                          {colVisible('price') && (
+                            <td
+                              className={`${styles.right} ${styles.colPrice} ${getChangeColorClass(
+                                quote.changePercent
+                              )}`}
+                            >
                               {formatPrice(quote.price)}
-                            </span>
+                            </td>
                           )}
-                          {visibleColumns.includes('change') && (
-                            <span className={`${styles.colChange} ${getChangeColorClass(quote.changePercent)}`}>
+                          {colVisible('change') && (
+                            <td
+                              className={`${styles.right} ${styles.colChange} ${getChangeColorClass(
+                                quote.changePercent
+                              )}`}
+                            >
                               {formatPercent(quote.changePercent)}
-                            </span>
+                            </td>
                           )}
-                          {visibleColumns.includes('amount') && (
-                            <span className={styles.colAmount}>
+                          {colVisible('amount') && (
+                            <td className={`${styles.right} ${styles.colAmount}`}>
                               {formatAmount(quote.amount)}
-                            </span>
+                            </td>
                           )}
-                          {visibleColumns.includes('turnover') && (
-                            <span className={styles.colTurnover}>
+                          {colVisible('turnover') && (
+                            <td className={`${styles.right} ${styles.colTurnover}`}>
                               {formatTurnover(quote.turnoverRate)}
-                            </span>
+                            </td>
                           )}
-                          <div className={styles.colAction}>
+                          {colVisible('addedAt') && (
+                            <td
+                              className={`${styles.left} ${styles.colAddedAt} ${styles.dateCell}`}
+                            >
+                              {formatAddedDate(meta.addedAt)}
+                            </td>
+                          )}
+                          {colVisible('reason') && (
+                            <td className={`${styles.left} ${styles.reasonCol}`}>
+                              <ReasonCell
+                                code={rowCode}
+                                groupId={activeGroupId}
+                                reason={meta.reason}
+                              />
+                            </td>
+                          )}
+                          {colVisible('sinceAdded') && (
+                            <td
+                              className={`${styles.right} ${styles.colSinceAdded} ${getChangeColorClass(
+                                sinceAdded
+                              )}`}
+                            >
+                              {formatPercent(sinceAdded)}
+                            </td>
+                          )}
+                          <td className={styles.colAction}>
                             <button
+                              type="button"
                               className={styles.removeBtn}
+                              title="移出自选"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                handleRemoveStock(quote.code);
+                                handleRemoveStock(rowCode);
                               }}
                             >
-                              <Trash2 size={14} />
+                              <Trash2 size={13} />
                             </button>
-                          </div>
-                        </motion.div>
+                          </td>
+                        </tr>
                       );
                     })}
-                  </AnimatePresence>
-                </div>
+                  </tbody>
+                </table>
               </div>
             </>
           )}
         </Card>
 
-        {/* 导入弹窗 */}
         <AnimatePresence>
           {showImportModal && (
             <motion.div
@@ -895,7 +1467,10 @@ export function Watchlist() {
               >
                 <div className={styles.modalHeader}>
                   <h3>导入股票</h3>
-                  <button className={styles.modalClose} onClick={() => setShowImportModal(false)}>
+                  <button
+                    className={styles.modalClose}
+                    onClick={() => setShowImportModal(false)}
+                  >
                     <X size={18} />
                   </button>
                 </div>

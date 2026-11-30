@@ -36,10 +36,10 @@ MARKET_FS = {
     "us": "m:105,m:106,m:107",
 }
 
-# 列表行情字段
+# 列表行情字段（f109=5日 / f110=20日 / f24=60日；东财 clist 无 30 日字段）
 _FIELDS = (
     "f12,f13,f14,f2,f3,f4,f5,f6,f7,f8,f9,f10,"
-    "f15,f16,f17,f18,f20,f21,f23"
+    "f15,f16,f17,f18,f20,f21,f23,f24,f109,f110"
 )
 
 _BROWSER_UA = (
@@ -153,6 +153,9 @@ def row_from_em(row: dict[str, Any], market: str) -> dict[str, Any] | None:
         "totalMarketCap": (mcap_yuan / 1e8) if mcap_yuan is not None else None,
         "circulatingMarketCap": (cmcap_yuan / 1e8) if cmcap_yuan is not None else None,
         "pb": _num(row.get("f23")),
+        "changePercent5d": _num(row.get("f109")),
+        "changePercent20d": _num(row.get("f110")),
+        "changePercent60d": _num(row.get("f24")),
     }
 
 

@@ -966,10 +966,13 @@ export function StockDetail() {
       watchlistActions.remove(normalizedCode);
       toast.success('已从自选移除');
     } else {
-      watchlistActions.add(normalizedCode);
+      watchlistActions.add(normalizedCode, {
+        reason: '详情页加入',
+        addedPrice: quote?.price ?? null,
+      });
       toast.success('已加入自选');
     }
-  }, [inWatchlist, normalizedCode, toast]);
+  }, [inWatchlist, normalizedCode, quote?.price, toast]);
 
   const handleAddAlert = useCallback(() => {
     if (!quote) {

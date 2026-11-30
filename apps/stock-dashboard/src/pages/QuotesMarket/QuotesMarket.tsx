@@ -126,9 +126,22 @@ function mergeQuotesColumnPrefs(
     });
     seen.add(base.key);
   }
+  // 新列按 defaults 顺序插入：紧跟在「已出现的前一个默认列」之后（如涨幅后跟多日涨幅）
   for (const col of defaults) {
     if (seen.has(col.key)) continue;
-    next.push({ key: col.key, label: col.label, visible: true });
+    const pref: ColumnConfig = { key: col.key, label: col.label, visible: true };
+    const defaultIdx = defaults.findIndex((c) => c.key === col.key);
+    let insertAt = next.length;
+    for (let i = defaultIdx - 1; i >= 0; i -= 1) {
+      const prevKey = defaults[i].key;
+      const at = next.findIndex((c) => c.key === prevKey);
+      if (at >= 0) {
+        insertAt = at + 1;
+        break;
+      }
+    }
+    next.splice(insertAt, 0, pref);
+    seen.add(col.key);
   }
   return next;
 }
@@ -154,6 +167,10 @@ interface QuoteRow {
   price: number | null;
   change: number | null;
   changePercent: number | null;
+  changePercent5d: number | null;
+  changePercent20d: number | null;
+  changePercent30d: number | null;
+  changePercent60d: number | null;
   volume: number | null;
   amount: number | null;
   pb: number | null;
@@ -223,6 +240,10 @@ const QUOTE_SORT_KEYS = new Set<string>([
   'price',
   'change',
   'changePercent',
+  'changePercent5d',
+  'changePercent20d',
+  'changePercent30d',
+  'changePercent60d',
   'volume',
   'amount',
   'pb',
@@ -383,6 +404,10 @@ const COLUMNS: TushareCol[] = [
   { key: 'code', label: '代码', align: 'left' },
   { key: 'name', label: '名称', align: 'left' },
   { key: 'changePercent', label: '涨幅', align: 'right' },
+  { key: 'changePercent5d', label: '5日涨幅', align: 'right' },
+  { key: 'changePercent20d', label: '20日涨幅', align: 'right' },
+  { key: 'changePercent30d', label: '30日涨幅', align: 'right' },
+  { key: 'changePercent60d', label: '60日涨幅', align: 'right' },
   { key: 'price', label: '现价', align: 'right' },
   { key: 'change', label: '涨跌', align: 'right' },
   { key: 'volume', label: '成交量', align: 'right' },
@@ -407,6 +432,10 @@ const CN_COLUMNS: TushareCol[] = [
   { key: 'concept', label: '概念', align: 'left' },
   { key: 'limitReason', label: '涨跌停原因', align: 'left' },
   { key: 'changePercent', label: '涨幅', align: 'right' },
+  { key: 'changePercent5d', label: '5日涨幅', align: 'right' },
+  { key: 'changePercent20d', label: '20日涨幅', align: 'right' },
+  { key: 'changePercent30d', label: '30日涨幅', align: 'right' },
+  { key: 'changePercent60d', label: '60日涨幅', align: 'right' },
   { key: 'price', label: '现价', align: 'right' },
   { key: 'change', label: '涨跌', align: 'right' },
   { key: 'volume', label: '成交量', align: 'right' },
@@ -588,6 +617,10 @@ function emptyRow(partial: Partial<QuoteRow> & Pick<QuoteRow, 'code' | 'name' | 
     price: null,
     change: null,
     changePercent: null,
+    changePercent5d: null,
+    changePercent20d: null,
+    changePercent30d: null,
+    changePercent60d: null,
     volume: null,
     amount: null,
     pb: null,
@@ -611,6 +644,10 @@ function fromFullQuote(q: {
   price?: number;
   change?: number;
   changePercent?: number;
+  changePercent5d?: number | null;
+  changePercent20d?: number | null;
+  changePercent30d?: number | null;
+  changePercent60d?: number | null;
   volume?: number;
   amount?: number;
   pb?: number | null;
@@ -649,6 +686,10 @@ function fromFullQuote(q: {
     price: q.price ?? null,
     change: q.change ?? null,
     changePercent: q.changePercent ?? null,
+    changePercent5d: q.changePercent5d ?? null,
+    changePercent20d: q.changePercent20d ?? null,
+    changePercent30d: q.changePercent30d ?? null,
+    changePercent60d: q.changePercent60d ?? null,
     volume: q.volume ?? null,
     amount: q.amount ?? null,
     pb: q.pb ?? null,
@@ -683,6 +724,10 @@ function itemToQuoteRow(item: Record<string, unknown>): QuoteRow {
     price: (item.price as number | null) ?? null,
     change: (item.change as number | null) ?? null,
     changePercent: (item.changePercent as number | null) ?? null,
+    changePercent5d: (item.changePercent5d as number | null) ?? null,
+    changePercent20d: (item.changePercent20d as number | null) ?? null,
+    changePercent30d: (item.changePercent30d as number | null) ?? null,
+    changePercent60d: (item.changePercent60d as number | null) ?? null,
     volume: (item.volume as number | null) ?? null,
     amount: (item.amount as number | null) ?? null,
     pb: (item.pb as number | null) ?? null,
@@ -779,6 +824,10 @@ async function persistQuotesToCache(market: MarketId, rows: QuoteRow[]): Promise
       price: r.price,
       change: r.change,
       changePercent: r.changePercent,
+      changePercent5d: r.changePercent5d,
+      changePercent20d: r.changePercent20d,
+      changePercent30d: r.changePercent30d,
+      changePercent60d: r.changePercent60d,
       open: r.open,
       prevClose: r.prevClose,
       high: r.high,
@@ -1135,9 +1184,15 @@ function formatCell(key: SortKey, row: TopicRow): ReactNode {
       return text || '--';
     }
     case 'changePercent':
+    case 'changePercent5d':
+    case 'changePercent20d':
+    case 'changePercent30d':
+    case 'changePercent60d':
     case 'pctChg':
     case 'pctChange': {
-      const n = numOf(row, key) ?? numOf(row, 'changePercent');
+      const n =
+        numOf(row, key) ??
+        (key === 'pctChg' || key === 'pctChange' ? numOf(row, 'changePercent') : null);
       return <span className={getChangeColorClass(n)}>{formatPercent(n)}</span>;
     }
     case 'change': {
@@ -2589,7 +2644,11 @@ export function QuotesMarket() {
       toast.success(`已将 ${String(row.name || code)} 移出自选`);
       return;
     }
-    watchlistActions.add(code);
+    const price = numOf(row, 'price');
+    watchlistActions.add(code, {
+      reason: '行情页加入',
+      addedPrice: price,
+    });
     toast.success(`已将 ${String(row.name || code)} 加入自选`);
   };
 
