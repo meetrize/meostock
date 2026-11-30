@@ -19,7 +19,11 @@ USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 )
-PAGE_SIZE = 30
+PAGE_SIZE = 50  # 巨潮上限 50，加大以减少翻页次数
+
+_STOCK_LIST_CACHE: list[dict[str, str]] | None = None
+_STOCK_LIST_CACHE_AT = 0.0
+_STOCK_LIST_TTL_SEC = 6 * 3600
 
 
 def market_of(code: str) -> tuple[str, str]:
@@ -75,8 +79,17 @@ def _request_json(
     raise RuntimeError(str(last_err or "cninfo request failed"))
 
 
-def fetch_stock_list(*, timeout: float = 40.0) -> list[dict[str, str]]:
-    """拉全市场列表，仅保留 A 股。"""
+def fetch_stock_list(*, timeout: float = 40.0, force: bool = False) -> list[dict[str, str]]:
+    """拉全市场列表，仅保留 A 股。默认 6h 进程内缓存，避免每次同步都打全表。"""
+    global _STOCK_LIST_CACHE, _STOCK_LIST_CACHE_AT
+    now = time.time()
+    if (
+        not force
+        and _STOCK_LIST_CACHE is not None
+        and now - _STOCK_LIST_CACHE_AT < _STOCK_LIST_TTL_SEC
+    ):
+        return list(_STOCK_LIST_CACHE)
+
     payload = _request_json(STOCK_LIST_URL, timeout=timeout)
     raw = payload.get("stockList") if isinstance(payload, dict) else payload
     if not isinstance(raw, list):
@@ -105,7 +118,9 @@ def fetch_stock_list(*, timeout: float = 40.0) -> list[dict[str, str]]:
                 "plate": plate,
             }
         )
-    return out
+    _STOCK_LIST_CACHE = out
+    _STOCK_LIST_CACHE_AT = now
+    return list(out)
 
 
 def query_announcements(

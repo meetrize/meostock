@@ -57,9 +57,14 @@ def _sync_one_stock(
     se_date: str,
     page_delay: float,
     request_budget: list[int],
+    stop_when_caught_up: bool = False,
 ) -> dict[str, Any]:
-    """同步单只股票窗口；request_budget[0] 为剩余请求次数。"""
-    inserted = updated = 0
+    """同步单只股票窗口；request_budget[0] 为剩余请求次数。
+
+    stop_when_caught_up：增量场景下，若整页均为已入库公告则停止翻页
+    （巨潮默认新→旧，后续页更不可能有新条目）。
+    """
+    inserted = updated = unchanged = 0
     times: list[int] = []
     page = 1
     total_pages = 1
@@ -70,6 +75,7 @@ def _sync_one_stock(
                 "partial": True,
                 "inserted": inserted,
                 "updated": updated,
+                "unchanged": unchanged,
                 "times": times,
                 "pages": page - 1,
             }
@@ -92,36 +98,71 @@ def _sync_one_stock(
                 rows.append(row)
                 if row.get("announce_time_ms"):
                     times.append(int(row["announce_time_ms"]))
+        page_inserted = 0
         if rows:
             stats = cninfo_store.upsert_announcements(rows)
-            inserted += stats["inserted"]
-            updated += stats["updated"]
+            page_inserted = int(stats.get("inserted") or 0)
+            inserted += page_inserted
+            updated += int(stats.get("updated") or 0)
+            unchanged += int(stats.get("unchanged") or 0)
 
         has_more = bool(payload.get("hasMore"))
+        # 增量：本页全是旧公告 → 已追平，不再往后翻
+        if stop_when_caught_up and rows and page_inserted == 0:
+            break
         if page >= total_pages or (not has_more and page >= total_pages):
             break
         page += 1
-        if page_delay > 0:
-            time.sleep(page_delay)
+        # 本页无新增时缩短间隔；真正限速只在可能写入时保留
+        delay = page_delay if page_inserted else min(page_delay, 0.03)
+        if delay > 0:
+            time.sleep(delay)
 
     return {
         "ok": True,
         "partial": False,
         "inserted": inserted,
         "updated": updated,
+        "unchanged": unchanged,
         "times": times,
         "pages": page,
         "total_pages": total_pages,
     }
 
 
+def _incremental_window(
+    today: date,
+    *,
+    incremental_days: int,
+    newest_ms: int | None,
+) -> str:
+    """增量窗口：默认近 N 天；若已有 newest，从 newest 前 2 天起查，缩短无更新时的翻页。"""
+    start = today - timedelta(days=max(1, incremental_days))
+    if newest_ms and int(newest_ms) > 0:
+        try:
+            newest_day = date.fromtimestamp(int(newest_ms) / 1000.0)
+            overlap = newest_day - timedelta(days=2)
+            if overlap > start:
+                start = overlap
+        except (OverflowError, OSError, ValueError):
+            pass
+    if start > today:
+        start = today
+    return _se_date_range(start, today)
+
+
 def ensure_stock_announcements(
     code: str,
     *,
-    page_delay: float = 0.12,
+    page_delay: float = 0.05,
     backfill_years: int = 2,
+    incremental_days: int = 14,
 ) -> dict[str, Any]:
-    """按需同步单只股票近两年公告（侧栏打开空库时调用）。"""
+    """按需同步单只股票。
+
+    - 未回填完：拉近两年（须翻页补齐）
+    - 已回填：只查短增量窗口，首页全旧则立刻结束（通常 1 次请求）
+    """
     code6 = str(code or "").strip()[-6:]
     if not code6.isdigit():
         return {"ok": False, "error": "bad_code"}
@@ -129,16 +170,30 @@ def ensure_stock_announcements(
     stock = cninfo_store.get_stock(code6)
     if not stock or not stock.get("org_id"):
         # 列表里没有：刷新一次全市场再查
-        rows = cninfo_client.fetch_stock_list()
+        rows = cninfo_client.fetch_stock_list(force=True)
         cninfo_store.upsert_stocks(rows)
         stock = cninfo_store.get_stock(code6)
     if not stock or not stock.get("org_id"):
         return {"ok": False, "error": "stock_not_found", "code": code6}
 
     today = date.today()
-    se_date = _se_date_range(today - timedelta(days=365 * max(1, backfill_years)), today)
+    already_done = bool(int(stock.get("backfill_done") or 0))
+    if already_done:
+        se_date = _incremental_window(
+            today,
+            incremental_days=incremental_days,
+            newest_ms=stock.get("newest_ms"),
+        )
+        stop_caught_up = True
+        mode_label = "ensure-incr"
+        budget = [8]
+    else:
+        se_date = _se_date_range(today - timedelta(days=365 * max(1, backfill_years)), today)
+        stop_caught_up = False
+        mode_label = "ensure-backfill"
+        budget = [80]
+
     name = str(stock.get("name") or "")
-    budget = [80]
     _set_progress(
         active=True,
         phase="ensure",
@@ -146,9 +201,9 @@ def ensure_stock_announcements(
         total=1,
         current_code=code6,
         current_name=name,
-        message=f"按需同步 {code6} {name}",
+        message=f"按需同步 {code6} {name} · {mode_label}",
         last_error=None,
-        mode="ensure",
+        mode=mode_label,
     )
     try:
         result = _sync_one_stock(
@@ -157,10 +212,11 @@ def ensure_stock_announcements(
             se_date=se_date,
             page_delay=page_delay,
             request_budget=budget,
+            stop_when_caught_up=stop_caught_up,
         )
         cninfo_store.mark_sync_ok(
             code6,
-            backfill_done=not bool(result.get("partial")),
+            backfill_done=(True if already_done else not bool(result.get("partial"))),
             times_ms=result.get("times") or [],
         )
         stats = cninfo_store.sync_stats()
@@ -173,10 +229,14 @@ def ensure_stock_announcements(
             current_name=name,
             inserted=int(result.get("inserted") or 0),
             updated=int(result.get("updated") or 0),
+            unchanged=int(result.get("unchanged") or 0),
             backfill_done=stats.get("backfill_done") or 0,
             backfill_pending=stats.get("backfill_pending") or 0,
             universe=stats.get("stocks") or 0,
-            message=f"按需完成 {code6} {name} +{result.get('inserted') or 0}",
+            message=(
+                f"按需完成 {code6} {name} +{result.get('inserted') or 0}"
+                f"（跳过 {result.get('unchanged') or 0}，{result.get('pages') or 0} 页）"
+            ),
             synced_at=time.time(),
         )
         return {
@@ -185,6 +245,9 @@ def ensure_stock_announcements(
             "name": name,
             "inserted": int(result.get("inserted") or 0),
             "updated": int(result.get("updated") or 0),
+            "unchanged": int(result.get("unchanged") or 0),
+            "pages": int(result.get("pages") or 0),
+            "mode": mode_label,
             "partial": bool(result.get("partial")),
         }
     except Exception as exc:  # noqa: BLE001
@@ -253,7 +316,7 @@ def run_cninfo_announcement_sync(
 
         queue = queue[: max(1, int(max_stocks))]
         budget = [max(1, int(max_requests))]
-        total_ins = total_upd = 0
+        total_ins = total_upd = total_skip = 0
         stocks_ok = stocks_partial = stocks_err = 0
         stats0 = cninfo_store.sync_stats()
 
@@ -285,7 +348,11 @@ def run_cninfo_announcement_sync(
             name = str(stock.get("name") or "")
             done = bool(int(stock.get("backfill_done") or 0))
             if mode == "incremental" or (mode == "auto" and done):
-                se_date = _se_date_range(incr_start, today)
+                se_date = _incremental_window(
+                    today,
+                    incremental_days=incremental_days,
+                    newest_ms=stock.get("newest_ms"),
+                )
                 is_backfill = False
             else:
                 se_date = _se_date_range(backfill_start, today)
@@ -306,11 +373,14 @@ def run_cninfo_announcement_sync(
                     code=code,
                     org_id=org_id,
                     se_date=se_date,
-                    page_delay=page_delay,
+                    page_delay=0.03 if not is_backfill else page_delay,
                     request_budget=budget,
+                    # 增量：遇已入库页即停；回填未完成必须翻完，避免漏旧页
+                    stop_when_caught_up=not is_backfill,
                 )
                 total_ins += int(result.get("inserted") or 0)
                 total_upd += int(result.get("updated") or 0)
+                total_skip += int(result.get("unchanged") or 0)
                 if result.get("partial"):
                     stocks_partial += 1
                     # 部分完成不标 backfill_done，便于续跑
@@ -335,6 +405,7 @@ def run_cninfo_announcement_sync(
                 stocks_done=stocks_ok + stocks_partial + stocks_err,
                 inserted=total_ins,
                 updated=total_upd,
+                unchanged=total_skip,
                 done=idx + 1,
                 current_code=code,
                 current_name=name,
@@ -344,12 +415,15 @@ def run_cninfo_announcement_sync(
                 message=(
                     f"正在同步 {code} {name} · "
                     f"本轮 {idx + 1}/{len(queue)} · "
+                    f"+{total_ins}/跳过{total_skip} · "
                     f"全市场已回填 {live.get('backfill_done') or 0}/"
                     f"{live.get('stocks') or 0}"
                 ),
             )
-            if page_delay > 0:
-                time.sleep(page_delay * 0.5)
+            # 股票间间隔：增量无写入时几乎不睡，回填保留限速
+            gap = 0.02 if not is_backfill else page_delay * 0.5
+            if gap > 0:
+                time.sleep(gap)
 
         stats = cninfo_store.sync_stats()
         elapsed = round(time.time() - started, 2)
@@ -364,6 +438,7 @@ def run_cninfo_announcement_sync(
             "stocks_err": stocks_err,
             "inserted": total_ins,
             "updated": total_upd,
+            "unchanged": total_skip,
             "requests_used": int(_progress.get("requests") or 0),
             "requests_left": budget[0],
             "window_backfill": _se_date_range(backfill_start, today),
@@ -381,13 +456,14 @@ def run_cninfo_announcement_sync(
             universe=stats.get("stocks") or 0,
             message=(
                 f"本轮完成 {stocks_ok + stocks_partial}/{len(queue)} 只 "
-                f"+{total_ins} 条；全市场已回填 {stats.get('backfill_done') or 0}/"
-                f"{stats.get('stocks') or 0}"
+                f"+{total_ins} 条（跳过已有 {total_skip}）；全市场已回填 "
+                f"{stats.get('backfill_done') or 0}/{stats.get('stocks') or 0}"
                 + (f"，仍待 {pending} 只（可再点运行或等夜间续跑）" if pending else "，已全部回填")
             ),
             synced_at=time.time(),
             inserted=total_ins,
             updated=total_upd,
+            unchanged=total_skip,
         )
         return out
     except Exception as exc:  # noqa: BLE001

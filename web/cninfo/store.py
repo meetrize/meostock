@@ -78,7 +78,7 @@ def get_stock(code: str) -> dict[str, Any] | None:
             """
             SELECT s.code, s.org_id, s.name, s.market,
                    IFNULL(st.backfill_done, 0) AS backfill_done,
-                   st.last_sync_at, st.last_error
+                   st.last_sync_at, st.last_error, st.oldest_ms, st.newest_ms
             FROM cninfo_stock s
             LEFT JOIN cninfo_sync_state st ON st.code = s.code
             WHERE s.code = ?
@@ -122,29 +122,49 @@ def list_stocks_for_sync(*, prefer_backfill: bool = True) -> list[dict[str, Any]
 
 
 def upsert_announcements(rows: list[dict[str, Any]]) -> dict[str, int]:
+    """仅插入新公告；已存在的跳过（不 UPDATE），加快重复同步。"""
     if not rows:
-        return {"inserted": 0, "updated": 0}
+        return {"inserted": 0, "updated": 0, "unchanged": 0}
     init_db()
     now = time.time()
-    inserted = updated = 0
+    # 去重本批 id，保留首次出现
+    uniq: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for r in rows:
+        aid = str(r.get("announcement_id") or "").strip()
+        if not aid or aid in seen:
+            continue
+        seen.add(aid)
+        uniq.append(r)
+    if not uniq:
+        return {"inserted": 0, "updated": 0, "unchanged": 0}
+
     conn = get_conn()
     with _lock:
-        for r in rows:
-            aid = r["announcement_id"]
-            existing = conn.execute(
-                "SELECT announcement_id FROM cninfo_announcement WHERE announcement_id = ?",
-                (aid,),
-            ).fetchone()
-            if existing is None:
-                conn.execute(
-                    """
-                    INSERT INTO cninfo_announcement(
-                      announcement_id, code, org_id, title, announce_time_ms,
-                      adjunct_url, adjunct_type, fetched_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
+        existing: set[str] = set()
+        aids = [str(r["announcement_id"]) for r in uniq]
+        for i in range(0, len(aids), 400):
+            chunk = aids[i : i + 400]
+            placeholders = ",".join("?" * len(chunk))
+            for row in conn.execute(
+                f"SELECT announcement_id FROM cninfo_announcement "
+                f"WHERE announcement_id IN ({placeholders})",
+                chunk,
+            ).fetchall():
+                existing.add(str(row["announcement_id"]))
+
+        to_insert = [r for r in uniq if str(r["announcement_id"]) not in existing]
+        if to_insert:
+            conn.executemany(
+                """
+                INSERT OR IGNORE INTO cninfo_announcement(
+                  announcement_id, code, org_id, title, announce_time_ms,
+                  adjunct_url, adjunct_type, fetched_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
                     (
-                        aid,
+                        str(r["announcement_id"]),
                         r["code"],
                         r.get("org_id"),
                         r.get("title") or "",
@@ -152,31 +172,14 @@ def upsert_announcements(rows: list[dict[str, Any]]) -> dict[str, int]:
                         r.get("adjunct_url"),
                         r.get("adjunct_type"),
                         now,
-                    ),
-                )
-                inserted += 1
-            else:
-                conn.execute(
-                    """
-                    UPDATE cninfo_announcement
-                    SET code=?, org_id=?, title=?, announce_time_ms=?,
-                        adjunct_url=?, adjunct_type=?, fetched_at=?
-                    WHERE announcement_id=?
-                    """,
-                    (
-                        r["code"],
-                        r.get("org_id"),
-                        r.get("title") or "",
-                        int(r.get("announce_time_ms") or 0),
-                        r.get("adjunct_url"),
-                        r.get("adjunct_type"),
-                        now,
-                        aid,
-                    ),
-                )
-                updated += 1
+                    )
+                    for r in to_insert
+                ],
+            )
         conn.commit()
-    return {"inserted": inserted, "updated": updated}
+    inserted = len(to_insert)
+    unchanged = len(uniq) - inserted
+    return {"inserted": inserted, "updated": 0, "unchanged": unchanged}
 
 
 def mark_sync_ok(

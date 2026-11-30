@@ -40,7 +40,7 @@ def _register_handlers() -> None:
         # 深夜全量：覆盖全 A，提高请求预算（不再每轮只啃几百只）
         return run_cninfo_announcement_sync(
             mode="auto",
-            page_delay=0.12,
+            page_delay=0.06,
             max_stocks=12000,
             max_requests=80000,
             backfill_years=2,
