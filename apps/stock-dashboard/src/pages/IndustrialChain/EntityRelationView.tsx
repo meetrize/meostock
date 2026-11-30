@@ -406,19 +406,34 @@ export function EntityRelationView({
     return ids;
   }, [graph.entities, placement, egoIds, relations, relationFilter, ioFilter, quoteFilter, getQuote]);
 
+  // 按全部 membership 落层（同一公司可出现在多个节点，与报告跨环节一致）
   const layers = useMemo(() => {
+    const membersBySeg = new Map<string, Map<string, IoRole | undefined>>();
+    for (const m of graph.memberships) {
+      if (m.status === 'deprecated') continue;
+      let byEnt = membersBySeg.get(m.segmentId);
+      if (!byEnt) {
+        byEnt = new Map();
+        membersBySeg.set(m.segmentId, byEnt);
+      }
+      byEnt.set(m.entityId, m.ioRole);
+    }
     return graph.segments
       .slice()
       .sort((a, b) => a.column - b.column || a.row - b.row)
-      .map((seg, i) => ({
-        seg,
-        accent: LAYER_ACCENTS[i % LAYER_ACCENTS.length],
-        nodes: graph.entities.filter(
-          (e) => visibleEntityIds.has(e.id) && placement.get(e.id)?.segmentId === seg.id
-        ),
-      }))
+      .map((seg, i) => {
+        const byEnt = membersBySeg.get(seg.id) ?? new Map();
+        return {
+          seg,
+          accent: LAYER_ACCENTS[i % LAYER_ACCENTS.length],
+          ioByEntity: byEnt,
+          nodes: graph.entities.filter(
+            (e) => visibleEntityIds.has(e.id) && byEnt.has(e.id)
+          ),
+        };
+      })
       .filter((L) => L.nodes.length > 0);
-  }, [graph, visibleEntityIds, placement]);
+  }, [graph, visibleEntityIds]);
 
   const measure = useCallback(() => {
     const stage = stageRef.current;
@@ -973,7 +988,8 @@ export function EntityRelationView({
                       !!selectedEntityId && node.id !== selectedEntityId && !related;
                     const q = getQuote(node.id);
                     const pct = q?.changePercent ?? null;
-                    const ioRole = placement.get(node.id)?.ioRole;
+                    const ioRole =
+                      layer.ioByEntity.get(node.id) ?? placement.get(node.id)?.ioRole;
                     const isFocal = node.id === graph.focalEntityId;
                     const limitUp = !!q?.limitUp;
                     const strongUp = !limitUp && pct != null && pct >= 5;
@@ -997,10 +1013,14 @@ export function EntityRelationView({
                     const sparkSym = q?.code || node.symbols[0] || '';
                     return (
                       <button
-                        key={node.id}
+                        key={`${layer.seg.id}::${node.id}`}
                         type="button"
                         ref={(el) => {
-                          nodeRefs.current[node.id] = el;
+                          // 多挂时保留主归属节点的几何，供连线锚定；其余层仅展示
+                          const primarySeg = placement.get(node.id)?.segmentId;
+                          if (!primarySeg || primarySeg === layer.seg.id || !nodeRefs.current[node.id]) {
+                            nodeRefs.current[node.id] = el;
+                          }
                         }}
                         className={[
                           styles.relCard,

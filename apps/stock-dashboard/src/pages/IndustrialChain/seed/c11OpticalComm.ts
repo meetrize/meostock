@@ -26,10 +26,10 @@ export const C11_SEED: IndustrialChainGraph = {
   ],
   relations: C11_RELATIONS,
   release: {
-    version: 1,
-    publishedAt: '2026-11-27T08:00:00.000Z',
+    version: 2,
+    publishedAt: '2026-11-27T10:00:00.000Z',
     publishedBy: 'seed',
-    note: '首版：报告全文入库 + 十三节点输入输出结构化',
+    note: 'v2：按报告节点补全跨环节双挂（光芯片/预制棒等），永鼎等不再只落在光缆',
   },
   segments: [
     {
@@ -164,7 +164,7 @@ export const C11_SEED: IndustrialChainGraph = {
     { id: 'ent-600522-sh', name: '中天科技', symbols: ["600522.SH"], market: 'CN', country: '中国', revenueMix: '⑥ 光纤光缆（交付形态）；（，海缆/空芯）' },
     { id: 'ent-600487-sh', name: '亨通光电', symbols: ["600487.SH"], market: 'CN', country: '中国', financeSnapshot: '今日涨停；光纤光缆 / 特种光纤 输出；光棒供给硬约束、DCI 互联与出口量价齐升；万兆光网 + 骨干 400G 直接拉动', revenueMix: '光纤光缆交付' },
     { id: 'ent-603618-sh', name: '杭电股份', symbols: ["603618.SH"], market: 'CN', country: '中国', revenueMix: '⑨ 光纤预制棒 / 光纤；（）' },
-    { id: 'ent-600105-sh', name: '永鼎股份', symbols: ["600105.SH"], market: 'CN', country: '中国', financeSnapshot: '今日涨停；光纤光缆 / 特种光纤 输出；光棒供给硬约束、DCI 互联与出口量价齐升；万兆光网 + 骨干 400G 直接拉动', revenueMix: '光纤光缆交付' },
+    { id: 'ent-600105-sh', name: '永鼎股份', symbols: ["600105.SH"], market: 'CN', country: '中国', financeSnapshot: '今日涨停；光芯片（旗下芯迪光电布局 CW）+ 光纤光缆/光棒；光棒供给硬约束、DCI 互联与出口量价齐升', revenueMix: '光芯片 + 光纤光缆' },
     { id: 'ent-600498-sh', name: '烽火通信', symbols: ["600498.SH"], market: 'CN', country: '中国', financeSnapshot: '今日涨停；烽火科技集团（中国信科）；持股 20.00%，为控股股东及实际控制人；2026 年 11 月两日增持 4.21 亿元', revenueMix: '光纤光缆交付' },
     { id: 'ent-000070-sz', name: '特发信息', symbols: ["000070.SZ"], market: 'CN', country: '中国', financeSnapshot: '今日涨停；光纤光缆 / 特种光纤 输出；光棒供给硬约束、DCI 互联与出口量价齐升；万兆光网 + 骨干 400G 直接拉动', revenueMix: '光纤光缆交付' },
     { id: 'ent-600869-sh', name: '远东股份', symbols: ["600869.SH"], market: 'CN', country: '中国', revenueMix: '⑨ 光纤预制棒 / 光纤；（）' },
@@ -345,5 +345,40 @@ export const C11_SEED: IndustrialChainGraph = {
     { id: 'm-c11-91', entityId: 'ent-000938-sz', segmentId: 'c11-sys', tier: 'elastic', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'output', note: '今日涨停；网络设备 / 交换 输出；超节点与 OCS 光电路交换架构；交换机/路由器升级至 800G 端口' },
     { id: 'm-c11-92', entityId: 'ent-301165-sz', segmentId: 'c11-sys', tier: 'elastic', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'output', note: '⑤ 光通信设备；（）' },
     { id: 'm-c11-93', entityId: 'ent-600345-sh', segmentId: 'c11-sys', tier: 'elastic', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'output', note: '今日涨停；网络设备 / 交换 输出；超节点与 OCS 光电路交换架构；交换机/路由器升级至 800G 端口' },
+
+    // —— v2 跨环节双挂：报告同一公司可出现在多个节点 ——
+    // ② 光芯片（报告代表公司补齐）
+    { id: 'm-c11-94', entityId: 'ent-688313-sh', segmentId: 'c11-ochip', tier: 'core', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '② 光芯片；AWG/PLC 全球领先 + CW DFB' },
+    { id: 'm-c11-95', entityId: 'ent-002281-sz', segmentId: 'c11-ochip', tier: 'core', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '② 光芯片；芯片-器件-模块全栈' },
+    { id: 'm-c11-96', entityId: 'ent-002384-sz', segmentId: 'c11-ochip', tier: 'core', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '② 光芯片；旗下索尔思，200G EML 自给率近 100%' },
+    { id: 'm-c11-97', entityId: 'ent-600105-sh', segmentId: 'c11-ochip', tier: 'core', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '② 光芯片；旗下芯迪光电布局 CW' },
+    { id: 'm-c11-98', entityId: 'ent-000988-sz', segmentId: 'c11-ochip', tier: 'core', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '② 光芯片；硅光 + 自研芯片' },
+    // ① 材料：三安兼挂；飞凯兼挂
+    { id: 'm-c11-99', entityId: 'ent-600703-sh', segmentId: 'c11-mat', tier: 'elastic', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '① 半导体材料与衬底；化合物半导体衬底' },
+    { id: 'm-c11-100', entityId: 'ent-300398-sz', segmentId: 'c11-mat', tier: 'elastic', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '① 半导体材料与衬底；光纤涂覆材料' },
+    // ③ 器件：仕佳/天孚/长盈通/长芯/铭普/中航兼挂
+    { id: 'm-c11-101', entityId: 'ent-688313-sh', segmentId: 'c11-device', tier: 'elastic', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '③ 光器件；AWG 组件、MT-FA、FAU、MPO/MMC' },
+    { id: 'm-c11-102', entityId: 'ent-300394-sz', segmentId: 'c11-device', tier: 'core', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '③ 光器件；光引擎与精密器件' },
+    { id: 'm-c11-103', entityId: 'ent-688143-sh', segmentId: 'c11-device', tier: 'elastic', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '③ 光器件；特种光纤与光纤环' },
+    { id: 'm-c11-104', entityId: 'ent-300548-sz', segmentId: 'c11-device', tier: 'elastic', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '③ 光器件 / 光组件' },
+    { id: 'm-c11-105', entityId: 'ent-002902-sz', segmentId: 'c11-device', tier: 'elastic', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '③ 光器件 / 光组件' },
+    { id: 'm-c11-106', entityId: 'ent-002179-sz', segmentId: 'c11-device', tier: 'elastic', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '③ 光器件；连接器' },
+    // ⑧ PCB：东山兼挂
+    { id: 'm-c11-107', entityId: 'ent-002384-sz', segmentId: 'c11-pcb', tier: 'elastic', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '⑧ PCB / 连接器 / 结构件' },
+    // ⑨ 预制棒：光缆龙头兼挂输入侧
+    { id: 'm-c11-108', entityId: 'ent-601869-sh', segmentId: 'c11-preform', tier: 'core', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '⑨ 光纤预制棒 / 光纤；光棒/光纤/光缆份额连续 10 年全球第一' },
+    { id: 'm-c11-109', entityId: 'ent-600487-sh', segmentId: 'c11-preform', tier: 'core', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '⑨ 光纤预制棒 / 光纤' },
+    { id: 'm-c11-110', entityId: 'ent-600522-sh', segmentId: 'c11-preform', tier: 'core', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '⑨ 光纤预制棒 / 光纤' },
+    { id: 'm-c11-111', entityId: 'ent-600498-sh', segmentId: 'c11-preform', tier: 'core', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '⑨ 光纤预制棒 / 光纤' },
+    { id: 'm-c11-112', entityId: 'ent-600105-sh', segmentId: 'c11-preform', tier: 'core', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '⑨ 光纤预制棒 / 光纤' },
+    { id: 'm-c11-113', entityId: 'ent-002491-sz', segmentId: 'c11-preform', tier: 'core', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '⑨ 光纤预制棒 / 光纤' },
+    { id: 'm-c11-114', entityId: 'ent-000070-sz', segmentId: 'c11-preform', tier: 'core', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '⑨ 光纤预制棒 / 光纤' },
+    { id: 'm-c11-115', entityId: 'ent-603618-sh', segmentId: 'c11-preform', tier: 'elastic', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '⑨ 光纤预制棒 / 光纤' },
+    { id: 'm-c11-116', entityId: 'ent-600869-sh', segmentId: 'c11-preform', tier: 'elastic', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '⑨ 光纤预制棒 / 光纤' },
+    // ⑦ 电芯片：盛科兼挂；⑤ 设备：烽火/共进/瑞斯康达兼挂
+    { id: 'm-c11-117', entityId: 'ent-688702-sh', segmentId: 'c11-echip', tier: 'core', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'input', note: '⑦ 电芯片；以太网交换芯片' },
+    { id: 'm-c11-118', entityId: 'ent-600498-sh', segmentId: 'c11-sys', tier: 'elastic', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'output', note: '⑤ 光通信设备' },
+    { id: 'm-c11-119', entityId: 'ent-603118-sh', segmentId: 'c11-module', tier: 'core', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'both', note: '④ 光模块 / 光互联' },
+    { id: 'm-c11-120', entityId: 'ent-603803-sh', segmentId: 'c11-module', tier: 'core', status: 'active', evidenceGrade: 'analyst', revenueSharePct: null, ioRole: 'both', note: '④ 光模块 / 光互联' },
   ],
 };
