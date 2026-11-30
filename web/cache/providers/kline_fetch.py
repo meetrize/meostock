@@ -1249,6 +1249,92 @@ def fetch_cn_bars_eastmoney_trends(
     return bars, name
 
 
+def _cn_to_ts_code(symbol: str) -> str:
+    """sz000530 → 000530.SZ；与 Yahoo 后缀同形。"""
+    return _cn_to_yahoo(symbol)
+
+
+def fetch_cn_bars_tushare_mins(
+    symbol: str, day
+) -> tuple[list[dict[str, Any]], str]:
+    """Tushare stk_mins：按交易日拉 1 分钟（东财/腾讯历史分时不可用时的回退）。"""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    ts_code = _cn_to_ts_code(symbol)
+    start = f"{day.isoformat()} 09:15:00"
+    end = f"{day.isoformat()} 15:00:00"
+    try:
+        from tsrelay.client import get_client
+
+        client = get_client()
+        if not client.configured():
+            raise RuntimeError("tushare token not configured")
+        res = client.query(
+            "stk_mins",
+            {
+                "ts_code": ts_code,
+                "freq": "1min",
+                "start_date": start,
+                "end_date": end,
+            },
+            "ts_code,trade_time,open,high,low,close,vol,amount",
+        )
+    except Exception as e:  # noqa: BLE001
+        raise RuntimeError(f"tushare stk_mins request failed: {e}") from e
+    if not res.ok:
+        raise RuntimeError(
+            f"tushare stk_mins: {res.error or res.msg or res.error_code or 'failed'}"
+        )
+
+    rows = res.as_records() or []
+    tz = ZoneInfo("Asia/Shanghai")
+    bars: list[dict[str, Any]] = []
+    for row in rows:
+        raw_t = str(row.get("trade_time") or "").strip()
+        if not raw_t:
+            continue
+        try:
+            # 2026-10-13 09:30:00
+            dt = datetime.strptime(raw_t[:19], "%Y-%m-%d %H:%M:%S").replace(
+                tzinfo=tz
+            )
+            o = float(row["open"])
+            h = float(row["high"])
+            lo = float(row["low"])
+            c = float(row["close"])
+            vol = float(row["vol"]) if row.get("vol") is not None else 0.0
+            amt = float(row["amount"]) if row.get("amount") is not None else None
+        except (TypeError, ValueError, KeyError):
+            continue
+        if c <= 0:
+            continue
+        bars.append(
+            {
+                "timestamp": int(dt.timestamp() * 1000),
+                "open": o,
+                "high": h,
+                "low": lo,
+                "close": c,
+                "volume": vol,
+                "amount": amt,
+            }
+        )
+    bars.sort(key=lambda b: b["timestamp"])
+    name = symbol
+    try:
+        from cache import models as cache_models
+
+        pure = re.sub(r"\D", "", _cn_sina_symbol(symbol)[2:])
+        for q in cache_models.read_snapshot("cn", codes=[pure]) or []:
+            if str(q.get("name") or "").strip():
+                name = str(q.get("name"))
+                break
+    except Exception:  # noqa: BLE001
+        pass
+    return bars, name
+
+
 def fetch_cn_bars_tencent_minute_history(
     symbol: str, day
 ) -> tuple[list[dict[str, Any]], str]:
@@ -1398,6 +1484,16 @@ def fetch_cn_intraday_day(
         errors.append("tencent mkline empty")
     except Exception as e:  # noqa: BLE001
         errors.append(f"tencent mkline: {e}")
+
+    # 东财 1m 节点常断连、腾讯 mkline 仅覆盖近几日：历史日回退 Tushare stk_mins
+    try:
+        bars, name = fetch_cn_bars_tushare_mins(symbol, day)
+        bars = _filter_cn_bars_on_day(bars, day)
+        if bars:
+            return bars, name or symbol, "tushare"
+        errors.append("tushare stk_mins empty")
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"tushare: {e}")
 
     raise RuntimeError("A股分时不可用：" + "；".join(errors))
 
