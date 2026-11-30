@@ -445,7 +445,7 @@ def fetch_fund_snapshot(*, max_pages: int = 30, page_size: int = 100) -> list[di
     fs = "m:0+t:1"
     fields = (
         "f12,f13,f14,f2,f3,f4,f5,f6,f7,f8,f9,f10,"
-        "f15,f16,f17,f18,f20,f21,f23,f24,f109,f110"
+        "f15,f16,f17,f18,f20,f21,f23,f24,f25,f109,f110"
     )
 
     def _page(pn: int) -> tuple[list[dict[str, Any]], int]:

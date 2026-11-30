@@ -7,7 +7,6 @@ import {
   useState,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   type MouseEvent as ReactMouseEvent,
@@ -36,6 +35,12 @@ import { Card, Button, Loading, Empty, useToast } from '@/components/common';
 import { usePolling, useWatchlistState } from '@/hooks';
 import { useAppSettings } from '@/contexts';
 import { getQuotesByCodesPreferCache } from '@/services/quoteCache';
+import {
+  getLimitReasonMap,
+  peekLimitReasonMap,
+  type LimitReasonInfo,
+  type LimitReasonMap,
+} from '@/services/limitReasonCache';
 import { getTableColumns, saveTableColumns } from '@/services/storage';
 import { watchlistActions, watchlistStore } from '@/services/watchlistStore';
 import { getStockConcepts, type StockConceptItem } from '@/services/sdk';
@@ -51,6 +56,9 @@ import { openMultipanel } from '@/utils/multipanel';
 import type { AlertRule, ColumnConfig, WatchlistItemMeta } from '@/types';
 import type { FullQuote } from 'stock-sdk';
 import styles from './Watchlist.module.css';
+
+/** 概念列固定展示数量，避免测量后宽度跳动 */
+const CONCEPT_VISIBLE_MAX = 2;
 
 type SortField =
   | 'default'
@@ -85,15 +93,6 @@ const DEFAULT_COLUMNS: ColumnConfig[] = [
   { key: 'reason', label: '加入理由', visible: true },
   { key: 'sinceAdded', label: '加入后涨幅', visible: true },
 ];
-
-type LimitReasonInfo = {
-  side: 'up' | 'down';
-  theme: string;
-  drive: string;
-  reason: string;
-};
-
-type LimitReasonMap = Record<string, LimitReasonInfo>;
 
 function createInitialColumns() {
   const storedColumns = getTableColumns('watchlist');
@@ -208,67 +207,6 @@ function calcSinceAdded(
   return ((currentPrice - addedPrice) / addedPrice) * 100;
 }
 
-function parseLimitPoolItems(payload: unknown): unknown[] {
-  if (!payload || typeof payload !== 'object') return [];
-  const obj = payload as Record<string, unknown>;
-  if (Array.isArray(obj.items)) return obj.items;
-  if (Array.isArray(obj.data)) return obj.data;
-  return [];
-}
-
-function mergeLimitPoolIntoMap(
-  out: LimitReasonMap,
-  data: unknown,
-  side: 'up' | 'down'
-): void {
-  for (const raw of parseLimitPoolItems(data)) {
-    if (!raw || typeof raw !== 'object') continue;
-    const item = raw as Record<string, unknown>;
-    const code = pureAshareCode(item.symbol ?? item.code);
-    if (!code || code.length !== 6) continue;
-    if (out[code] && side === 'down') continue;
-    const surge =
-      item.surge_reason && typeof item.surge_reason === 'object'
-        ? (item.surge_reason as Record<string, unknown>)
-        : null;
-    const platesRaw = Array.isArray(surge?.related_plates) ? surge!.related_plates : [];
-    const plates: Array<{ plate_name: string; plate_reason: string }> = [];
-    for (const p of platesRaw) {
-      if (!p || typeof p !== 'object') continue;
-      const plate = p as Record<string, unknown>;
-      const name = String(plate.plate_name || '').trim();
-      if (!name) continue;
-      plates.push({
-        plate_name: name,
-        plate_reason: String(plate.plate_reason || '').trim(),
-      });
-    }
-    const primary = plates[0];
-    out[code] = {
-      side,
-      theme: primary?.plate_name || '',
-      drive: primary?.plate_reason || '',
-      reason: String(surge?.stock_reason || '').trim(),
-    };
-  }
-}
-
-async function fetchLimitPoolPayload(pool: 'limit_up' | 'limit_down'): Promise<unknown> {
-  const res = await fetch(`/api/zt/pool?pool=${pool}`);
-  if (!res.ok) throw new Error(`涨跌停池 ${pool} HTTP ${res.status}`);
-  const data = (await res.json()) as unknown;
-  if (
-    data &&
-    typeof data === 'object' &&
-    (data as Record<string, unknown>).ok === false
-  ) {
-    throw new Error(
-      String((data as Record<string, unknown>).error || `${pool} upstream failed`)
-    );
-  }
-  return data;
-}
-
 function conceptSourceClass(sources: string[] | undefined): string {
   const set = new Set((sources || []).map((s) => String(s).toLowerCase()));
   const hasEm = set.has('eastmoney');
@@ -286,59 +224,12 @@ function conceptSourceLabel(sources: string[] | undefined): string {
   return parts.length ? parts.join('+') : '未知来源';
 }
 
-/** 概念标签：单行，放不下时省略号弹出剩余 */
+/** 概念标签：固定最多展示 N 个，不做宽度测量，避免列宽跳动 */
 function ConceptTagsCell({ items }: { items: StockConceptItem[] }) {
-  const cellRef = useRef<HTMLSpanElement>(null);
-  const measureRef = useRef<HTMLSpanElement>(null);
   const moreBtnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const [visibleCount, setVisibleCount] = useState(items.length);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPos, setMenuPos] = useState({ top: 0, left: 0 });
-
-  const updateVisible = useCallback(() => {
-    const cell = cellRef.current;
-    const measure = measureRef.current;
-    if (!cell || !measure || items.length === 0) {
-      setVisibleCount(items.length);
-      return;
-    }
-    const avail = cell.clientWidth;
-    if (avail <= 0) {
-      setVisibleCount(items.length);
-      return;
-    }
-    const kids = Array.from(measure.children) as HTMLElement[];
-    const gap = 4;
-    const moreW = 28;
-    let used = 0;
-    let count = 0;
-    for (let i = 0; i < kids.length; i++) {
-      const w = kids[i].offsetWidth;
-      const isLast = i === kids.length - 1;
-      const budget = isLast ? avail : avail - moreW - gap;
-      const next = used + (count > 0 ? gap : 0) + w;
-      if (next <= budget) {
-        used = next;
-        count += 1;
-      } else {
-        break;
-      }
-    }
-    setVisibleCount(count >= items.length ? items.length : count);
-  }, [items]);
-
-  useLayoutEffect(() => {
-    updateVisible();
-  }, [updateVisible, items]);
-
-  useEffect(() => {
-    const cell = cellRef.current;
-    if (!cell || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => updateVisible());
-    ro.observe(cell);
-    return () => ro.disconnect();
-  }, [updateVisible]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -380,22 +271,12 @@ function ConceptTagsCell({ items }: { items: StockConceptItem[] }) {
 
   if (!items.length) return <span className={styles.muted}>--</span>;
 
-  const visible = items.slice(0, visibleCount);
-  const restCount = Math.max(0, items.length - visibleCount);
+  const visible = items.slice(0, CONCEPT_VISIBLE_MAX);
+  const restCount = Math.max(0, items.length - CONCEPT_VISIBLE_MAX);
 
   return (
     <>
-      <span className={styles.conceptCell} ref={cellRef}>
-        <span className={styles.conceptMeasure} ref={measureRef} aria-hidden>
-          {items.map((item) => (
-            <span
-              key={item.name}
-              className={`${styles.conceptTag} ${conceptSourceClass(item.sources)}`}
-            >
-              {item.name}
-            </span>
-          ))}
-        </span>
+      <span className={styles.conceptCell}>
         <span className={styles.conceptRow}>
           {visible.map((item) => (
             <span
@@ -580,7 +461,9 @@ export function Watchlist() {
   const [quotesReady, setQuotesReady] = useState(false);
 
   const [conceptMap, setConceptMap] = useState<Record<string, StockConceptItem[]>>({});
-  const [limitReasonMap, setLimitReasonMap] = useState<LimitReasonMap>({});
+  const [limitReasonMap, setLimitReasonMap] = useState<LimitReasonMap>(
+    () => peekLimitReasonMap() ?? {}
+  );
 
   const activeGroup =
     groups.find((g) => g.id === selectedGroupId) ??
@@ -738,25 +621,16 @@ export function Watchlist() {
     };
   }, [activeCodesKey, normalizedActiveCodes]);
 
-  // 涨跌停原因（选股宝池）
+  // 涨跌停原因：并行拉取 + 60s 内存缓存
   useEffect(() => {
     let cancelled = false;
-    void (async () => {
-      const out: LimitReasonMap = {};
-      try {
-        const upData = await fetchLimitPoolPayload('limit_up');
-        if (!cancelled) mergeLimitPoolIntoMap(out, upData, 'up');
-      } catch (err) {
-        console.warn('[Watchlist] limit_up reason pool failed', err);
-      }
-      try {
-        const downData = await fetchLimitPoolPayload('limit_down');
-        if (!cancelled) mergeLimitPoolIntoMap(out, downData, 'down');
-      } catch (err) {
-        console.warn('[Watchlist] limit_down reason pool failed', err);
-      }
-      if (!cancelled) setLimitReasonMap(out);
-    })();
+    void getLimitReasonMap()
+      .then((map) => {
+        if (!cancelled) setLimitReasonMap(map);
+      })
+      .catch((err) => {
+        console.warn('[Watchlist] limit reason pool failed', err);
+      });
     return () => {
       cancelled = true;
     };

@@ -507,13 +507,6 @@ def _run_sync(market: str, *, force: bool = False) -> dict[str, Any]:
                         f"refuse replace cn snapshot: got {len(rows)}, symbol table {sym_n}"
                     )
             n = models.replace_snapshot(market, rows, source=source)
-            if market == "cn":
-                try:
-                    from cache.providers.period_pct import schedule_enrich_change_percent_30d
-
-                    schedule_enrich_change_percent_30d("cn")
-                except Exception:
-                    _log.exception("schedule 30d period enrich failed")
         elif market == "fund":
             if progress_cb:
                 progress_cb(0, _job_expected.get(market, 1))

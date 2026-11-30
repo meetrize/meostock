@@ -127,6 +127,15 @@ def upsert_market_meta(market: str, **fields: Any) -> None:
         conn.commit()
 
 
+# API key → DB column（腾讯/东财都能稳定提供的阶段涨幅）
+_PERIOD_FIELDS: tuple[tuple[str, str], ...] = (
+    ("changePercent5d", "change_percent_5d"),
+    ("changePercent20d", "change_percent_20d"),
+    ("changePercent60d", "change_percent_60d"),
+    ("changePercentYtd", "change_percent_ytd"),
+)
+
+
 def _period_pct(r: dict[str, Any], key: str) -> float | None:
     v = r.get(key)
     if v is None or v == "" or v == "-":
@@ -140,16 +149,25 @@ def _period_pct(r: dict[str, Any], key: str) -> float | None:
     return x
 
 
+def _resolve_period_values(
+    r: dict[str, Any], old: dict[str, float | None] | None = None
+) -> list[float | None]:
+    old = old or {}
+    out: list[float | None] = []
+    for api_key, _col in _PERIOD_FIELDS:
+        val = _period_pct(r, api_key)
+        if val is None:
+            val = old.get(api_key)
+        out.append(val)
+    return out
+
+
 def _load_prev_period_pct(conn: Any, market: str) -> dict[str, dict[str, float | None]]:
-    """全量替换前读出旧多日涨幅，供新快照缺字段时回填（尤其 30 日）。"""
+    """全量替换前读出旧阶段涨幅，供新快照缺字段时回填。"""
+    cols = ", ".join(col for _, col in _PERIOD_FIELDS)
     try:
         rows = conn.execute(
-            """
-            SELECT code,
-                   change_percent_5d, change_percent_20d,
-                   change_percent_30d, change_percent_60d
-            FROM quote_snapshot WHERE market = ?
-            """,
+            f"SELECT code, {cols} FROM quote_snapshot WHERE market = ?",
             (market,),
         ).fetchall()
     except Exception:
@@ -160,10 +178,7 @@ def _load_prev_period_pct(conn: Any, market: str) -> dict[str, dict[str, float |
         if not code:
             continue
         out[code] = {
-            "changePercent5d": row["change_percent_5d"],
-            "changePercent20d": row["change_percent_20d"],
-            "changePercent30d": row["change_percent_30d"],
-            "changePercent60d": row["change_percent_60d"],
+            api_key: row[col] for api_key, col in _PERIOD_FIELDS
         }
     return out
 
@@ -174,6 +189,8 @@ def replace_snapshot(market: str, rows: list[dict[str, Any]], *, source: str) ->
     as_of = now
     conn = get_conn()
     payload: list[tuple[Any, ...]] = []
+    period_cols = ", ".join(col for _, col in _PERIOD_FIELDS)
+    period_placeholders = ", ".join("?" for _ in _PERIOD_FIELDS)
     with _lock:
         conn.execute("BEGIN IMMEDIATE")
         try:
@@ -181,18 +198,7 @@ def replace_snapshot(market: str, rows: list[dict[str, Any]], *, source: str) ->
             for r in rows:
                 code = str(r.get("code") or "")
                 old = prev_period.get(code) or {}
-                pct5 = _period_pct(r, "changePercent5d")
-                pct20 = _period_pct(r, "changePercent20d")
-                pct30 = _period_pct(r, "changePercent30d")
-                pct60 = _period_pct(r, "changePercent60d")
-                if pct5 is None:
-                    pct5 = old.get("changePercent5d")
-                if pct20 is None:
-                    pct20 = old.get("changePercent20d")
-                if pct30 is None:
-                    pct30 = old.get("changePercent30d")
-                if pct60 is None:
-                    pct60 = old.get("changePercent60d")
+                period_vals = _resolve_period_values(r, old)
                 payload.append(
                     (
                         market,
@@ -201,10 +207,7 @@ def replace_snapshot(market: str, rows: list[dict[str, Any]], *, source: str) ->
                         r.get("price"),
                         r.get("change"),
                         r.get("changePercent"),
-                        pct5,
-                        pct20,
-                        pct30,
-                        pct60,
+                        *period_vals,
                         r.get("open"),
                         r.get("prevClose"),
                         r.get("high"),
@@ -227,16 +230,15 @@ def replace_snapshot(market: str, rows: list[dict[str, Any]], *, source: str) ->
                 )
             conn.execute("DELETE FROM quote_snapshot WHERE market = ?", (market,))
             conn.executemany(
-                """
+                f"""
                 INSERT INTO quote_snapshot(
                   market, code, name, price, change_amt, change_percent,
-                  change_percent_5d, change_percent_20d,
-                  change_percent_30d, change_percent_60d,
+                  {period_cols},
                   open, prev_close, high, low, volume, amount,
                   turnover_rate, volume_ratio, amplitude, pe, pb,
                   total_market_cap, circulating_market_cap, kline_symbol,
                   quote_ready, as_of, source, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, {period_placeholders}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 payload,
             )
@@ -304,6 +306,12 @@ def upsert_snapshot_rows(market: str, rows: list[dict[str, Any]], *, source: str
     now = time.time()
     conn = get_conn()
     payload: list[tuple[Any, ...]] = []
+    period_cols = ", ".join(col for _, col in _PERIOD_FIELDS)
+    period_placeholders = ", ".join("?" for _ in _PERIOD_FIELDS)
+    period_updates = ",\n              ".join(
+        f"{col} = COALESCE(excluded.{col}, quote_snapshot.{col})"
+        for _, col in _PERIOD_FIELDS
+    )
     for r in rows:
         payload.append(
             (
@@ -313,10 +321,7 @@ def upsert_snapshot_rows(market: str, rows: list[dict[str, Any]], *, source: str
                 r.get("price"),
                 r.get("change"),
                 r.get("changePercent"),
-                _period_pct(r, "changePercent5d"),
-                _period_pct(r, "changePercent20d"),
-                _period_pct(r, "changePercent30d"),
-                _period_pct(r, "changePercent60d"),
+                *_resolve_period_values(r),
                 r.get("open"),
                 r.get("prevClose"),
                 r.get("high"),
@@ -339,25 +344,21 @@ def upsert_snapshot_rows(market: str, rows: list[dict[str, Any]], *, source: str
         )
     with _lock:
         conn.executemany(
-            """
+            f"""
             INSERT INTO quote_snapshot(
               market, code, name, price, change_amt, change_percent,
-              change_percent_5d, change_percent_20d,
-              change_percent_30d, change_percent_60d,
+              {period_cols},
               open, prev_close, high, low, volume, amount,
               turnover_rate, volume_ratio, amplitude, pe, pb,
               total_market_cap, circulating_market_cap, kline_symbol,
               quote_ready, as_of, source, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, {period_placeholders}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(market, code) DO UPDATE SET
               name = excluded.name,
               price = excluded.price,
               change_amt = excluded.change_amt,
               change_percent = excluded.change_percent,
-              change_percent_5d = COALESCE(excluded.change_percent_5d, quote_snapshot.change_percent_5d),
-              change_percent_20d = COALESCE(excluded.change_percent_20d, quote_snapshot.change_percent_20d),
-              change_percent_30d = COALESCE(excluded.change_percent_30d, quote_snapshot.change_percent_30d),
-              change_percent_60d = COALESCE(excluded.change_percent_60d, quote_snapshot.change_percent_60d),
+              {period_updates},
               open = excluded.open,
               prev_close = excluded.prev_close,
               high = excluded.high,
@@ -581,7 +582,7 @@ def read_snapshot(
 
 
 def row_to_quote_item(r: dict[str, Any]) -> dict[str, Any]:
-    return {
+    item: dict[str, Any] = {
         "code": r.get("code"),
         "name": r.get("name") or "",
         "klineSymbol": r.get("kline_symbol") or r.get("code"),
@@ -589,10 +590,6 @@ def row_to_quote_item(r: dict[str, Any]) -> dict[str, Any]:
         "price": r.get("price"),
         "change": r.get("change_amt"),
         "changePercent": r.get("change_percent"),
-        "changePercent5d": r.get("change_percent_5d"),
-        "changePercent20d": r.get("change_percent_20d"),
-        "changePercent30d": r.get("change_percent_30d"),
-        "changePercent60d": r.get("change_percent_60d"),
         "volume": r.get("volume"),
         "amount": r.get("amount"),
         "pb": r.get("pb"),
@@ -607,50 +604,9 @@ def row_to_quote_item(r: dict[str, Any]) -> dict[str, Any]:
         "volumeRatio": r.get("volume_ratio"),
         "amplitude": r.get("amplitude"),
     }
-
-
-def update_period_pct_rows(
-    market: str,
-    patches: list[dict[str, Any]],
-) -> int:
-    """按 code 回写多日涨幅（用于 30 日日 K 补齐）。"""
-    if not patches:
-        return 0
-    now = time.time()
-    conn = get_conn()
-    payload: list[tuple[Any, ...]] = []
-    for p in patches:
-        code = str(p.get("code") or "").strip()
-        if not code:
-            continue
-        payload.append(
-            (
-                _period_pct(p, "changePercent5d"),
-                _period_pct(p, "changePercent20d"),
-                _period_pct(p, "changePercent30d"),
-                _period_pct(p, "changePercent60d"),
-                now,
-                market,
-                code,
-            )
-        )
-    if not payload:
-        return 0
-    with _lock:
-        conn.executemany(
-            """
-            UPDATE quote_snapshot SET
-              change_percent_5d = COALESCE(?, change_percent_5d),
-              change_percent_20d = COALESCE(?, change_percent_20d),
-              change_percent_30d = COALESCE(?, change_percent_30d),
-              change_percent_60d = COALESCE(?, change_percent_60d),
-              updated_at = ?
-            WHERE market = ? AND code = ?
-            """,
-            payload,
-        )
-        conn.commit()
-    return len(payload)
+    for api_key, col in _PERIOD_FIELDS:
+        item[api_key] = r.get(col)
+    return item
 
 
 def clear_market(market: str | None, what: str = "snapshot") -> None:

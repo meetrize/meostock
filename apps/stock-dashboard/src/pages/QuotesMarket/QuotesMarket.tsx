@@ -49,6 +49,7 @@ import {
   type StockConceptItem,
 } from '@/services/sdk';
 import { getTableColumns, saveTableColumns } from '@/services/storage';
+import { getLimitReasonMap, peekLimitReasonMap } from '@/services/limitReasonCache';
 import { useAppSettings, useSyncStatus } from '@/contexts';
 import {
   formatPrice,
@@ -169,8 +170,8 @@ interface QuoteRow {
   changePercent: number | null;
   changePercent5d: number | null;
   changePercent20d: number | null;
-  changePercent30d: number | null;
   changePercent60d: number | null;
+  changePercentYtd: number | null;
   volume: number | null;
   amount: number | null;
   pb: number | null;
@@ -242,8 +243,8 @@ const QUOTE_SORT_KEYS = new Set<string>([
   'changePercent',
   'changePercent5d',
   'changePercent20d',
-  'changePercent30d',
   'changePercent60d',
+  'changePercentYtd',
   'volume',
   'amount',
   'pb',
@@ -406,8 +407,8 @@ const COLUMNS: TushareCol[] = [
   { key: 'changePercent', label: '涨幅', align: 'right' },
   { key: 'changePercent5d', label: '5日涨幅', align: 'right' },
   { key: 'changePercent20d', label: '20日涨幅', align: 'right' },
-  { key: 'changePercent30d', label: '30日涨幅', align: 'right' },
   { key: 'changePercent60d', label: '60日涨幅', align: 'right' },
+  { key: 'changePercentYtd', label: '年初至今', align: 'right' },
   { key: 'price', label: '现价', align: 'right' },
   { key: 'change', label: '涨跌', align: 'right' },
   { key: 'volume', label: '成交量', align: 'right' },
@@ -434,8 +435,8 @@ const CN_COLUMNS: TushareCol[] = [
   { key: 'changePercent', label: '涨幅', align: 'right' },
   { key: 'changePercent5d', label: '5日涨幅', align: 'right' },
   { key: 'changePercent20d', label: '20日涨幅', align: 'right' },
-  { key: 'changePercent30d', label: '30日涨幅', align: 'right' },
   { key: 'changePercent60d', label: '60日涨幅', align: 'right' },
+  { key: 'changePercentYtd', label: '年初至今', align: 'right' },
   { key: 'price', label: '现价', align: 'right' },
   { key: 'change', label: '涨跌', align: 'right' },
   { key: 'volume', label: '成交量', align: 'right' },
@@ -471,14 +472,6 @@ function pureAshareCode(raw: unknown): string {
   return m ? m[1] : s.replace(/^(sh|sz|bj)/i, '').replace(/\.(SS|SZ|BJ)$/i, '');
 }
 
-function parseLimitPoolItems(payload: unknown): unknown[] {
-  if (!payload || typeof payload !== 'object') return [];
-  const obj = payload as Record<string, unknown>;
-  if (Array.isArray(obj.items)) return obj.items;
-  if (Array.isArray(obj.data)) return obj.data;
-  return [];
-}
-
 /** 新浪 A 股图：分时 / 日 K（如 sh601138） */
 function toSinaAshareSymbol(code: unknown): string | null {
   const pure = pureAshareCode(code);
@@ -503,63 +496,6 @@ type ChartPreviewState = {
   top: number;
   left: number;
 };
-
-function mergeLimitPoolIntoMap(
-  out: LimitReasonMap,
-  data: unknown,
-  side: 'up' | 'down'
-): void {
-  for (const raw of parseLimitPoolItems(data)) {
-    if (!raw || typeof raw !== 'object') continue;
-    const item = raw as Record<string, unknown>;
-    const code = pureAshareCode(item.symbol ?? item.code);
-    if (!code || code.length !== 6) continue;
-    // 同时出现在两边时保留涨停侧
-    if (out[code] && side === 'down') continue;
-    const surge =
-      item.surge_reason && typeof item.surge_reason === 'object'
-        ? (item.surge_reason as Record<string, unknown>)
-        : null;
-    const platesRaw = Array.isArray(surge?.related_plates) ? surge!.related_plates : [];
-    const plates: Array<{ plate_name: string; plate_reason: string }> = [];
-    for (const p of platesRaw) {
-      if (!p || typeof p !== 'object') continue;
-      const plate = p as Record<string, unknown>;
-      const name = String(plate.plate_name || '').trim();
-      if (!name) continue;
-      plates.push({
-        plate_name: name,
-        plate_reason: String(plate.plate_reason || '').trim(),
-      });
-    }
-    const primary = plates[0];
-    out[code] = {
-      side,
-      theme: primary?.plate_name || '',
-      drive: primary?.plate_reason || '',
-      reason: String(surge?.stock_reason || '').trim(),
-      themes: plates.map((p) => p.plate_name),
-    };
-  }
-}
-
-async function fetchLimitPoolPayload(
-  pool: 'limit_up' | 'limit_down'
-): Promise<unknown> {
-  const res = await fetch(`/api/zt/pool?pool=${pool}`);
-  if (!res.ok) throw new Error(`涨跌停池 ${pool} HTTP ${res.status}`);
-  const data = (await res.json()) as unknown;
-  if (
-    data &&
-    typeof data === 'object' &&
-    (data as Record<string, unknown>).ok === false
-  ) {
-    throw new Error(
-      String((data as Record<string, unknown>).error || `${pool} upstream failed`)
-    );
-  }
-  return data;
-}
 
 function formatConceptNames(names: string[] | undefined | null): string {
   if (!names?.length) return '';
@@ -619,8 +555,8 @@ function emptyRow(partial: Partial<QuoteRow> & Pick<QuoteRow, 'code' | 'name' | 
     changePercent: null,
     changePercent5d: null,
     changePercent20d: null,
-    changePercent30d: null,
     changePercent60d: null,
+    changePercentYtd: null,
     volume: null,
     amount: null,
     pb: null,
@@ -646,8 +582,8 @@ function fromFullQuote(q: {
   changePercent?: number;
   changePercent5d?: number | null;
   changePercent20d?: number | null;
-  changePercent30d?: number | null;
   changePercent60d?: number | null;
+  changePercentYtd?: number | null;
   volume?: number;
   amount?: number;
   pb?: number | null;
@@ -688,8 +624,8 @@ function fromFullQuote(q: {
     changePercent: q.changePercent ?? null,
     changePercent5d: q.changePercent5d ?? null,
     changePercent20d: q.changePercent20d ?? null,
-    changePercent30d: q.changePercent30d ?? null,
     changePercent60d: q.changePercent60d ?? null,
+    changePercentYtd: q.changePercentYtd ?? null,
     volume: q.volume ?? null,
     amount: q.amount ?? null,
     pb: q.pb ?? null,
@@ -726,8 +662,8 @@ function itemToQuoteRow(item: Record<string, unknown>): QuoteRow {
     changePercent: (item.changePercent as number | null) ?? null,
     changePercent5d: (item.changePercent5d as number | null) ?? null,
     changePercent20d: (item.changePercent20d as number | null) ?? null,
-    changePercent30d: (item.changePercent30d as number | null) ?? null,
     changePercent60d: (item.changePercent60d as number | null) ?? null,
+    changePercentYtd: (item.changePercentYtd as number | null) ?? null,
     volume: (item.volume as number | null) ?? null,
     amount: (item.amount as number | null) ?? null,
     pb: (item.pb as number | null) ?? null,
@@ -826,8 +762,8 @@ async function persistQuotesToCache(market: MarketId, rows: QuoteRow[]): Promise
       changePercent: r.changePercent,
       changePercent5d: r.changePercent5d,
       changePercent20d: r.changePercent20d,
-      changePercent30d: r.changePercent30d,
       changePercent60d: r.changePercent60d,
+      changePercentYtd: r.changePercentYtd,
       open: r.open,
       prevClose: r.prevClose,
       high: r.high,
@@ -1186,8 +1122,8 @@ function formatCell(key: SortKey, row: TopicRow): ReactNode {
     case 'changePercent':
     case 'changePercent5d':
     case 'changePercent20d':
-    case 'changePercent30d':
     case 'changePercent60d':
+    case 'changePercentYtd':
     case 'pctChg':
     case 'pctChange': {
       const n =
@@ -2066,37 +2002,24 @@ export function QuotesMarket() {
     };
   }, [market, conceptFilters]);
 
-  // A 股：涨停池先上屏，跌停池后台补齐（避免上游跌停超时拖住整列）
+  // A 股：涨跌停原因并行拉取 + 短时缓存（与自选页共用）
   useEffect(() => {
     if (market !== 'cn') {
       setLimitReasonMap({});
       setLimitThemeFilter(null);
       return;
     }
+    const peeked = peekLimitReasonMap();
+    if (peeked) setLimitReasonMap(peeked as LimitReasonMap);
     let cancelled = false;
-    void (async () => {
-      try {
-        const upData = await fetchLimitPoolPayload('limit_up');
-        if (cancelled) return;
-        const map: LimitReasonMap = {};
-        mergeLimitPoolIntoMap(map, upData, 'up');
-        setLimitReasonMap(map);
-      } catch (err) {
-        console.warn('[QuotesMarket] limit_up reason pool failed', err);
-        if (!cancelled) setLimitReasonMap({});
-      }
-      try {
-        const downData = await fetchLimitPoolPayload('limit_down');
-        if (cancelled) return;
-        setLimitReasonMap((prev) => {
-          const next = { ...prev };
-          mergeLimitPoolIntoMap(next, downData, 'down');
-          return next;
-        });
-      } catch (err) {
-        console.warn('[QuotesMarket] limit_down reason pool failed', err);
-      }
-    })();
+    void getLimitReasonMap()
+      .then((map) => {
+        if (!cancelled) setLimitReasonMap(map as LimitReasonMap);
+      })
+      .catch((err) => {
+        console.warn('[QuotesMarket] limit reason pool failed', err);
+        if (!cancelled && !peeked) setLimitReasonMap({});
+      });
     return () => {
       cancelled = true;
     };

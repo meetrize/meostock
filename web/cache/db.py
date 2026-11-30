@@ -79,12 +79,12 @@ def init_db() -> Path:
             # 旧库的 base_url 曾是 NOT NULL；平台化后允许留空（从平台继承）
         except sqlite3.Error:
             pass
-        # 行情多日涨幅（东财 f109/f110/f24 + 腾讯 63/70/71；30 日由日 K 回填）
+        # 行情阶段涨幅（东财 f109/f110/f24/f25；腾讯 63/70/71/62）
         try:
             _ensure_column(conn, "quote_snapshot", "change_percent_5d", "REAL")
             _ensure_column(conn, "quote_snapshot", "change_percent_20d", "REAL")
-            _ensure_column(conn, "quote_snapshot", "change_percent_30d", "REAL")
             _ensure_column(conn, "quote_snapshot", "change_percent_60d", "REAL")
+            _ensure_column(conn, "quote_snapshot", "change_percent_ytd", "REAL")
         except sqlite3.Error:
             pass
         cur = conn.execute("SELECT value FROM cache_config WHERE key = ?", ("mode",))

@@ -349,32 +349,22 @@
   background: var(--bg-tertiary);
 }
 
-/* 概念列 */
+/* 概念列：固定宽度，禁止内容撑开 */
 .conceptCol {
-  width: 200px;
+  width: 168px;
+  min-width: 168px;
+  max-width: 168px;
   padding-left: 4px !important;
   padding-right: 4px !important;
 }
 
 .conceptCell {
-  position: relative;
   display: block;
-  width: 100%;
-  max-width: 100%;
+  width: 160px;
+  max-width: 160px;
   min-width: 0;
   overflow: hidden;
   vertical-align: middle;
-}
-
-.conceptMeasure {
-  position: absolute;
-  visibility: hidden;
-  pointer-events: none;
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
 }
 
 .conceptRow {
@@ -390,8 +380,9 @@
 .conceptTag {
   display: inline-flex;
   align-items: center;
-  flex-shrink: 0;
-  max-width: 140px;
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 72px;
   height: 20px;
   padding: 0 5px;
   border: 1px solid var(--border-primary);

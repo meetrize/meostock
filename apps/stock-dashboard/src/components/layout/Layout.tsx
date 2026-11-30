@@ -8,6 +8,7 @@ import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { ErrorBoundary } from '@/components/common';
 import { noteLocalWrite } from '@/services/prefSync';
+import { prefetchLimitReasonMap } from '@/services/limitReasonCache';
 import styles from './Layout.module.css';
 
 const SIDEBAR_STORAGE_KEY = 'app.sidebarCollapsed';
@@ -76,6 +77,11 @@ export function Layout() {
 
   const closeMobileNav = useCallback(() => {
     setMobileNavOpen(false);
+  }, []);
+
+  // 后台预热涨跌停原因，进入自选/行情时可秒开
+  useEffect(() => {
+    prefetchLimitReasonMap();
   }, []);
 
   // 窄屏切路由后收起抽屉，避免挡内容
