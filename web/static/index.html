@@ -1612,6 +1612,10 @@
       hydrateFromServer,
       fetchAuthMe,
     } from "/static/kline/user-prefs.mjs";
+    import {
+      openIntradayPopup,
+      resolveDailyBarDate,
+    } from "/static/kline/intraday-popup.mjs?v=fsau1";
 
     const { init, registerIndicator, registerOverlay } = klinecharts;
     const sdk = new StockSDK();
@@ -6514,6 +6518,44 @@
         chart.subscribeAction("onScroll", scheduleZtStackRelayout);
       } catch (_) {}
       document.getElementById("chartWrap")?.addEventListener("mouseleave", hideCandleTip);
+
+      document.getElementById("chartWrap")?.addEventListener("dblclick", (e) => {
+        if (currentPeriod !== "1d" || !chart || !currentSymbol) return;
+        const wrap = document.getElementById("chartWrap");
+        const rect = wrap?.getBoundingClientRect?.();
+        const x = rect ? e.clientX - rect.left : e.offsetX;
+        const resolved = resolveDailyBarDate(chart, { x, paneId: "candle_pane" });
+        if (!resolved?.date) return;
+        let market = "CN";
+        try {
+          market = resolveMarket(currentSymbol);
+        } catch (_) {}
+        e.preventDefault();
+        e.stopPropagation();
+        const list = chart.getDataList?.() || [];
+        const bar = resolved.bar || null;
+        const prev =
+          Number.isFinite(Number(resolved.dataIndex)) && Number(resolved.dataIndex) > 0
+            ? list[Number(resolved.dataIndex) - 1]
+            : null;
+        void openIntradayPopup({
+          symbol: currentSymbol,
+          name: currentName || "",
+          date: resolved.date,
+          market,
+          clientX: e.clientX,
+          clientY: e.clientY,
+          dayBar: bar
+            ? {
+                open: bar.open,
+                high: bar.high,
+                low: bar.low,
+                close: bar.close,
+              }
+            : null,
+          prevClose: prev?.close != null ? Number(prev.close) : null,
+        });
+      });
 
       chart.subscribeAction("onIndicatorTooltipFeatureClick", (data) => {
         const featureId = data?.feature?.id;

@@ -1,18 +1,27 @@
 /**
  * 分时补齐：按市场交易时段生成全日分钟轴。
  * - A 股：09:30–11:30 + 13:00–15:00（242）
+ * - A 股弹窗（含竞价）：09:15–09:25 + 上段 + 13:00–15:00（尾盘竞价含于收盘）（253）
  * - 港股：09:30–12:00 + 13:00–16:00（332）
  * - 美股/YF：09:30–16:00 ET（391）
  */
 
 const CN_FS_DAY_SLOTS = 242;
+/** 开盘集合竞价 09:15–09:25（11）+ 连续 242 = 253；右缘 15:00 含尾盘竞价 */
+const CN_FS_POPUP_DAY_SLOTS = 253;
 const HK_FS_DAY_SLOTS = 332;
 const US_FS_DAY_SLOTS = 391;
 
 /** @deprecated 兼容旧引用：默认 A 股槽位数 */
 const FS_DAY_SLOTS = CN_FS_DAY_SLOTS;
 
-export { FS_DAY_SLOTS, CN_FS_DAY_SLOTS, HK_FS_DAY_SLOTS, US_FS_DAY_SLOTS };
+export {
+  FS_DAY_SLOTS,
+  CN_FS_DAY_SLOTS,
+  CN_FS_POPUP_DAY_SLOTS,
+  HK_FS_DAY_SLOTS,
+  US_FS_DAY_SLOTS,
+};
 
 function partsInTz(ts, timeZone) {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -148,19 +157,46 @@ export function groupBarsByShanghaiDay(bars) {
   return groupBarsByMarketDay(bars, "CN");
 }
 
-export function padFsDayBars(dayBars, market = "CN") {
+/**
+ * A 股弹窗分时轴：开盘集合竞价 09:15–09:25 → 连续竞价 → 收盘 15:00（含尾盘竞价）。
+ * @param {number} dayTs
+ * @returns {number[]}
+ */
+export function buildCnFsPopupSlots(dayTs) {
+  const timeZone = "Asia/Shanghai";
+  const p = partsInTz(dayTs, timeZone);
+  const slots = [];
+  // 开盘集合竞价
+  for (let t = 9 * 60 + 15; t <= 9 * 60 + 25; t += 1) {
+    slots.push(localToUtcMs(timeZone, p.y, p.mo, p.d, Math.floor(t / 60), t % 60));
+  }
+  // 上午连续竞价
+  for (let t = 9 * 60 + 30; t <= 11 * 60 + 30; t += 1) {
+    slots.push(localToUtcMs(timeZone, p.y, p.mo, p.d, Math.floor(t / 60), t % 60));
+  }
+  // 下午连续竞价 + 尾盘集合竞价至 15:00
+  for (let t = 13 * 60; t <= 15 * 60; t += 1) {
+    slots.push(localToUtcMs(timeZone, p.y, p.mo, p.d, Math.floor(t / 60), t % 60));
+  }
+  return slots;
+}
+
+/**
+ * @param {any[]} dayBars
+ * @param {number[]} slots
+ * @param {string} timeZone
+ */
+function padBarsToSlots(dayBars, slots, timeZone) {
   const list = Array.isArray(dayBars)
     ? dayBars.filter((b) => b && Number.isFinite(b.timestamp))
     : [];
-  if (!list.length) return [];
-  const spec = getFsSessionSpec(market);
-  const slots = spec.buildSlots(list[0].timestamp);
+  if (!list.length || !slots.length) return [];
   const byMin = new Map();
   list.forEach((b) => {
-    byMin.set(floorMinuteUtc(b.timestamp, spec.timeZone), b);
+    byMin.set(floorMinuteUtc(b.timestamp, timeZone), b);
   });
-  const todayYmd = dayRangeInTz(Date.now(), spec.timeZone).ymd;
-  const dayYmd = dayRangeInTz(list[0].timestamp, spec.timeZone).ymd;
+  const todayYmd = dayRangeInTz(Date.now(), timeZone).ymd;
+  const dayYmd = dayRangeInTz(list[0].timestamp, timeZone).ymd;
   const isToday = dayYmd === todayYmd;
   const now = Date.now();
   let last = null;
@@ -205,6 +241,26 @@ export function padFsDayBars(dayBars, market = "CN") {
     }
   }
   return out;
+}
+
+export function padFsDayBars(dayBars, market = "CN") {
+  const list = Array.isArray(dayBars)
+    ? dayBars.filter((b) => b && Number.isFinite(b.timestamp))
+    : [];
+  if (!list.length) return [];
+  const spec = getFsSessionSpec(market);
+  const slots = spec.buildSlots(list[0].timestamp);
+  return padBarsToSlots(list, slots, spec.timeZone);
+}
+
+/** 弹窗专用：左右轴对齐开盘竞价 → 尾盘竞价（15:00） */
+export function padCnFsPopupDayBars(dayBars) {
+  const list = Array.isArray(dayBars)
+    ? dayBars.filter((b) => b && Number.isFinite(b.timestamp))
+    : [];
+  if (!list.length) return [];
+  const slots = buildCnFsPopupSlots(list[0].timestamp);
+  return padBarsToSlots(list, slots, "Asia/Shanghai");
 }
 
 /**

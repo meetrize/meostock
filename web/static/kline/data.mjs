@@ -328,6 +328,7 @@ export function createKlineData(sdk = new StockSDK()) {
     });
     if (force) qs.set("force", "1");
     if (localFirst) qs.set("local_first", "1");
+    if (opts.date) qs.set("date", String(opts.date).trim());
     const res = await fetch(`/api/cache/kline?${qs}`);
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.ok || !Array.isArray(data.bars) || !data.bars.length) {
@@ -537,6 +538,15 @@ export function createKlineData(sdk = new StockSDK()) {
     }
   }
 
+  /**
+   * 按交易日取 A 股分时（不走本地缓存键）
+   * @param {string} symbol
+   * @param {string} date YYYY-MM-DD
+   */
+  async function fetchIntradayDay(symbol, date) {
+    return fetchKlineFromCache(symbol, "fs", { date: String(date || "").trim() });
+  }
+
   return {
     sdk,
     toBars,
@@ -546,6 +556,7 @@ export function createKlineData(sdk = new StockSDK()) {
     fetchKlineFromCache,
     fetchKlineBefore,
     fetchKlineLegacy,
+    fetchIntradayDay,
     fetchQuote,
     resolveMarket,
     resolveFutures,

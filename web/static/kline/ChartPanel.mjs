@@ -16,7 +16,7 @@ import {
   getFsSessionSpec,
   padCnFsBarsLatestDay,
   prepareFsChartBars,
-} from "./fs.mjs";
+} from "./fs.mjs?v=fsau1";
 import { isIntradayPeriod, resolveSessionOpenTs } from "./session.mjs";
 import { mountChrome, updateChrome, unmountChrome } from "./chrome.mjs?v=zt5";
 import { refreshCandleStatusOnChart } from "./candle-status.mjs";
@@ -32,6 +32,11 @@ import {
   readSignalTip,
 } from "./pattern-signal-tip.mjs?v=sig3";
 import { prefGet } from "./user-prefs.mjs";
+import {
+  openIntradayPopup,
+  closeIntradayPopup,
+  resolveDailyBarDate,
+} from "./intraday-popup.mjs?v=fsau1";
 
 function readTheme() {
   try {
@@ -526,8 +531,59 @@ export class ChartPanel {
     this.chart.subscribeAction("onZoom", emitTimeScale);
     this.chart.subscribeAction("onScroll", emitTimeScale);
 
+    if (!this._fsDblBound && this._host) {
+      this._fsDblBound = true;
+      this._host.addEventListener("dblclick", (e) => {
+        this._onDailyDblClick(e);
+      });
+    }
+
     requestAnimationFrame(() => this.resize());
     return this.chart;
+  }
+
+  /**
+   * 日 K 双击 → 浮动分时（A 股）
+   * @param {MouseEvent} e
+   */
+  _onDailyDblClick(e) {
+    if (this._disposed || this.period !== "1d" || !this.chart || !this.symbol) return;
+    let market = "CN";
+    try {
+      market = this.data.resolveMarket(this.symbol);
+    } catch (_) {}
+    const rect = this._host?.getBoundingClientRect?.();
+    const x = rect ? e.clientX - rect.left : e.offsetX;
+    const resolved = resolveDailyBarDate(this.chart, {
+      x,
+      paneId: "candle_pane",
+    });
+    if (!resolved?.date) return;
+    e.preventDefault?.();
+    e.stopPropagation?.();
+    const list = this.chart.getDataList?.() || [];
+    const bar = resolved.bar || null;
+    const prev =
+      Number.isFinite(Number(resolved.dataIndex)) && Number(resolved.dataIndex) > 0
+        ? list[Number(resolved.dataIndex) - 1]
+        : null;
+    void openIntradayPopup({
+      symbol: this.symbol,
+      name: this._name || "",
+      date: resolved.date,
+      market,
+      clientX: e.clientX,
+      clientY: e.clientY,
+      dayBar: bar
+        ? {
+            open: bar.open,
+            high: bar.high,
+            low: bar.low,
+            close: bar.close,
+          }
+        : null,
+      prevClose: prev?.close != null ? Number(prev.close) : null,
+    });
   }
 
   toggleMain(name, added) {
@@ -1315,6 +1371,9 @@ export class ChartPanel {
   dispose() {
     this._disposed = true;
     this._loadSeq += 1;
+    try {
+      closeIntradayPopup();
+    } catch (_) {}
     try {
       unmountChrome(this);
     } catch (_) {}

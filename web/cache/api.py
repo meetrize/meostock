@@ -14,10 +14,12 @@ from pydantic import BaseModel, Field
 
 from cache import kline_models, models
 from cache.providers.kline_fetch import (
+    fetch_cn_intraday_day,
     fetch_kline_bars,
     fetch_kline_bars_before,
     normalize_period,
     normalize_symbol,
+    parse_intraday_date,
     patch_daily_live_bar,
 )
 from cache.providers.lazy_markets import enrich_index_quotes
@@ -749,6 +751,10 @@ def cache_kline(
     ),
     slim: int = Query(0, description="1=仅 timestamp/close/volume"),
     mode: str | None = Query(None),
+    date: str | None = Query(
+        None,
+        description="YYYY-MM-DD / YYYYMMDD；仅 fs|1m，按日取 A 股分时（不落库）",
+    ),
 ) -> JSONResponse:
     """K 线本地缓存：先读盘，过期或 force 再拉源并落库。
 
@@ -756,6 +762,7 @@ def cache_kline(
     ``cache_only=1``：仅返回已缓存 bars，无缓存则 404。
     ``defer_live=1``：有盘时跳过同步 live 补棒，改后台（portal 多面板）。
     ``before_ts``：向前续拉，返回严格早于该时间的一页 bars。
+    ``date``：按交易日取分时/1m（A 股）；今日腾讯、历史东财；不写 SQLite。
     """
     if not _ENABLED:
         return JSONResponse({"ok": False, "error": "quote cache disabled"}, status_code=503)
@@ -775,6 +782,94 @@ def cache_kline(
     slim_out = bool(slim)
     tail_n = max(1, min(int(max_bars), 2000)) if max_bars else None
     page_limit = max(1, min(int(limit or 500), 1000))
+
+    # —— 按日分时（双击日 K 浮层）：不走常规缓存键 ——
+    date_raw = str(date or "").strip()
+    if date_raw:
+        if period_n != "1m":
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "error": "date 仅支持 period=fs|1m",
+                    "market": market,
+                    "symbol": sym,
+                },
+                status_code=400,
+            )
+        if market != "cn":
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "error": "按日分时暂仅支持 A 股",
+                    "market": market,
+                    "symbol": sym,
+                },
+                status_code=400,
+            )
+        try:
+            day = parse_intraday_date(date_raw)
+        except ValueError as e:
+            return JSONResponse(
+                {"ok": False, "error": str(e), "market": market, "symbol": sym},
+                status_code=400,
+            )
+        if only_cache or quote_source == "local":
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "error": "按日分时需联网拉取，当前为缓存/本地源模式",
+                    "market": market,
+                    "symbol": sym,
+                    "date": day.isoformat(),
+                },
+                status_code=404,
+            )
+        try:
+            bars, fetch_name, fetch_source = fetch_cn_intraday_day(sym, day)
+        except Exception as e:  # noqa: BLE001
+            _log.warning("intraday day fetch failed %s %s: %s", sym, day, e)
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "error": str(e),
+                    "market": market,
+                    "symbol": sym,
+                    "date": day.isoformat(),
+                },
+                status_code=502,
+            )
+        if not bars:
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "error": f"无分时数据: {sym} {day.isoformat()}",
+                    "market": market,
+                    "symbol": sym,
+                    "date": day.isoformat(),
+                },
+                status_code=404,
+            )
+        out_bars = _serialize_bars(bars, slim=slim_out, max_bars=tail_n)
+        return JSONResponse(
+            {
+                "ok": True,
+                "market": "CN",
+                "symbol": norm.get("display") or sym,
+                "code": sym,
+                "name": fetch_name or sym,
+                "period": "1m",
+                "date": day.isoformat(),
+                "bars": out_bars,
+                "count": len(out_bars),
+                "source": fetch_source,
+                "from_cache": False,
+                "stale": False,
+                "refreshing": False,
+                "mode": active_mode,
+                "has_more": False,
+                "exhausted": True,
+            }
+        )
 
     # 确保表存在（旧库升级）
     from cache.db import init_db

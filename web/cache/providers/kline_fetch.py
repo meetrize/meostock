@@ -190,6 +190,17 @@ _EM_KLINE_HOSTS = (
     "push2his.eastmoney.com",
 )
 
+# trends2 另备 push2 / 33 节点（竞价 iscr=1 常用）
+_EM_TRENDS_HOSTS = (
+    "33.push2his.eastmoney.com",
+    "82.push2his.eastmoney.com",
+    "63.push2his.eastmoney.com",
+    "push2his.eastmoney.com",
+    "push2delay.eastmoney.com",
+    "push2.eastmoney.com",
+    "91.push2his.eastmoney.com",
+)
+
 
 def fetch_yf_bars(yf_symbol: str, period: str) -> tuple[list[dict[str, Any]], str]:
     """复用 server 侧 Yahoo 逻辑。"""
@@ -1111,6 +1122,284 @@ def fetch_cn_bars_tencent_minute(symbol: str) -> tuple[list[dict[str, Any]], str
         )
     bars.sort(key=lambda b: b["timestamp"])
     return bars, name or tc_sym
+
+
+def parse_intraday_date(raw: str):
+    """解析 YYYY-MM-DD / YYYYMMDD 为 date。"""
+    from datetime import date as date_cls
+
+    s = str(raw or "").strip().replace("/", "").replace("-", "")
+    if len(s) != 8 or not s.isdigit():
+        raise ValueError(f"invalid date: {raw!r}")
+    y, mo, d = int(s[0:4]), int(s[4:6]), int(s[6:8])
+    return date_cls(y, mo, d)
+
+
+def _filter_cn_bars_on_day(
+    bars: list[dict[str, Any]], day
+) -> list[dict[str, Any]]:
+    """按上海时区过滤到指定交易日 09:15–15:00（含集合竞价）。"""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    tz = ZoneInfo("Asia/Shanghai")
+    out: list[dict[str, Any]] = []
+    for b in bars:
+        try:
+            ts = int(b.get("timestamp") or 0)
+        except (TypeError, ValueError):
+            continue
+        if ts <= 0:
+            continue
+        dt = datetime.fromtimestamp(ts / 1000.0, tz=tz)
+        if dt.date() != day:
+            continue
+        hm = dt.hour * 60 + dt.minute
+        # 09:15 起含集合竞价；15:00 收盘
+        if hm < 9 * 60 + 15 or hm > 15 * 60:
+            continue
+        out.append(b)
+    out.sort(key=lambda x: int(x.get("timestamp") or 0))
+    return out
+
+
+def fetch_cn_bars_eastmoney_trends(
+    symbol: str,
+    *,
+    ndays: int = 1,
+    iscr: bool = True,
+) -> tuple[list[dict[str, Any]], str]:
+    """东财 trends2 分时。``iscr=True`` 时当日含 09:15 起集合竞价。"""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    secid = _cn_secid(symbol)
+    days = max(1, min(int(ndays or 1), 5))
+    params = {
+        "secid": secid,
+        "fields1": "f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13",
+        "fields2": "f51,f52,f53,f54,f55,f56,f57,f58",
+        "ndays": str(days),
+        "iscr": "1" if iscr else "0",
+        "ut": "fa5fd1943c7b386f172d6893dbfba10b",
+    }
+    qs = urllib.parse.urlencode(params)
+    last_err: Exception | None = None
+    data: dict[str, Any] | None = None
+    for host in _EM_TRENDS_HOSTS:
+        url = f"https://{host}/api/qt/stock/trends2/get?{qs}"
+        try:
+            data = _http_json(url, timeout=10.0)
+            break
+        except (
+            urllib.error.URLError,
+            TimeoutError,
+            OSError,
+            json.JSONDecodeError,
+            ValueError,
+        ) as e:
+            last_err = e
+            time.sleep(0.08)
+            continue
+    if data is None:
+        raise RuntimeError(f"eastmoney trends2 failed: {last_err}")
+
+    body = data.get("data") if isinstance(data.get("data"), dict) else {}
+    name = str((body or {}).get("name") or symbol)
+    trends = (body or {}).get("trends") if isinstance(body, dict) else None
+    if not isinstance(trends, list) or not trends:
+        return [], name
+
+    tz = ZoneInfo("Asia/Shanghai")
+    bars: list[dict[str, Any]] = []
+    for row in trends:
+        parts = str(row).split(",")
+        if len(parts) < 6:
+            continue
+        try:
+            dt = datetime.strptime(parts[0][:16], "%Y-%m-%d %H:%M").replace(
+                tzinfo=tz
+            )
+            o = float(parts[1])
+            c = float(parts[2])
+            h = float(parts[3])
+            lo = float(parts[4])
+            vol = float(parts[5])
+            amt = (
+                float(parts[6])
+                if len(parts) > 6 and parts[6] not in ("", "-")
+                else None
+            )
+        except (TypeError, ValueError):
+            continue
+        if c <= 0:
+            continue
+        bars.append(
+            {
+                "timestamp": int(dt.timestamp() * 1000),
+                "open": o,
+                "high": h,
+                "low": lo,
+                "close": c,
+                "volume": vol,
+                "amount": amt,
+            }
+        )
+    bars.sort(key=lambda b: b["timestamp"])
+    return bars, name
+
+
+def fetch_cn_bars_tencent_minute_history(
+    symbol: str, day
+) -> tuple[list[dict[str, Any]], str]:
+    """腾讯 mkline 历史 1 分钟（end=该日 15:00）。"""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    tc_sym = _cn_sina_symbol(symbol)
+    end = day.strftime("%Y%m%d") + "1500"
+    url = (
+        "https://ifzq.gtimg.cn/appstock/app/kline/mkline?"
+        + urllib.parse.urlencode({"param": f"{tc_sym},m1,{end},640"})
+    )
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": _BROWSER_UA,
+            "Referer": "https://gu.qq.com/",
+            "Accept": "application/json,*/*",
+            "Connection": "close",
+        },
+        method="GET",
+    )
+    last_err: Exception | None = None
+    payload: dict[str, Any] | None = None
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(req, timeout=8.0) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+            payload = json.loads(raw)
+            break
+        except Exception as e:  # noqa: BLE001
+            last_err = e
+            time.sleep(0.15 * (attempt + 1))
+    if payload is None:
+        raise RuntimeError(f"tencent mkline failed: {last_err}")
+    if int(payload.get("code") or 0) != 0:
+        raise RuntimeError(
+            f"tencent mkline code={payload.get('code')}: {payload.get('msg')}"
+        )
+
+    block = (payload.get("data") or {}).get(tc_sym) or {}
+    rows = block.get("m1") if isinstance(block, dict) else None
+    if not isinstance(rows, list) or not rows:
+        return [], tc_sym
+
+    tz = ZoneInfo("Asia/Shanghai")
+    bars: list[dict[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, (list, tuple)) or len(row) < 5:
+            continue
+        raw_t = str(row[0] or "")
+        if len(raw_t) < 12 or not raw_t[:12].isdigit():
+            continue
+        try:
+            dt = datetime(
+                int(raw_t[0:4]),
+                int(raw_t[4:6]),
+                int(raw_t[6:8]),
+                int(raw_t[8:10]),
+                int(raw_t[10:12]),
+                tzinfo=tz,
+            )
+            o = float(row[1])
+            c = float(row[2])
+            h = float(row[3])
+            lo = float(row[4])
+            vol = float(row[5]) if len(row) > 5 else 0.0
+        except (TypeError, ValueError):
+            continue
+        if c <= 0:
+            continue
+        bars.append(
+            {
+                "timestamp": int(dt.timestamp() * 1000),
+                "open": o,
+                "high": h,
+                "low": lo,
+                "close": c,
+                "volume": vol,
+                "amount": None,
+            }
+        )
+    bars.sort(key=lambda b: b["timestamp"])
+    return bars, tc_sym
+
+
+def fetch_cn_intraday_day(
+    symbol: str, day
+) -> tuple[list[dict[str, Any]], str, str]:
+    """按交易日取 A 股分时/1 分钟。
+
+    优先东财 trends2（``iscr=1`` 当日含集合竞价 09:15+）；
+    今日再回退腾讯 minute；历史回退东财 1m K / 腾讯 mkline。
+
+    返回 (bars, name, source)。不落库。
+    """
+    from cache.ttl import cn_session_date
+
+    errors: list[str] = []
+    name = symbol
+    sess = cn_session_date()
+    is_today = day == sess
+
+    # 东财 trends2：当日 iscr=1 可带竞价；近 5 日可切历史日（历史日通常无竞价）
+    try:
+        if is_today:
+            ndays = 1
+        else:
+            gap = max(0, (sess - day).days)
+            ndays = 5 if gap <= 10 else 1
+        bars, name = fetch_cn_bars_eastmoney_trends(
+            symbol, ndays=ndays, iscr=True
+        )
+        bars = _filter_cn_bars_on_day(bars, day)
+        if bars:
+            return bars, name or symbol, "eastmoney_trends"
+        errors.append("eastmoney trends empty")
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"eastmoney trends: {e}")
+
+    if is_today:
+        try:
+            bars, name = fetch_cn_bars_tencent_minute(symbol)
+            bars = _filter_cn_bars_on_day(bars, day)
+            if bars:
+                return bars, name, "tencent"
+            errors.append("tencent minute empty")
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"tencent: {e}")
+
+    try:
+        end = day.strftime("%Y%m%d")
+        bars, name = fetch_cn_bars_eastmoney(symbol, "1m", end=end, lmt=320)
+        bars = _filter_cn_bars_on_day(bars, day)
+        if bars:
+            return bars, name or symbol, "eastmoney"
+        errors.append("eastmoney empty")
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"eastmoney: {e}")
+
+    try:
+        bars, name = fetch_cn_bars_tencent_minute_history(symbol, day)
+        bars = _filter_cn_bars_on_day(bars, day)
+        if bars:
+            return bars, name or symbol, "tencent"
+        errors.append("tencent mkline empty")
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"tencent mkline: {e}")
+
+    raise RuntimeError("A股分时不可用：" + "；".join(errors))
 
 
 def fetch_cn_bars(symbol: str, period: str) -> tuple[list[dict[str, Any]], str, str]:
