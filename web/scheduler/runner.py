@@ -69,6 +69,11 @@ def _register_handlers() -> None:
 
         return run_cninfo_sz_today()
 
+    def irm_sseinfo_sh_handler() -> dict[str, Any]:
+        from irm_qa.sseinfo_sync import run_sseinfo_sh_today
+
+        return run_sseinfo_sh_today()
+
     def zt_eod_handler() -> dict[str, Any]:
         from zt_history.capture import capture_eod
 
@@ -94,6 +99,7 @@ def _register_handlers() -> None:
     jobs_mod.register_handler("cninfo_announcement_impact", cninfo_impact_handler)
     jobs_mod.register_handler("irm_qa_sync", irm_qa_handler)
     jobs_mod.register_handler("irm_cninfo_sz_track", irm_cninfo_sz_handler)
+    jobs_mod.register_handler("irm_sseinfo_sh_track", irm_sseinfo_sh_handler)
     jobs_mod.register_handler("zt_pool_eod_snapshot", zt_eod_handler)
     jobs_mod.register_handler("cn_daily_eod_patch", cn_daily_eod_handler)
     for _lane in ("cn", "asia", "eu", "us", "crypto"):

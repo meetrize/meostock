@@ -214,15 +214,12 @@ def normalize_row(
         return None
     trade_dt = pub_dt or upd_dt
     assert trade_dt is not None
-    trade_date = trade_dt.strftime("%Y%m%d")
+    # 提问日优先
+    trade_date = (pub_dt or trade_dt).strftime("%Y%m%d")
     a = _strip_tags(str(rec.get("attachedContent") or "")) or None
-    # 有答复时用答复时间，否则用提问时间
-    if a and upd_dt:
-        pub_time = upd_dt.strftime("%Y-%m-%d %H:%M:%S")
-    elif pub_dt:
-        pub_time = pub_dt.strftime("%Y-%m-%d %H:%M:%S")
-    else:
-        pub_time = trade_dt.strftime("%Y-%m-%d %H:%M:%S")
+    ask_time = pub_dt.strftime("%Y-%m-%d %H:%M:%S") if pub_dt else None
+    answer_time = upd_dt.strftime("%Y-%m-%d %H:%M:%S") if (a and upd_dt) else None
+    pub_time = answer_time or ask_time or trade_dt.strftime("%Y-%m-%d %H:%M:%S")
     es_id = str(rec.get("esId") or "").strip()
     index_id = str(rec.get("indexId") or "").strip()
     name = (
@@ -243,6 +240,8 @@ def normalize_row(
         "name": name,
         "trade_date": trade_date,
         "pub_time": pub_time,
+        "ask_time": ask_time,
+        "answer_time": answer_time,
         "q": q,
         "a": a,
         "industry": industry,

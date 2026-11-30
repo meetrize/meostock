@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS irm_qa_item (
   name TEXT,
   trade_date TEXT NOT NULL,
   pub_time TEXT,
+  ask_time TEXT,
+  answer_time TEXT,
   q TEXT NOT NULL,
   a TEXT,
   industry TEXT,
@@ -35,6 +37,8 @@ CREATE INDEX IF NOT EXISTS idx_irm_qa_date
 
 CREATE INDEX IF NOT EXISTS idx_irm_qa_market_date
   ON irm_qa_item(market, trade_date);
+
+-- ask_time / answer_time 索引在 _ensure_columns 中创建（兼容旧库先 ALTER）
 
 CREATE TABLE IF NOT EXISTS irm_qa_sync_state (
   market TEXT PRIMARY KEY,
@@ -63,6 +67,48 @@ CREATE INDEX IF NOT EXISTS idx_irm_qa_stock_backfill
 """
 
 
+def _ensure_columns(conn: sqlite3.Connection) -> None:
+    """兼容旧库：补 ask_time / answer_time，并尽量从 pub_time 回填。"""
+    cols = {
+        str(r[1])
+        for r in conn.execute("PRAGMA table_info(irm_qa_item)").fetchall()
+    }
+    altered = False
+    if "ask_time" not in cols:
+        conn.execute("ALTER TABLE irm_qa_item ADD COLUMN ask_time TEXT")
+        altered = True
+    if "answer_time" not in cols:
+        conn.execute("ALTER TABLE irm_qa_item ADD COLUMN answer_time TEXT")
+        altered = True
+    # 旧数据：有答复时 pub_time 多半是答复时间；提问日用 trade_date
+    conn.execute(
+        """
+        UPDATE irm_qa_item
+        SET answer_time = COALESCE(answer_time, pub_time)
+        WHERE a IS NOT NULL AND TRIM(a) != ''
+          AND (answer_time IS NULL OR TRIM(answer_time) = '')
+          AND pub_time IS NOT NULL AND TRIM(pub_time) != ''
+        """
+    )
+    conn.execute(
+        """
+        UPDATE irm_qa_item
+        SET ask_time = COALESCE(
+          ask_time,
+          CASE
+            WHEN length(trade_date) = 8 THEN
+              substr(trade_date,1,4)||'-'||substr(trade_date,5,2)||'-'||substr(trade_date,7,2)
+            ELSE trade_date
+          END
+        )
+        WHERE ask_time IS NULL OR TRIM(ask_time) = ''
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_irm_qa_answer_time ON irm_qa_item(answer_time)"
+    )
+
+
 def db_path() -> Path:
     raw = os.environ.get("IRM_QA_DB_PATH", "").strip()
     return Path(raw) if raw else _DEFAULT_DB
@@ -89,5 +135,6 @@ def init_db() -> Path:
     conn = get_conn()
     with _lock:
         conn.executescript(SCHEMA_SQL)
+        _ensure_columns(conn)
         conn.commit()
     return path

@@ -816,6 +816,33 @@
     return `${String(d.getFullYear()).slice(-2)}/${mo}/${day}`;
   }
 
+  /** 提问/回复时间展示：优先完整 datetime，否则 trade_date */
+  function fmtQaDateTime(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    // 2026-11-30 17:01:52 / 2026-11-30T17:01:52
+    const m = s.match(
+      /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/
+    );
+    if (m) {
+      const y = Number(m[1]);
+      const mo = Number(m[2]);
+      const d = Number(m[3]);
+      const hasTime = m[4] != null;
+      const hh = hasTime ? String(m[4]).padStart(2, "0") : "";
+      const mi = hasTime ? String(m[5]).padStart(2, "0") : "";
+      const now = new Date();
+      const datePart =
+        y === now.getFullYear()
+          ? `${mo}/${d}`
+          : `${String(y).slice(-2)}/${mo}/${d}`;
+      return hasTime ? `${datePart} ${hh}:${mi}` : datePart;
+    }
+    // 20261130
+    if (/^\d{8}$/.test(s)) return fmtYmdShort(s);
+    return s;
+  }
+
   function clipText(s, n = 80) {
     const t = String(s || "").replace(/\s+/g, " ").trim();
     if (t.length <= n) return t;
@@ -928,9 +955,18 @@
     const q = String(item?.q || "").trim() || "（无提问）";
     const a = String(item?.a || "").trim();
     const ymd = String(item?.trade_date || "").trim();
-    const pub = String(item?.pub_time || "").trim();
-    const tShort = fmtYmdShort(ymd);
-    const tFull = pub || ymd;
+    const askRaw = String(item?.ask_time || "").trim();
+    const ansRaw = String(item?.answer_time || item?.pub_time || "").trim();
+    const askShort = fmtQaDateTime(askRaw) || fmtYmdShort(ymd);
+    const ansShort = a ? fmtQaDateTime(ansRaw) : "";
+    const tFullParts = [];
+    if (askRaw || ymd) tFullParts.push(`提问 ${askRaw || ymd}`);
+    if (a && ansRaw) tFullParts.push(`回复 ${ansRaw}`);
+    const tFull = tFullParts.join(" · ") || ymd;
+    const timeCell = ansShort
+      ? `<div class="qa-time-ask" title="提问">${esc(askShort)}</div>
+         <div class="qa-time-ans" title="回复">${esc(ansShort)}</div>`
+      : `<div class="qa-time-ask" title="提问">${esc(askShort)}</div>`;
     const id = String(item?.id || "").trim();
     const href = (() => {
       const code = codeOf(item?.ts_code || pageSymbol);
@@ -939,9 +975,13 @@
     const titleHtml = `<button type="button" class="news-title qa-q-btn" data-qa-toggle="${esc(
       id
     )}" title="${esc(q)}">${esc(clipText(q, 72))}</button>`;
+    const answerMeta = ansRaw
+      ? `<div class="qa-answer-meta">回复于 ${esc(fmtQaDateTime(ansRaw) || ansRaw)}</div>`
+      : "";
     const answerHtml = a
       ? `<div class="qa-answer" hidden data-qa-answer="${esc(id)}">
           <div class="qa-label">答</div>
+          ${answerMeta}
           <div class="qa-answer-body">${esc(a)}</div>
           ${
             href
@@ -956,8 +996,8 @@
         )}"><div class="qa-answer-body">暂无回复</div></div>`;
     const dots = [
       renderDot("qa", "类型：互动问答"),
-      renderDot("source", "来源：全景网"),
-      a ? renderDot("related", "已回复") : renderDot("weak", "无回复"),
+      renderDot("source", "来源：互动平台"),
+      a ? renderDot("related", "已回复") : renderDot("weak", "未回复"),
     ].join("");
     return `<tr class="news-row qa-row" data-style="qa" data-qa-id="${esc(id)}">
       <td class="news-col-title">
@@ -967,7 +1007,7 @@
         </div>
         ${answerHtml}
       </td>
-      <td class="news-col-time" title="${esc(tFull)}">${esc(tShort)}</td>
+      <td class="news-col-time" title="${esc(tFull)}">${timeCell}</td>
       <td class="news-col-dots"><div class="news-dots">${dots}</div></td>
     </tr>`;
   }

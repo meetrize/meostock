@@ -102,7 +102,8 @@ def upsert_items(rows: list[dict[str, Any]]) -> dict[str, int]:
     now = time.time()
     payload: list[tuple[Any, ...]] = []
     seen: set[str] = set()
-    answer_updates: list[tuple[str, str, str, str, str, str]] = []
+    # a, pub_time, answer_time, ask_time, name, ts_code, trade_date, q
+    answer_updates: list[tuple[str, str, str, str, str, str, str, str]] = []
     q_pairs: list[tuple[str, str]] = []
     prepared: list[dict[str, Any]] = []
 
@@ -113,10 +114,23 @@ def upsert_items(rows: list[dict[str, Any]]) -> dict[str, int]:
         q = str(r.get("q") or "").strip()
         if market not in MARKETS or not ts_code or not trade_date or not q:
             continue
+        ask_time = str(r.get("ask_time") or "").strip() or None
+        answer_time = str(r.get("answer_time") or "").strip() or None
+        if ask_time in ("None", "null"):
+            ask_time = None
+        if answer_time in ("None", "null"):
+            answer_time = None
         pub_time = str(r.get("pub_time") or "").strip() or None
         if pub_time in ("None", "null"):
             pub_time = None
+        # 兼容：未显式给 ask/answer 时从 pub_time 推断
         a = str(r.get("a") or "").strip() or None
+        if not ask_time and not a and pub_time:
+            ask_time = pub_time
+        if not answer_time and a and pub_time:
+            answer_time = pub_time
+        if not pub_time:
+            pub_time = answer_time or ask_time
         iid = str(r.get("id") or "").strip() or make_item_id(
             market=market,
             ts_code=ts_code,
@@ -136,6 +150,8 @@ def upsert_items(rows: list[dict[str, Any]]) -> dict[str, int]:
                 "name": str(r.get("name") or "").strip() or None,
                 "trade_date": trade_date,
                 "pub_time": pub_time,
+                "ask_time": ask_time,
+                "answer_time": answer_time,
                 "q": q,
                 "a": a,
                 "industry": str(r.get("industry") or "").strip() or None,
@@ -153,6 +169,8 @@ def upsert_items(rows: list[dict[str, Any]]) -> dict[str, int]:
                     (
                         item["a"],
                         item.get("pub_time") or "",
+                        item.get("answer_time") or "",
+                        item.get("ask_time") or "",
                         item.get("name") or "",
                         item["ts_code"],
                         item["trade_date"],
@@ -169,6 +187,8 @@ def upsert_items(rows: list[dict[str, Any]]) -> dict[str, int]:
                 item["name"],
                 item["trade_date"],
                 item["pub_time"],
+                item["ask_time"],
+                item["answer_time"],
                 item["q"],
                 item["a"],
                 item["industry"],
@@ -185,27 +205,100 @@ def upsert_items(rows: list[dict[str, Any]]) -> dict[str, int]:
             conn.executemany(
                 """
                 INSERT OR IGNORE INTO irm_qa_item(
-                  id, market, ts_code, name, trade_date, pub_time, q, a, industry, fetched_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  id, market, ts_code, name, trade_date, pub_time,
+                  ask_time, answer_time, q, a, industry, fetched_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 payload,
             )
             inserted = max(0, conn.total_changes - before)
-        # 补全答复：同票同日同问、旧 a 为空
-        for a, pub_time, name, ts_code, trade_date, q in answer_updates:
+        # 补全答复：同票同日同问、旧 a 为空；同时回填更完整的提问/回复时间
+        for a, pub_time, answer_time, ask_time, name, ts_code, trade_date, q in answer_updates:
             cur = conn.execute(
                 """
                 UPDATE irm_qa_item
-                SET a = ?,
+                SET a = CASE
+                      WHEN a IS NULL OR TRIM(a) = '' THEN ?
+                      ELSE a
+                    END,
                     pub_time = COALESCE(NULLIF(?, ''), pub_time),
+                    answer_time = CASE
+                      WHEN answer_time IS NULL OR TRIM(answer_time) = ''
+                           OR length(trim(answer_time)) <= 10
+                        THEN COALESCE(NULLIF(?, ''), answer_time)
+                      ELSE answer_time
+                    END,
+                    ask_time = CASE
+                      WHEN ask_time IS NULL OR TRIM(ask_time) = ''
+                           OR length(trim(ask_time)) <= 10
+                        THEN COALESCE(NULLIF(?, ''), ask_time)
+                      ELSE ask_time
+                    END,
                     name = COALESCE(NULLIF(?, ''), name),
                     fetched_at = ?
                 WHERE ts_code = ? AND trade_date = ? AND q = ?
-                  AND (a IS NULL OR TRIM(a) = '')
                 """,
-                (a, pub_time, name, now, ts_code, trade_date, q),
+                (
+                    a,
+                    pub_time,
+                    answer_time,
+                    ask_time,
+                    name,
+                    now,
+                    ts_code,
+                    trade_date,
+                    q,
+                ),
             )
             updated += int(cur.rowcount or 0)
+        # 已存在且已有答复：仍可补全缺失/仅日期的 ask_time、answer_time
+        for item in prepared:
+            if not item.get("ask_time") and not item.get("answer_time"):
+                continue
+            cur = conn.execute(
+                """
+                UPDATE irm_qa_item
+                SET ask_time = CASE
+                      WHEN ask_time IS NULL OR TRIM(ask_time) = ''
+                           OR length(trim(ask_time)) <= 10
+                        THEN COALESCE(NULLIF(?, ''), ask_time)
+                      ELSE ask_time
+                    END,
+                    answer_time = CASE
+                      WHEN ? != '' AND (
+                           answer_time IS NULL OR TRIM(answer_time) = ''
+                           OR length(trim(answer_time)) <= 10
+                         )
+                        THEN ?
+                      ELSE answer_time
+                    END,
+                    pub_time = COALESCE(NULLIF(?, ''), pub_time),
+                    fetched_at = ?
+                WHERE ts_code = ? AND trade_date = ? AND q = ?
+                  AND (
+                    ask_time IS NULL OR TRIM(ask_time) = '' OR length(trim(ask_time)) <= 10
+                    OR (
+                      ? != '' AND (
+                        answer_time IS NULL OR TRIM(answer_time) = ''
+                        OR length(trim(answer_time)) <= 10
+                      )
+                    )
+                  )
+                """,
+                (
+                    item.get("ask_time") or "",
+                    item.get("answer_time") or "",
+                    item.get("answer_time") or "",
+                    item.get("pub_time") or "",
+                    now,
+                    item["ts_code"],
+                    item["trade_date"],
+                    item["q"],
+                    item.get("answer_time") or "",
+                ),
+            )
+            if int(cur.rowcount or 0):
+                updated += int(cur.rowcount or 0)
         conn.commit()
     unchanged = max(0, len(prepared) - inserted - skipped_dup)
     # skipped_dup 里已计入「标题日期重复」；unchanged 仅统计主键冲突等
@@ -566,10 +659,13 @@ def list_by_ts_code(
     with _lock:
         rows = conn.execute(
             """
-            SELECT id, market, ts_code, name, trade_date, pub_time, q, a, industry, fetched_at
+            SELECT id, market, ts_code, name, trade_date, pub_time,
+                   ask_time, answer_time, q, a, industry, fetched_at
             FROM irm_qa_item
             WHERE ts_code = ?
-            ORDER BY trade_date DESC, pub_time DESC, id DESC
+            ORDER BY trade_date DESC,
+                     COALESCE(answer_time, pub_time, ask_time) DESC,
+                     id DESC
             LIMIT ? OFFSET ?
             """,
             (code, lim, off),

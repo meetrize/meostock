@@ -156,3 +156,21 @@ def irm_cninfo_sz_stop() -> JSONResponse:
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
     return JSONResponse(cancel_cninfo_track())
+
+
+@router.get("/irm-sseinfo-sh/progress")
+def irm_sseinfo_sh_progress() -> JSONResponse:
+    try:
+        from irm_qa.sseinfo_sync import get_progress as sseinfo_progress
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"ok": True, "active": False, "message": ""})
+    return JSONResponse({"ok": True, **sseinfo_progress()})
+
+
+@router.post("/irm-sseinfo-sh/stop")
+def irm_sseinfo_sh_stop() -> JSONResponse:
+    try:
+        from irm_qa.sseinfo_sync import cancel_sseinfo_track
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
+    return JSONResponse(cancel_sseinfo_track())

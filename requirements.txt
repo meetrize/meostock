@@ -15,6 +15,8 @@ eval_type_backport>=0.2.0; python_version < "3.10"
 
 # 巨潮公告 PDF 正文抽取（影响力评估）
 pymupdf>=1.24.0
+# 上证 e 互动 feeds HTML 解析
+beautifulsoup4>=4.12.0
 # 通达信相关示例脚本（可选）
 mootdx>=0.11.0
 # mootdx2 建议 Python 3.10+

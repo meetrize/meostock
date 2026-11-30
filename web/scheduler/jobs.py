@@ -75,6 +75,14 @@ DEFAULT_JOBS: list[dict[str, Any]] = [
         "interval_minutes": 120,
     },
     {
+        "id": "irm_sseinfo_sh_track",
+        "name": "上证e互动当日跟踪",
+        "job_type": "irm_sseinfo_sh_track",
+        "enabled": 1,
+        # 源头平台增量：每 2 小时扫 feeds 当日新问答
+        "interval_minutes": 120,
+    },
+    {
         "id": "zt_pool_eod_snapshot",
         "name": "涨跌停盘后快照",
         "job_type": "zt_pool_eod_snapshot",

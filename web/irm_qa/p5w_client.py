@@ -175,6 +175,7 @@ def normalize_reply_row(
         return None
     pid = str(rec.get("pid") or "").strip()
     short = str(rec.get("companyShortname") or "").strip() or name or None
+    answer = str(rec.get("replyContent") or "").strip() or None
     return {
         "id": f"p5w:{pid}" if pid else None,
         "market": market_of(c),
@@ -182,8 +183,10 @@ def normalize_reply_row(
         "name": short,
         "trade_date": trade_date,
         "pub_time": a_time or q_time,
+        "ask_time": q_time,
+        "answer_time": a_time if answer else None,
         "q": q,
-        "a": str(rec.get("replyContent") or "").strip() or None,
+        "a": answer,
         "industry": None,
         "source": "p5w",
         "p5w_pid": pid or None,
