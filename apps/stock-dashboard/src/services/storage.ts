@@ -477,6 +477,52 @@ export function batchAddToWatchlist(
 }
 
 /**
+ * 将股票从一组移到另一组（保留 itemMeta；目标组已有则只从源组移除）
+ */
+export function moveWatchlistCodesToGroup(
+  codes: string[],
+  fromGroupId: string,
+  toGroupId: string
+): number {
+  if (!codes.length || fromGroupId === toGroupId) return 0;
+  const groups = getWatchlistGroups();
+  const from = groups.find((g) => g.id === fromGroupId);
+  const to = groups.find((g) => g.id === toGroupId);
+  if (!from || !to) return 0;
+
+  let moved = 0;
+  codes.forEach((code) => {
+    const normalizedCode = normalizeStockCode(code);
+    if (!normalizedCode || !from.codes.includes(normalizedCode)) return;
+
+    const meta = from.itemMeta?.[normalizedCode] ?? {
+      addedAt: 0,
+      reason: '',
+      addedPrice: null,
+    };
+    from.codes = from.codes.filter((c) => c !== normalizedCode);
+    if (from.itemMeta) delete from.itemMeta[normalizedCode];
+
+    if (!to.codes.includes(normalizedCode)) {
+      to.codes.push(normalizedCode);
+      to.itemMeta = {
+        ...(to.itemMeta || {}),
+        [normalizedCode]: meta,
+      };
+    }
+    moved += 1;
+  });
+
+  if (moved > 0) {
+    const now = Date.now();
+    from.updatedAt = now;
+    to.updatedAt = now;
+    saveWatchlistGroups(groups);
+  }
+  return moved;
+}
+
+/**
  * 更新分组内股票顺序
  */
 export function moveWatchlistCode(groupId: string, code: string, beforeCode: string | null): void {

@@ -457,6 +457,10 @@ export function Watchlist() {
 
   const [draggedCode, setDraggedCode] = useState<string | null>(null);
   const [dragPreviewCodes, setDragPreviewCodes] = useState<string[] | null>(null);
+  /** 拖到左侧分组时的高亮目标 */
+  const [dropGroupId, setDropGroupId] = useState<string | null>(null);
+  /** 已落在分组上，阻止表格内排序 drop 再写一次 */
+  const droppedOnGroupRef = useRef(false);
   const [quotesError, setQuotesError] = useState(false);
   const [quotesReady, setQuotesReady] = useState(false);
 
@@ -787,17 +791,27 @@ export function Watchlist() {
   }, [importText, activeGroupId, toast]);
 
   const handleDragStart = useCallback(
-    (code: string) => {
+    (e: React.DragEvent, code: string) => {
+      droppedOnGroupRef.current = false;
+      setDropGroupId(null);
       setDraggedCode(code);
-      setDragPreviewCodes(normalizedActiveCodes);
+      setDragPreviewCodes(sortField === 'default' ? normalizedActiveCodes : null);
+      try {
+        e.dataTransfer.setData('text/plain', code);
+        e.dataTransfer.effectAllowed = 'move';
+      } catch {
+        // 部分环境 setData 可能失败，仍靠 state 拖拽
+      }
     },
-    [normalizedActiveCodes]
+    [normalizedActiveCodes, sortField]
   );
 
   const handleDragOver = useCallback(
     (e: React.DragEvent, targetCode: string) => {
       e.preventDefault();
-      if (!draggedCode || draggedCode === targetCode) return;
+      // 仅默认排序时做组内重排预览
+      if (sortField !== 'default' || !draggedCode || draggedCode === targetCode) return;
+      if (dropGroupId) return;
 
       setDragPreviewCodes((prev) => {
         const currentCodes = [...(prev ?? normalizedActiveCodes)];
@@ -810,27 +824,117 @@ export function Watchlist() {
         return currentCodes;
       });
     },
-    [draggedCode, normalizedActiveCodes]
+    [draggedCode, dropGroupId, normalizedActiveCodes, sortField]
   );
 
   const handleDrop = useCallback(() => {
-    const draggedIndex =
-      draggedCode && dragPreviewCodes ? dragPreviewCodes.indexOf(draggedCode) : -1;
-    if (draggedCode && dragPreviewCodes && draggedIndex !== -1) {
-      watchlistActions.move(
-        activeGroupId,
-        draggedCode,
-        dragPreviewCodes[draggedIndex + 1] ?? null
-      );
+    if (droppedOnGroupRef.current) {
+      droppedOnGroupRef.current = false;
+      setDraggedCode(null);
+      setDragPreviewCodes(null);
+      setDropGroupId(null);
+      return;
+    }
+    if (sortField === 'default') {
+      const draggedIndex =
+        draggedCode && dragPreviewCodes ? dragPreviewCodes.indexOf(draggedCode) : -1;
+      if (draggedCode && dragPreviewCodes && draggedIndex !== -1) {
+        watchlistActions.move(
+          activeGroupId,
+          draggedCode,
+          dragPreviewCodes[draggedIndex + 1] ?? null
+        );
+      }
     }
     setDraggedCode(null);
     setDragPreviewCodes(null);
-  }, [draggedCode, dragPreviewCodes, activeGroupId]);
+    setDropGroupId(null);
+  }, [draggedCode, dragPreviewCodes, activeGroupId, sortField]);
 
   const handleDragEnd = useCallback(() => {
     setDraggedCode(null);
     setDragPreviewCodes(null);
+    setDropGroupId(null);
+    droppedOnGroupRef.current = false;
   }, []);
+
+  const handleGroupDragOver = useCallback(
+    (e: React.DragEvent, groupId: string) => {
+      if (!draggedCode) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = 'move';
+      if (dropGroupId !== groupId) setDropGroupId(groupId);
+      // 拖到分组时取消组内排序预览，避免松手后误改顺序
+      setDragPreviewCodes(null);
+    },
+    [draggedCode, dropGroupId]
+  );
+
+  const handleGroupDragLeave = useCallback((e: React.DragEvent, groupId: string) => {
+    const next = e.relatedTarget as Node | null;
+    if (next && (e.currentTarget as HTMLElement).contains(next)) return;
+    setDropGroupId((prev) => (prev === groupId ? null : prev));
+  }, []);
+
+  const handleDropOnGroup = useCallback(
+    (e: React.DragEvent, groupId: string) => {
+      e.preventDefault();
+      e.stopPropagation();
+      droppedOnGroupRef.current = true;
+
+      const code =
+        draggedCode ||
+        (() => {
+          try {
+            return normalizeStockCode(e.dataTransfer.getData('text/plain'));
+          } catch {
+            return '';
+          }
+        })();
+
+      setDropGroupId(null);
+
+      if (!code) {
+        setDraggedCode(null);
+        setDragPreviewCodes(null);
+        return;
+      }
+
+      if (groupId === activeGroupId) {
+        toast.info('已在当前分组');
+        setDraggedCode(null);
+        setDragPreviewCodes(null);
+        return;
+      }
+
+      const target = groups.find((g) => g.id === groupId);
+      const codesToMove =
+        selectedStocks.has(code) && selectedStocks.size > 1
+          ? Array.from(selectedStocks)
+          : [code];
+
+      const moved = watchlistActions.moveToGroup(codesToMove, activeGroupId, groupId);
+      if (moved > 0) {
+        toast.success(
+          moved === 1
+            ? `已移入「${target?.name || '目标分组'}」`
+            : `已将 ${moved} 只移入「${target?.name || '目标分组'}」`
+        );
+        setSelectedStocks((prev) => {
+          const next = new Set(prev);
+          codesToMove.forEach((c) => next.delete(c));
+          return next;
+        });
+      } else {
+        toast.info('未能移动到该分组');
+      }
+
+      setDraggedCode(null);
+      setDragPreviewCodes(null);
+    },
+    [activeGroupId, draggedCode, groups, selectedStocks, toast]
+  );
 
   const handleToggleColumn = useCallback((columnKey: string) => {
     setColumns((prev) => {
@@ -907,8 +1011,14 @@ export function Watchlist() {
           {groups.map((group) => (
             <div
               key={group.id}
-              className={`${styles.groupItem} ${activeGroupId === group.id ? styles.active : ''}`}
+              className={`${styles.groupItem} ${activeGroupId === group.id ? styles.active : ''} ${
+                dropGroupId === group.id ? styles.dropTarget : ''
+              }`}
               onClick={() => setSelectedGroupId(group.id)}
+              onDragOver={(e) => handleGroupDragOver(e, group.id)}
+              onDragLeave={(e) => handleGroupDragLeave(e, group.id)}
+              onDrop={(e) => handleDropOnGroup(e, group.id)}
+              title={draggedCode ? `移入「${group.name}」` : undefined}
             >
               {editingGroup === group.id ? (
                 <input
@@ -1141,9 +1251,7 @@ export function Watchlist() {
                   <thead>
                     <tr>
                       {showSelectMode && <th className={styles.colSelect} />}
-                      {sortField === 'default' && !showSelectMode && (
-                        <th className={styles.colDrag} />
-                      )}
+                      {!showSelectMode && <th className={styles.colDrag} />}
                       {colVisible('code') && (
                         <th className={`${styles.left} ${styles.colCode}`}>代码</th>
                       )}
@@ -1196,8 +1304,8 @@ export function Watchlist() {
                             draggedCode === rowCode ? styles.dragging : ''
                           }`}
                           onClick={() => !showSelectMode && handleStockClick(rowCode)}
-                          draggable={sortField === 'default' && !showSelectMode}
-                          onDragStart={() => handleDragStart(rowCode)}
+                          draggable={!showSelectMode}
+                          onDragStart={(e) => handleDragStart(e, rowCode)}
                           onDragOver={(e) => handleDragOver(e, rowCode)}
                           onDrop={handleDrop}
                           onDragEnd={handleDragEnd}
@@ -1220,9 +1328,17 @@ export function Watchlist() {
                               </button>
                             </td>
                           )}
-                          {sortField === 'default' && !showSelectMode && (
+                          {!showSelectMode && (
                             <td className={styles.colDrag}>
-                              <GripVertical size={12} className={styles.dragHandle} />
+                              <GripVertical
+                                size={12}
+                                className={styles.dragHandle}
+                                title={
+                                  sortField === 'default'
+                                    ? '拖拽排序，或拖到左侧分组'
+                                    : '拖到左侧分组可移入'
+                                }
+                              />
                             </td>
                           )}
                           {colVisible('code') && (

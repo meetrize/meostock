@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   addToWatchlist,
+  createWatchlistGroup,
   getAlertRules,
   getSettings,
   getWatchlistGroups,
   markAlertRulesTriggered,
+  moveWatchlistCodesToGroup,
 } from './storage';
 import { createMemoryStorage } from '@/test/memoryStorage';
 
@@ -66,6 +68,27 @@ describe('addToWatchlist', () => {
     expect(meta?.reason).toBe('策略选股「尾盘」');
     expect(meta?.addedPrice).toBe(1800.5);
     expect(meta?.addedAt).toBeGreaterThan(0);
+  });
+});
+
+describe('moveWatchlistCodesToGroup', () => {
+  it('moves code and preserves meta from source to target', () => {
+    addToWatchlist('sh600519', 'default', {
+      reason: '策略选股「尾盘」',
+      addedPrice: 1800,
+    });
+    const other = createWatchlistGroup('观察');
+    expect(moveWatchlistCodesToGroup(['sh600519'], 'default', other.id)).toBe(1);
+
+    const groups = getWatchlistGroups();
+    const def = groups.find((g) => g.id === 'default')!;
+    const tgt = groups.find((g) => g.id === other.id)!;
+    expect(def.codes).toEqual([]);
+    expect(tgt.codes).toEqual(['sh600519']);
+    expect(tgt.itemMeta?.sh600519).toMatchObject({
+      reason: '策略选股「尾盘」',
+      addedPrice: 1800,
+    });
   });
 });
 

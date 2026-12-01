@@ -13,6 +13,7 @@ import {
   getWatchlistGroups,
   markAlertRulesTriggered,
   moveWatchlistCode,
+  moveWatchlistCodesToGroup,
   removeFromWatchlist,
   renameWatchlistGroup,
   updateWatchlistItemReason,
@@ -93,6 +94,8 @@ export const watchlistActions = {
     mutate(() => batchRemoveFromWatchlist(codes, groupId)),
   move: (groupId: string, code: string, beforeCode: string | null) =>
     mutate(() => moveWatchlistCode(groupId, code, beforeCode)),
+  moveToGroup: (codes: string[], fromGroupId: string, toGroupId: string) =>
+    mutate(() => moveWatchlistCodesToGroup(codes, fromGroupId, toGroupId)),
   updateReason: (code: string, reason: string, groupId?: string) =>
     mutate(() => updateWatchlistItemReason(code, reason, groupId)),
   fillAddedPrice: (
