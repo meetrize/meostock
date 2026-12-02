@@ -262,6 +262,10 @@
     #moreMenuWrap {
       display: none;
     }
+    /* 宽屏显示桌面工具（竖屏 compact 仍隐藏，改走「更多」） */
+    html:not(.kline-compact) .tb-desktop-only-tool {
+      display: inline-flex;
+    }
     .tb-period-btn {
       min-width: 64px;
       font-family: var(--mono);
@@ -1338,14 +1342,13 @@
             <button type="button" class="tb-dropdown-item" role="menuitem" data-more-act="ext">扩展链接</button>
             <div class="tb-dropdown-sep"></div>
             <div class="tb-dropdown-label">系统</div>
-            <button type="button" class="tb-dropdown-item" role="menuitem" data-more-act="theme">切换配色</button>
-            <a class="tb-dropdown-item" role="menuitem" href="/dashboard/" target="_blank" rel="noopener" data-more-act="dashboard">打开看板</a>
+            <a class="tb-dropdown-item" role="menuitem" href="/dashboard/" data-more-act="dashboard">回到首页</a>
             <a class="tb-dropdown-item" role="menuitem" href="/dashboard/settings" data-more-act="auth">账号设置</a>
           </div>
         </div>
-        <a class="tb-tool tb-desktop-only-tool" href="/dashboard/" target="_blank" rel="noopener" title="打开股票看板（stock-dashboard）">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></svg>
-          <span class="label">看板</span>
+        <a class="tb-tool tb-desktop-only-tool" href="/dashboard/" title="回到首页（Meo投研看板）">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
+          <span class="label">首页</span>
         </a>
         <div class="tb-tool-wrap tb-desktop-only-tool" id="extMenuWrap">
           <button type="button" class="tb-tool" id="btnExt" title="扩展链接" aria-haspopup="menu" aria-expanded="false">
@@ -1357,10 +1360,6 @@
         <button type="button" class="tb-tool tb-desktop-only-tool" id="btnCompare" title="比较商品">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
           <span class="label">比较</span>
-        </button>
-        <button type="button" class="tb-tool tb-desktop-only-tool" id="btnTheme" title="配色">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c.55 0 1-.45 1-1 0-.26-.1-.51-.28-.7a.99.99 0 0 1-.72-.98c0-.55.45-1 1-1H16a5 5 0 0 0 0-10h-.17C14.72 4.08 13.43 3 12 3zm-5.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg>
-          <span class="label">配色</span>
         </button>
         <a class="tb-tool tb-desktop-only-tool" id="btnAuth" href="/dashboard/settings" title="账号（看板设置）" style="text-decoration:none">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-4.42 0-8 2.24-8 5v1h16v-1c0-2.76-3.58-5-8-5z"/></svg>
@@ -1591,6 +1590,13 @@
       </div>
       <div class="modal-bd">
         <div class="setting-grid">
+          <div class="setting-item">
+            <span>界面配色</span>
+            <select id="setPageTheme">
+              <option value="light">亮色</option>
+              <option value="dark">暗色</option>
+            </select>
+          </div>
           <div class="setting-item">
             <span>蜡烛图类型</span>
             <select id="setCandleType">
@@ -3681,6 +3687,8 @@
 
     function syncSettingForm() {
       const s = chartSettings;
+      const themeSel = document.getElementById("setPageTheme");
+      if (themeSel) themeSel.value = currentTheme === "dark" ? "dark" : "light";
       document.getElementById("setCandleType").value = s.candleType;
       document.getElementById("setLastPrice").checked = !!s.lastPrice;
       document.getElementById("setHighPrice").checked = !!s.highPrice;
@@ -3774,16 +3782,18 @@
 
     function applyPageTheme(theme) {
       document.documentElement.setAttribute("data-theme", theme);
-      const btn = document.getElementById("btnTheme");
-      if (btn) btn.title = theme === "dark" ? "配色（当前：暗色）" : "配色（当前：亮色）";
+      const themeSel = document.getElementById("setPageTheme");
+      if (themeSel && themeSel.value !== theme) {
+        themeSel.value = theme === "dark" ? "dark" : "light";
+      }
     }
 
     function setTheme(theme) {
-      currentTheme = theme;
-      prefSet(THEME_KEY, theme);
-      applyPageTheme(theme);
+      currentTheme = theme === "dark" ? "dark" : "light";
+      prefSet(THEME_KEY, currentTheme);
+      applyPageTheme(currentTheme);
       if (!chart) return;
-      chart.setStyles(theme);
+      chart.setStyles(currentTheme);
       applyChartSettings();
       // 刷新 feature 颜色
       refreshAllIndicatorFeatures();
@@ -8001,10 +8011,6 @@
       if (act === "ext") {
         // 竖屏从「更多」打开扩展：临时显示桌面扩展菜单定位
         toggleExtDropdown();
-        return;
-      }
-      if (act === "theme") {
-        toggleTheme();
       }
     }
 
@@ -8151,7 +8157,10 @@
     });
     document.getElementById("btnIndicator").addEventListener("click", openIndicatorModal);
     document.getElementById("btnSetting").addEventListener("click", openSettingModal);
-    document.getElementById("btnTheme").addEventListener("click", toggleTheme);
+    document.getElementById("setPageTheme")?.addEventListener("change", (e) => {
+      const v = e.target?.value === "dark" ? "dark" : "light";
+      setTheme(v);
+    });
     document.getElementById("btnExt").addEventListener("click", (e) => {
       e.stopPropagation();
       closeMoreDropdown();
