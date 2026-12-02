@@ -482,18 +482,21 @@
   max-width: 100%;
 }
 
-/* 涨跌停原因 */
+/* 涨跌停原因：结构对齐行情页；自选列更紧（概念列亦比行情窄），并加 max-width 防 fixed 表撑开 */
 .limitReasonCol {
-  width: 280px;
+  min-width: 180px;
+  max-width: 240px;
+  width: 220px;
   padding-left: 4px !important;
   padding-right: 4px !important;
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 .limitReasonCell {
   display: flex;
   align-items: center;
-  gap: 6px;
-  width: 100%;
+  gap: 4px;
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
@@ -508,9 +511,9 @@
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
-  max-width: 96px;
+  max-width: 72px;
   height: 20px;
-  padding: 0 6px;
+  padding: 0 5px;
   border: 1px solid var(--border-primary);
   border-radius: 4px;
   background: transparent;
@@ -543,13 +546,13 @@
 }
 
 .limitDrive {
-  flex: 0 1 88px;
-  max-width: 110px;
+  flex: 0 1 64px;
+  max-width: 72px;
   color: #5b8def;
 }
 
 .limitStockReason {
-  flex: 1 1 120px;
+  flex: 1 1 80px;
   color: #d4a017;
 }
 

@@ -1,5 +1,11 @@
 /**
  * 涨跌停原因缓存：涨/跌停池并行拉取，短时复用，避免自选/行情各打一遍
+ *
+ * 性能要点：
+ * - 涨停先到先写入内存缓存并通知订阅者，不等跌停（上游偶发数秒超时）
+ * - StrictMode 重挂不会丢掉半成品（partial 也会进 cached.map）
+ * - soft TTL 内秒回；过期 stale-while-revalidate
+ * - sessionStorage 只存定稿，跨刷新保留
  */
 
 export type LimitReasonInfo = {
@@ -12,10 +18,20 @@ export type LimitReasonInfo = {
 
 export type LimitReasonMap = Record<string, LimitReasonInfo>;
 
-const CACHE_TTL_MS = 60_000;
+const SOFT_TTL_MS = 90_000;
+const HARD_TTL_MS = 30 * 60_000;
+const STORAGE_KEY = 'meostock:limitReasonMap:v1';
 
-let cached: { map: LimitReasonMap; at: number } | null = null;
+type CacheEntry = {
+  map: LimitReasonMap;
+  /** 定稿时间；半成品为 0，避免被当成 soft TTL 命中 */
+  at: number;
+  complete: boolean;
+};
+
+let cached: CacheEntry | null = null;
 let inflight: Promise<LimitReasonMap> | null = null;
+const listeners = new Set<(map: LimitReasonMap) => void>();
 
 function pureAshareCode(raw: unknown): string {
   const s = String(raw ?? '').trim();
@@ -69,6 +85,63 @@ function mergeLimitPoolIntoMap(
   }
 }
 
+function readPersisted(): CacheEntry | null {
+  if (typeof sessionStorage === 'undefined') return null;
+  try {
+    const raw = sessionStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { map?: LimitReasonMap; at?: number };
+    if (!parsed?.map || typeof parsed.map !== 'object' || typeof parsed.at !== 'number') {
+      return null;
+    }
+    if (Date.now() - parsed.at >= HARD_TTL_MS) return null;
+    if (!Object.keys(parsed.map).length) return null;
+    return { map: parsed.map, at: parsed.at, complete: true };
+  } catch {
+    return null;
+  }
+}
+
+function writePersisted(entry: CacheEntry): void {
+  if (typeof sessionStorage === 'undefined' || !entry.complete) return;
+  try {
+    sessionStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ map: entry.map, at: entry.at })
+    );
+  } catch {
+    /* quota / private mode */
+  }
+}
+
+function emit(map: LimitReasonMap): void {
+  listeners.forEach((fn) => {
+    try {
+      fn(map);
+    } catch (err) {
+      console.warn('[limitReasonCache] listener failed', err);
+    }
+  });
+}
+
+/** 半成品：写入内存供 peek/StrictMode 重挂，不推进 soft TTL */
+function publishPartial(map: LimitReasonMap): void {
+  cached = {
+    map,
+    at: cached?.complete ? cached.at : 0,
+    complete: false,
+  };
+  emit(map);
+}
+
+function publishFinal(map: LimitReasonMap): void {
+  cached = { map, at: Date.now(), complete: true };
+  writePersisted(cached);
+  emit(map);
+}
+
+cached = readPersisted();
+
 async function fetchLimitPoolPayload(pool: 'limit_up' | 'limit_down'): Promise<unknown> {
   const res = await fetch(`/api/zt/pool?pool=${pool}`);
   if (!res.ok) throw new Error(`涨跌停池 ${pool} HTTP ${res.status}`);
@@ -87,50 +160,102 @@ async function fetchLimitPoolPayload(pool: 'limit_up' | 'limit_down'): Promise<u
 
 async function loadLimitReasonMap(): Promise<LimitReasonMap> {
   const out: LimitReasonMap = {};
-  const [upResult, downResult] = await Promise.allSettled([
-    fetchLimitPoolPayload('limit_up'),
-    fetchLimitPoolPayload('limit_down'),
-  ]);
-  if (upResult.status === 'fulfilled') {
-    mergeLimitPoolIntoMap(out, upResult.value, 'up');
-  } else {
-    console.warn('[limitReasonCache] limit_up failed', upResult.reason);
+
+  const upP = fetchLimitPoolPayload('limit_up')
+    .then((data) => {
+      mergeLimitPoolIntoMap(out, data, 'up');
+      publishPartial({ ...out });
+    })
+    .catch((err) => {
+      console.warn('[limitReasonCache] limit_up failed', err);
+    });
+
+  const downP = fetchLimitPoolPayload('limit_down')
+    .then((data) => {
+      mergeLimitPoolIntoMap(out, data, 'down');
+      publishPartial({ ...out });
+    })
+    .catch((err) => {
+      console.warn('[limitReasonCache] limit_down failed', err);
+    });
+
+  await Promise.allSettled([upP, downP]);
+  const finalMap = { ...out };
+  if (!Object.keys(finalMap).length && cached?.map && Object.keys(cached.map).length) {
+    // 双侧失败：恢复为可用定稿（若先前已是 complete 则保持 at）
+    if (!cached.complete) {
+      publishFinal(cached.map);
+    } else {
+      emit(cached.map);
+    }
+    return cached.map;
   }
-  if (downResult.status === 'fulfilled') {
-    mergeLimitPoolIntoMap(out, downResult.value, 'down');
-  } else {
-    console.warn('[limitReasonCache] limit_down failed', downResult.reason);
-  }
-  return out;
+  publishFinal(finalMap);
+  return finalMap;
 }
 
-/** 获取涨跌停原因表：命中缓存秒回，否则并行拉涨/跌停池 */
+function startRefresh(): Promise<LimitReasonMap> {
+  if (inflight) return inflight;
+  inflight = loadLimitReasonMap().finally(() => {
+    inflight = null;
+  });
+  return inflight;
+}
+
+function hasMap(entry: CacheEntry | null): entry is CacheEntry {
+  return Boolean(entry && Object.keys(entry.map).length > 0);
+}
+
+/** 获取涨跌停原因表：有半成品/旧值立刻返回，后台继续拉跌停 */
 export async function getLimitReasonMap(opts?: {
   force?: boolean;
 }): Promise<LimitReasonMap> {
   const now = Date.now();
-  if (!opts?.force && cached && now - cached.at < CACHE_TTL_MS) {
-    return cached.map;
+  const softHit =
+    !opts?.force &&
+    cached?.complete &&
+    now - cached.at < SOFT_TTL_MS;
+
+  if (softHit) return cached!.map;
+
+  if (!opts?.force && hasMap(cached)) {
+    const hardOk = !cached.complete || now - cached.at < HARD_TTL_MS;
+    if (hardOk) {
+      void startRefresh();
+      return cached.map;
+    }
   }
-  if (!opts?.force && inflight) return inflight;
 
-  inflight = loadLimitReasonMap()
-    .then((map) => {
-      cached = { map, at: Date.now() };
-      return map;
-    })
-    .finally(() => {
-      inflight = null;
-    });
+  if (!opts?.force && inflight) {
+    if (hasMap(cached)) return cached.map;
+    return inflight;
+  }
 
-  return inflight;
+  return startRefresh();
 }
 
-/** 同步读当前缓存（可能为空），用于首屏不等待 */
-export function peekLimitReasonMap(): LimitReasonMap | null {
-  if (!cached) return null;
-  if (Date.now() - cached.at >= CACHE_TTL_MS) return null;
+/** 读当前缓存（含半成品）；allowStale 时定稿过 soft TTL 仍返回 */
+export function peekLimitReasonMap(opts?: { allowStale?: boolean }): LimitReasonMap | null {
+  if (!hasMap(cached)) return null;
+  if (!cached.complete) return cached.map;
+  const age = Date.now() - cached.at;
+  if (age >= HARD_TTL_MS) return null;
+  if (!opts?.allowStale && age >= SOFT_TTL_MS) return null;
   return cached.map;
+}
+
+export function isLimitReasonLoading(): boolean {
+  return inflight !== null && !cached?.complete;
+}
+
+/** 订阅增量更新（涨停先到、跌停后到都会回调） */
+export function subscribeLimitReasonMap(
+  listener: (map: LimitReasonMap) => void
+): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
 /** 后台预热，进入自选/行情前可调用 */

@@ -31,13 +31,15 @@ import {
   Bell,
   LayoutGrid,
 } from 'lucide-react';
-import { Card, Button, Loading, Empty, useToast } from '@/components/common';
+import { Card, Button, Empty, useToast } from '@/components/common';
 import { usePolling, useWatchlistState } from '@/hooks';
 import { useAppSettings } from '@/contexts';
 import { getQuotesByCodesPreferCache } from '@/services/quoteCache';
 import {
   getLimitReasonMap,
+  isLimitReasonLoading,
   peekLimitReasonMap,
+  subscribeLimitReasonMap,
   type LimitReasonInfo,
   type LimitReasonMap,
 } from '@/services/limitReasonCache';
@@ -330,9 +332,19 @@ function ConceptTagsCell({ items }: { items: StockConceptItem[] }) {
   );
 }
 
-function LimitReasonCell({ info }: { info: LimitReasonInfo | null | undefined }) {
+function LimitReasonCell({
+  info,
+  loading,
+}: {
+  info: LimitReasonInfo | null | undefined;
+  loading?: boolean;
+}) {
   if (!info || (!info.theme && !info.drive && !info.reason)) {
-    return <span className={styles.limitReasonEmpty}>--</span>;
+    return (
+      <span className={styles.limitReasonEmpty} title={loading ? '涨跌停原因加载中' : undefined}>
+        {loading ? '…' : '--'}
+      </span>
+    );
   }
   return (
     <span className={styles.limitReasonCell}>
@@ -461,12 +473,12 @@ export function Watchlist() {
   const [dropGroupId, setDropGroupId] = useState<string | null>(null);
   /** 已落在分组上，阻止表格内排序 drop 再写一次 */
   const droppedOnGroupRef = useRef(false);
-  const [quotesError, setQuotesError] = useState(false);
-  const [quotesReady, setQuotesReady] = useState(false);
-
   const [conceptMap, setConceptMap] = useState<Record<string, StockConceptItem[]>>({});
   const [limitReasonMap, setLimitReasonMap] = useState<LimitReasonMap>(
-    () => peekLimitReasonMap() ?? {}
+    () => peekLimitReasonMap({ allowStale: true }) ?? {}
+  );
+  const [limitReasonLoading, setLimitReasonLoading] = useState(
+    () => isLimitReasonLoading()
   );
 
   const activeGroup =
@@ -500,11 +512,6 @@ export function Watchlist() {
       ),
     [alerts, normalizedActiveCodes]
   );
-
-  const isEmptyGroup = useMemo(() => {
-    const group = groups.find((g) => g.id === activeGroupId);
-    return !group || group.codes.length === 0;
-  }, [groups, activeGroupId]);
 
   const applyQuotesMap = useCallback((data: FullQuote[]) => {
     const map = new Map<string, FullQuote>();
@@ -560,8 +567,6 @@ export function Watchlist() {
   const fetchQuotes = useCallback(async () => {
     if (normalizedActiveCodes.length === 0) {
       setQuotes(new Map());
-      setQuotesReady(true);
-      setQuotesError(false);
       return;
     }
 
@@ -569,25 +574,16 @@ export function Watchlist() {
       const data = await getQuotesByCodesPreferCache(normalizedActiveCodes, {
         onPartial: (partial) => {
           applyQuotesMap(partial);
-          setQuotesReady(true);
-          setQuotesError(false);
         },
       });
       const map = applyQuotesMap(data);
-      setQuotesError(false);
       evaluateAlerts(map);
     } catch (error) {
       console.error('Fetch quotes error:', error);
-      setQuotesError(true);
-    } finally {
-      setQuotesReady(true);
     }
   }, [normalizedActiveCodes, applyQuotesMap, evaluateAlerts]);
 
   const activeCodesKey = normalizedActiveCodes.join(',');
-  useEffect(() => {
-    setQuotesReady(false);
-  }, [activeCodesKey]);
 
   usePolling(fetchQuotes, {
     interval: getRefreshInterval('list'),
@@ -598,9 +594,7 @@ export function Watchlist() {
 
   useEffect(() => {
     if (normalizedActiveCodes.length === 0) {
-      setQuotesReady(true);
       setQuotes(new Map());
-      setQuotesError(false);
     }
   }, [normalizedActiveCodes.length]);
 
@@ -625,19 +619,25 @@ export function Watchlist() {
     };
   }, [activeCodesKey, normalizedActiveCodes]);
 
-  // 涨跌停原因：并行拉取 + 60s 内存缓存
+  // 涨跌停原因：先展示 stale/session，涨停先到先刷，不等跌停超时
   useEffect(() => {
-    let cancelled = false;
+    const peeked = peekLimitReasonMap({ allowStale: true });
+    if (peeked) setLimitReasonMap(peeked);
+    setLimitReasonLoading(isLimitReasonLoading() || !peeked);
+    const unsub = subscribeLimitReasonMap((map) => {
+      setLimitReasonMap(map);
+      setLimitReasonLoading(isLimitReasonLoading());
+    });
     void getLimitReasonMap()
       .then((map) => {
-        if (!cancelled) setLimitReasonMap(map);
+        setLimitReasonMap(map);
+        setLimitReasonLoading(false);
       })
       .catch((err) => {
         console.warn('[Watchlist] limit reason pool failed', err);
+        setLimitReasonLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
+    return unsub;
   }, []);
 
   const handleCreateGroup = () => {
@@ -1149,13 +1149,7 @@ export function Watchlist() {
             </div>
           }
         >
-          {!isEmptyGroup && !quotesReady ? (
-            quotesError ? (
-              <Empty title="行情加载失败" description="网络异常，将按刷新间隔自动重试" />
-            ) : (
-              <Loading text="加载中..." />
-            )
-          ) : activeCodes.length === 0 ? (
+          {activeCodes.length === 0 ? (
             <Empty
               title="暂无自选股"
               description="搜索添加股票到当前分组"
@@ -1330,15 +1324,16 @@ export function Watchlist() {
                           )}
                           {!showSelectMode && (
                             <td className={styles.colDrag}>
-                              <GripVertical
-                                size={12}
+                              <span
                                 className={styles.dragHandle}
                                 title={
                                   sortField === 'default'
                                     ? '拖拽排序，或拖到左侧分组'
                                     : '拖到左侧分组可移入'
                                 }
-                              />
+                              >
+                                <GripVertical size={12} />
+                              </span>
                             </td>
                           )}
                           {colVisible('code') && (
@@ -1360,7 +1355,13 @@ export function Watchlist() {
                           )}
                           {colVisible('limitReason') && (
                             <td className={`${styles.left} ${styles.limitReasonCol}`}>
-                              <LimitReasonCell info={limitReasonMap[pure]} />
+                              <LimitReasonCell
+                                info={limitReasonMap[pure]}
+                                loading={
+                                  limitReasonLoading &&
+                                  Object.keys(limitReasonMap).length === 0
+                                }
+                              />
                             </td>
                           )}
                           {colVisible('price') && (

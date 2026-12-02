@@ -45,6 +45,23 @@ NAV_TREE: list[dict[str, Any]] = [
         ],
     },
     {
+        "id": "g_hkus",
+        "label": "港美与扩展",
+        "children": [
+            {"id": "hk", "label": "港股", "kind": "legacy", "table": "quote"},
+            {"id": "us", "label": "美股", "kind": "legacy", "table": "quote"},
+            {"id": "yf:METALS", "label": "贵金属/能源", "kind": "legacy", "table": "quote"},
+            {"id": "yf:COMMODITIES", "label": "大宗商品", "kind": "legacy", "table": "quote"},
+            {"id": "yf:CURRENCIES", "label": "外汇", "kind": "legacy", "table": "quote"},
+            {"id": "yf:CRYPTOCURRENCIES", "label": "加密货币", "kind": "legacy", "table": "quote"},
+            {"id": "yf:RATES", "label": "利率", "kind": "legacy", "table": "quote"},
+            {"id": "yf:US", "label": "美国", "kind": "legacy", "table": "quote"},
+            {"id": "yf:EUROPE", "label": "欧洲", "kind": "legacy", "table": "quote"},
+            {"id": "yf:ASIA", "label": "亚洲", "kind": "legacy", "table": "quote"},
+            {"id": "yf:GB", "label": "英国", "kind": "legacy", "table": "quote"},
+        ],
+    },
+    {
         "id": "g_board",
         "label": "板块指数",
         "children": [
@@ -75,23 +92,6 @@ NAV_TREE: list[dict[str, Any]] = [
             {"id": "ts:block_trade", "label": "大宗交易", "kind": "tushare", "table": "topic"},
             {"id": "ts:margin", "label": "两融汇总", "kind": "tushare", "table": "topic"},
             {"id": "ts:margin_detail", "label": "两融明细", "kind": "tushare", "table": "topic"},
-        ],
-    },
-    {
-        "id": "g_hkus",
-        "label": "港美与扩展",
-        "children": [
-            {"id": "hk", "label": "港股", "kind": "legacy", "table": "quote"},
-            {"id": "us", "label": "美股", "kind": "legacy", "table": "quote"},
-            {"id": "yf:METALS", "label": "贵金属/能源", "kind": "legacy", "table": "quote"},
-            {"id": "yf:COMMODITIES", "label": "大宗商品", "kind": "legacy", "table": "quote"},
-            {"id": "yf:CURRENCIES", "label": "外汇", "kind": "legacy", "table": "quote"},
-            {"id": "yf:CRYPTOCURRENCIES", "label": "加密货币", "kind": "legacy", "table": "quote"},
-            {"id": "yf:RATES", "label": "利率", "kind": "legacy", "table": "quote"},
-            {"id": "yf:US", "label": "美国", "kind": "legacy", "table": "quote"},
-            {"id": "yf:EUROPE", "label": "欧洲", "kind": "legacy", "table": "quote"},
-            {"id": "yf:ASIA", "label": "亚洲", "kind": "legacy", "table": "quote"},
-            {"id": "yf:GB", "label": "英国", "kind": "legacy", "table": "quote"},
         ],
     },
     {

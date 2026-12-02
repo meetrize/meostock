@@ -870,6 +870,47 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+
+    /* 竖屏紧凑：压缩顶栏，设置菜单吃掉低频项 */
+    html.kline-compact .mp-bar {
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 6px 8px;
+    }
+    html.kline-compact .mp-bar .title { font-size: 13px; }
+    html.kline-compact #mpHint { display: none; }
+    html.kline-compact .mp-bar a,
+    html.kline-compact .mp-bar button,
+    html.kline-compact .mp-bar-settings > summary {
+      min-height: 36px;
+      padding: 6px 10px;
+      touch-action: manipulation;
+    }
+    html.kline-compact .mp-bar-menu {
+      position: fixed;
+      top: auto;
+      right: 8px;
+      left: 8px;
+      width: auto;
+      max-width: none;
+      max-height: min(68vh, 480px);
+    }
+    html.kline-compact .mp-desktop-link { display: none; }
+    html.kline-compact .mp-compact-only-links { display: flex !important; }
+    html.kline-compact .mp-compact-only-links a {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: var(--btn-bg);
+      color: var(--text);
+      border-radius: 4px;
+      padding: 8px 12px;
+      font: inherit;
+      font-size: 12px;
+      text-decoration: none;
+      min-height: 36px;
+      display: inline-flex;
+      align-items: center;
+    }
   </style>
 </head>
 <body>
@@ -959,13 +1000,20 @@
               </label>
             </div>
           </div>
+          <div class="mp-bar-menu-sec mp-compact-only-links" hidden>
+            <div class="mp-bar-menu-label">导航</div>
+            <div class="mp-bar-menu-row">
+              <a href="/" title="单图 K 线">单图</a>
+              <a href="/dashboard/" title="返回看板">退出</a>
+            </div>
+          </div>
         </div>
       </details>
       <button type="button" id="btnHideBar" title="隐藏顶栏以腾出空间">隐藏顶栏</button>
       <button type="button" id="btnReload" title="全部重新加载">刷新</button>
       <button type="button" id="btnTheme" title="切换配色">配色</button>
-      <a href="/" title="单图 K 线">单图</a>
-      <a href="/dashboard/" title="返回看板">退出</a>
+      <a class="mp-desktop-link" href="/" title="单图 K 线">单图</a>
+      <a class="mp-desktop-link" href="/dashboard/" title="返回看板">退出</a>
     </header>
     <button type="button" class="mp-show-bar" id="btnShowBar" title="显示顶栏">显示顶栏</button>
     <div class="mp-grid" id="mpGrid" aria-label="多面板网格"></div>
@@ -1004,9 +1052,14 @@
   <script type="module">
     import { isValidPeriod } from "/static/kline/period.mjs";
     import { getKlineData } from "/static/kline/data.mjs";
-    import { THEME_KEY, CANDLE_TYPES } from "/static/kline/styles.mjs";
+    import {
+      THEME_KEY,
+      CANDLE_TYPES,
+      COMPACT_CHROME_MQ,
+      NARROW_Y_MQ,
+    } from "/static/kline/styles.mjs";
     import { createPool } from "/static/kline/pool.mjs";
-    import { ChartPanel } from "/static/kline/ChartPanel.mjs?v=fsau1";
+    import { ChartPanel } from "/static/kline/ChartPanel.mjs?v=compact1";
     import {
       setZtReasonDisplay,
       refreshChromeForPanels,
@@ -1066,6 +1119,65 @@
     let hideVolGlobal = false;
     /** 全体隐藏 Y 轴（未 yAxisLocked 的面板跟随） */
     let hideYAxisGlobal = false;
+    /** 竖屏进入 compact 前记住的布局，离开后恢复 */
+    let layoutIdBeforeCompact = null;
+    let syncingCompactLayout = false;
+
+    function livePanelsSafe() {
+      try {
+        return typeof livePanels === "function" ? livePanels() : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function syncMultipanelViewportMode() {
+      const compact = window.matchMedia(COMPACT_CHROME_MQ).matches;
+      const narrowY = window.matchMedia(NARROW_Y_MQ).matches;
+      const root = document.documentElement;
+      const wasCompact = root.classList.contains("kline-compact");
+      const wasNarrow = root.classList.contains("kline-narrow-y");
+      root.classList.toggle("kline-compact", compact);
+      root.classList.toggle("kline-narrow-y", narrowY);
+
+      if (compact && !wasCompact) {
+        const curId = currentLayout?.id || layoutSel.value || "2x2";
+        if (curId !== "1x1") {
+          layoutIdBeforeCompact = curId;
+          syncingCompactLayout = true;
+          try {
+            applyLayoutId("1x1");
+          } finally {
+            syncingCompactLayout = false;
+          }
+        } else {
+          layoutIdBeforeCompact = layoutIdBeforeCompact || "1x1";
+        }
+      } else if (!compact && wasCompact) {
+        const restore = layoutIdBeforeCompact;
+        layoutIdBeforeCompact = null;
+        if (restore && restore !== "1x1" && restore !== (currentLayout?.id || "")) {
+          syncingCompactLayout = true;
+          try {
+            applyLayoutId(restore);
+          } finally {
+            syncingCompactLayout = false;
+          }
+        }
+      }
+
+      if (narrowY !== wasNarrow) {
+        livePanelsSafe().forEach((p) => {
+          try {
+            p.setSettings({});
+          } catch (_) {}
+          try {
+            p.chart?.resize?.();
+          } catch (_) {}
+        });
+      }
+    }
+
     /** 全体隐藏主图 MA（未 maLocked 的面板跟随） */
     let hideMaGlobal = false;
     /** 最近一次会话里的面板快照，用于重建时恢复 withVolume 等 */
@@ -1977,6 +2089,29 @@
     });
 
     refreshLayoutSelect(currentLayout.id);
+
+    (function bindMultipanelViewportMode() {
+      const compactNow = window.matchMedia(COMPACT_CHROME_MQ).matches;
+      const narrowNow = window.matchMedia(NARROW_Y_MQ).matches;
+      document.documentElement.classList.toggle("kline-compact", compactNow);
+      document.documentElement.classList.toggle("kline-narrow-y", narrowNow);
+      if (compactNow && currentLayout?.id !== "1x1") {
+        layoutIdBeforeCompact = currentLayout.id;
+        currentLayout = resolveLayout("1x1", loadCustomLayouts());
+        refreshLayoutSelect(currentLayout.id);
+      }
+      const onChange = () => syncMultipanelViewportMode();
+      const compactMq = window.matchMedia(COMPACT_CHROME_MQ);
+      const narrowMq = window.matchMedia(NARROW_Y_MQ);
+      if (typeof compactMq.addEventListener === "function") {
+        compactMq.addEventListener("change", onChange);
+        narrowMq.addEventListener("change", onChange);
+      } else {
+        compactMq.addListener(onChange);
+        narrowMq.addListener(onChange);
+      }
+    })();
+
     buildGrid(currentLayout, currentPeriod, pageSlice());
     syncUrl();
     loadAll();

@@ -20,6 +20,7 @@ from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.middleware.gzip import GZipMiddleware
 
 from yf_catalog import (
     YF_MARKETS,
@@ -35,6 +36,8 @@ DASHBOARD_DIR = STATIC_DIR / "dashboard"
 DAPAN_UPSTREAM = os.environ.get("DAPAN_UPSTREAM", "http://127.0.0.1:8766").rstrip("/")
 
 app = FastAPI(title="stock-sdk K-Line Demo", version="0.5.0")
+# 美股全市场 snapshot ~5MB JSON；压缩后约 1MB，显著加快行情页首屏
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 # 行情本地缓存（SQLite + 后台同步）
@@ -2794,9 +2797,9 @@ def zt_plate_data(
 
 # 选股宝池短缓存：跌停侧偶发 10s+ timed out，避免行情页 softReload 反复打穿
 _XGB_POOL_CACHE: dict[str, tuple[float, list[Any]]] = {}
-_XGB_POOL_CACHE_TTL_OK = 45.0
-_XGB_POOL_CACHE_TTL_EMPTY = 20.0
-_XGB_POOL_TIMEOUT = 5.0
+_XGB_POOL_CACHE_TTL_OK = 120.0
+_XGB_POOL_CACHE_TTL_EMPTY = 30.0
+_XGB_POOL_TIMEOUT = 4.0
 
 
 def _xuangubao_pool_items(pool_name: str) -> list[Any]:

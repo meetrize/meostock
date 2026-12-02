@@ -30,6 +30,7 @@ import {
   RotateCcw,
   Maximize2,
   Minimize2,
+  MoreHorizontal,
   X,
 } from 'lucide-react';
 import { Card, Loading, Empty, useToast } from '@/components/common';
@@ -49,7 +50,11 @@ import {
   type StockConceptItem,
 } from '@/services/sdk';
 import { getTableColumns, saveTableColumns } from '@/services/storage';
-import { getLimitReasonMap, peekLimitReasonMap } from '@/services/limitReasonCache';
+import {
+  getLimitReasonMap,
+  peekLimitReasonMap,
+  subscribeLimitReasonMap,
+} from '@/services/limitReasonCache';
 import { useAppSettings, useSyncStatus } from '@/contexts';
 import {
   formatPrice,
@@ -95,22 +100,40 @@ function quotesColumnStorageKey(marketId: string): string {
   return `quotes:${marketId}`;
 }
 
-function defaultsToPrefs(defaults: TushareCol[]): ColumnConfig[] {
+/** 竖屏无用户列偏好时的默认可见列 */
+const COMPACT_DEFAULT_VISIBLE = new Set(['code', 'name', 'changePercent', 'price']);
+
+const QUOTES_COMPACT_MQ =
+  '(max-width: 719px), ((orientation: portrait) and (max-width: 900px))';
+
+const COMPACT_QUICK_MARKETS: Array<{ id: string; label: string }> = [
+  { id: 'cn', label: 'A股' },
+  { id: 'hk', label: '港股' },
+  { id: 'us', label: '美股' },
+  { id: 'ts:limit', label: '涨跌停' },
+];
+
+function defaultsToPrefs(
+  defaults: TushareCol[],
+  opts?: { compact?: boolean }
+): ColumnConfig[] {
+  const compact = !!opts?.compact;
   return defaults.map((col) => ({
     key: col.key,
     label: col.label,
-    visible: true,
+    visible: compact ? COMPACT_DEFAULT_VISIBLE.has(col.key) : true,
   }));
 }
 
 /** 按市场合并已存列偏好（顺序 + 显隐）；新列默认显示并追加到末尾 */
 function mergeQuotesColumnPrefs(
   marketId: string,
-  defaults: TushareCol[]
+  defaults: TushareCol[],
+  opts?: { compact?: boolean }
 ): ColumnConfig[] {
   if (!defaults.length) return [];
   const stored = getTableColumns(quotesColumnStorageKey(marketId));
-  if (!stored?.length) return defaultsToPrefs(defaults);
+  if (!stored?.length) return defaultsToPrefs(defaults, opts);
 
   const byKey = new Map(defaults.map((col) => [col.key, col]));
   const next: ColumnConfig[] = [];
@@ -378,6 +401,23 @@ const FALLBACK_TREE: TushareNavGroup[] = [
     ],
   },
   {
+    id: 'g_hkus',
+    label: '港美与扩展',
+    children: [
+      { id: 'hk', label: '港股', kind: 'legacy', table: 'quote' },
+      { id: 'us', label: '美股', kind: 'legacy', table: 'quote' },
+      { id: 'yf:METALS', label: '贵金属/能源', kind: 'legacy', table: 'quote' },
+      { id: 'yf:COMMODITIES', label: '大宗商品', kind: 'legacy', table: 'quote' },
+      { id: 'yf:CURRENCIES', label: '外汇', kind: 'legacy', table: 'quote' },
+      { id: 'yf:CRYPTOCURRENCIES', label: '加密货币', kind: 'legacy', table: 'quote' },
+      { id: 'yf:RATES', label: '利率', kind: 'legacy', table: 'quote' },
+      { id: 'yf:US', label: '美国', kind: 'legacy', table: 'quote' },
+      { id: 'yf:EUROPE', label: '欧洲', kind: 'legacy', table: 'quote' },
+      { id: 'yf:ASIA', label: '亚洲', kind: 'legacy', table: 'quote' },
+      { id: 'yf:GB', label: '英国', kind: 'legacy', table: 'quote' },
+    ],
+  },
+  {
     id: 'g_board',
     label: '板块指数',
     children: [
@@ -408,23 +448,6 @@ const FALLBACK_TREE: TushareNavGroup[] = [
       { id: 'ts:block_trade', label: '大宗交易', kind: 'tushare', table: 'topic' },
       { id: 'ts:margin', label: '两融汇总', kind: 'tushare', table: 'topic' },
       { id: 'ts:margin_detail', label: '两融明细', kind: 'tushare', table: 'topic' },
-    ],
-  },
-  {
-    id: 'g_hkus',
-    label: '港美与扩展',
-    children: [
-      { id: 'hk', label: '港股', kind: 'legacy', table: 'quote' },
-      { id: 'us', label: '美股', kind: 'legacy', table: 'quote' },
-      { id: 'yf:METALS', label: '贵金属/能源', kind: 'legacy', table: 'quote' },
-      { id: 'yf:COMMODITIES', label: '大宗商品', kind: 'legacy', table: 'quote' },
-      { id: 'yf:CURRENCIES', label: '外汇', kind: 'legacy', table: 'quote' },
-      { id: 'yf:CRYPTOCURRENCIES', label: '加密货币', kind: 'legacy', table: 'quote' },
-      { id: 'yf:RATES', label: '利率', kind: 'legacy', table: 'quote' },
-      { id: 'yf:US', label: '美国', kind: 'legacy', table: 'quote' },
-      { id: 'yf:EUROPE', label: '欧洲', kind: 'legacy', table: 'quote' },
-      { id: 'yf:ASIA', label: '亚洲', kind: 'legacy', table: 'quote' },
-      { id: 'yf:GB', label: '英国', kind: 'legacy', table: 'quote' },
     ],
   },
   {
@@ -778,7 +801,7 @@ async function fetchCacheSnapshot(
   force = false,
   onProgress?: ProgressFn
 ): Promise<{ rows: QuoteRow[]; meta: CacheSnapshotMeta }> {
-  const qs = new URLSearchParams({ market: String(market) });
+  const qs = new URLSearchParams({ market: String(market), slim: '1' });
   if (force) qs.set('force', '1');
 
   const loadOnce = async () => {
@@ -1098,6 +1121,7 @@ async function loadFromSdkBatch(
   force = false
 ): Promise<{ rows: QuoteRow[]; meta: CacheSnapshotMeta }> {
   // 文档 quotes.hk / quotes.us 同源腾讯；全市场用 batch（与 sdk.ts getAll* 一致）
+  // 注意：仅本地缓存为空时作回退；勿在日常刷新走此路径（美股 1 万+ 会卡死页面）
   const quotes =
     m === 'hk'
       ? await getAllHKQuotes({ onProgress, force })
@@ -1122,13 +1146,17 @@ async function loadFromSdkBatch(
   };
 }
 
-/** 港美：只读一次缓存，空/失败立刻返回 null（避免冷启动干等 45s） */
-async function peekCacheSnapshot(market: 'hk' | 'us'): Promise<{
+/** 港美：读本地快照（slim）；空/失败返回 null，不阻塞 */
+async function peekCacheSnapshot(
+  market: 'hk' | 'us',
+  force = false
+): Promise<{
   rows: QuoteRow[];
   meta: CacheSnapshotMeta;
 } | null> {
   try {
-    const qs = new URLSearchParams({ market });
+    const qs = new URLSearchParams({ market, slim: '1' });
+    if (force) qs.set('force', '1');
     const res = await fetch(`/api/cache/snapshot?${qs}`);
     const data = await res.json();
     if (!data.ok) return null;
@@ -1155,11 +1183,12 @@ async function loadMarketRows(
   onProgress?: ProgressFn,
   force = false
 ): Promise<{ rows: QuoteRow[]; meta: CacheSnapshotMeta }> {
-  // 优先本机 SQLite；港美东财 clist 失败时回退浏览器 stock-sdk（腾讯源，见文档 quotes）
+  // 港美：始终先读本机 SQLite（force 只触发后台同步）；仅缓存为空才回退浏览器全市场批拉
   if (m === 'hk' || m === 'us') {
-    if (!force) {
-      const cached = await peekCacheSnapshot(m);
-      if (cached?.rows.length) return cached;
+    const cached = await peekCacheSnapshot(m, force);
+    if (cached?.rows.length) {
+      onProgress?.(cached.rows.length, cached.rows.length);
+      return cached;
     }
     return loadFromSdkBatch(m, onProgress, force);
   }
@@ -1590,6 +1619,12 @@ export function QuotesMarket() {
   );
   const [showColumnPanel, setShowColumnPanel] = useState(false);
   const [pageFullscreen, setPageFullscreen] = useState(false);
+  const [isCompact, setIsCompact] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia(QUOTES_COMPACT_MQ).matches : false
+  );
+  const [marketSheetOpen, setMarketSheetOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const moreMenuWrapRef = useRef<HTMLDivElement>(null);
   /** A 股概念 AND 过滤 */
   const [conceptFilters, setConceptFilters] = useState<string[]>([]);
   const [showConceptPicker, setShowConceptPicker] = useState(false);
@@ -1658,8 +1693,11 @@ export function QuotesMarket() {
 
   const applyMarketColumns = useCallback((marketId: MarketId, defaults: TushareCol[]) => {
     const cols = withActionColumns(defaults);
+    const compact =
+      typeof document !== 'undefined' &&
+      document.documentElement.classList.contains('quotes-compact');
     setBaseColumns(cols);
-    setColumnPrefs(mergeQuotesColumnPrefs(marketId, cols));
+    setColumnPrefs(mergeQuotesColumnPrefs(marketId, cols, { compact }));
   }, []);
 
   const persistColumnPrefs = useCallback(
@@ -1669,6 +1707,65 @@ export function QuotesMarket() {
     },
     []
   );
+
+  useEffect(() => {
+    const mq = window.matchMedia(QUOTES_COMPACT_MQ);
+    const sync = () => {
+      const on = mq.matches;
+      setIsCompact(on);
+      document.documentElement.classList.toggle('quotes-compact', on);
+      if (!on) {
+        setMarketSheetOpen(false);
+        setMoreMenuOpen(false);
+      }
+    };
+    sync();
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', sync);
+      return () => {
+        mq.removeEventListener('change', sync);
+        document.documentElement.classList.remove('quotes-compact');
+      };
+    }
+    mq.addListener(sync);
+    return () => {
+      mq.removeListener(sync);
+      document.documentElement.classList.remove('quotes-compact');
+    };
+  }, []);
+
+  // 竖屏且无已存列偏好时，套用四列默认（不覆盖用户自定义）
+  useEffect(() => {
+    if (!isCompact || !baseColumns.length) return;
+    if (getTableColumns(quotesColumnStorageKey(market))?.length) return;
+    setColumnPrefs(mergeQuotesColumnPrefs(market, baseColumns, { compact: true }));
+  }, [isCompact, market, baseColumns]);
+
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    const onDoc = (e: MouseEvent) => {
+      if (!moreMenuWrapRef.current?.contains(e.target as Node)) {
+        setMoreMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMoreMenuOpen(false);
+        setMarketSheetOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [moreMenuOpen, marketSheetOpen]);
+
+  const handleResetColumns = useCallback(() => {
+    const next = defaultsToPrefs(baseColumns, { compact: isCompact });
+    persistColumnPrefs(market, next);
+  }, [baseColumns, isCompact, market, persistColumnPrefs]);
 
   const handleToggleColumn = useCallback(
     (columnKey: string) => {
@@ -1695,11 +1792,6 @@ export function QuotesMarket() {
     },
     [columnPrefs, market, persistColumnPrefs]
   );
-
-  const handleResetColumns = useCallback(() => {
-    const next = defaultsToPrefs(baseColumns);
-    persistColumnPrefs(market, next);
-  }, [baseColumns, market, persistColumnPrefs]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1820,26 +1912,30 @@ export function QuotesMarket() {
           },
           force
         );
-        // 先展示行情；概念由当前页 effect 按需补齐（避免全表打爆接口）
-        setRows((prev) => {
-          const prevBy = new Map(
-            prev.map((r) => [String(r.code || '').replace(/^(sh|sz|bj)/i, ''), r])
-          );
-          return next.map((row) => {
-            const topic = quoteToTopic(row);
-            const pure = String(topic.code || '').replace(/^(sh|sz|bj)/i, '');
-            const old = prevBy.get(pure);
-            if (old?.conceptItems && Array.isArray(old.conceptItems) && old.conceptItems.length) {
-              return {
-                ...topic,
-                conceptItems: old.conceptItems,
-                concepts: old.concepts ?? null,
-                concept: old.concept ?? null,
-              };
-            }
-            return topic;
+        // 先展示行情；概念仅 A 股按页补齐。港美全市场（1万+）避免二次 Map 合并卡主线程
+        if (m === 'cn') {
+          setRows((prev) => {
+            const prevBy = new Map(
+              prev.map((r) => [String(r.code || '').replace(/^(sh|sz|bj)/i, ''), r])
+            );
+            return next.map((row) => {
+              const topic = quoteToTopic(row);
+              const pure = String(topic.code || '').replace(/^(sh|sz|bj)/i, '');
+              const old = prevBy.get(pure);
+              if (old?.conceptItems && Array.isArray(old.conceptItems) && old.conceptItems.length) {
+                return {
+                  ...topic,
+                  conceptItems: old.conceptItems,
+                  concepts: old.concepts ?? null,
+                  concept: old.concept ?? null,
+                };
+              }
+              return topic;
+            });
           });
-        });
+        } else {
+          setRows(next.map(quoteToTopic));
+        }
         setCacheMeta(meta);
         if (!soft) setPage(1);
         if (fullSnap) {
@@ -2117,27 +2213,23 @@ export function QuotesMarket() {
     };
   }, [market, conceptFilters]);
 
-  // A 股：涨跌停原因并行拉取 + 短时缓存（与自选页共用）
+  // A 股：涨跌停原因（与自选共用缓存；涨停先到先刷，stale 秒开）
   useEffect(() => {
     if (market !== 'cn') {
       setLimitReasonMap({});
       setLimitThemeFilter(null);
       return;
     }
-    const peeked = peekLimitReasonMap();
+    const peeked = peekLimitReasonMap({ allowStale: true });
     if (peeked) setLimitReasonMap(peeked as LimitReasonMap);
-    let cancelled = false;
-    void getLimitReasonMap()
-      .then((map) => {
-        if (!cancelled) setLimitReasonMap(map as LimitReasonMap);
-      })
-      .catch((err) => {
-        console.warn('[QuotesMarket] limit reason pool failed', err);
-        if (!cancelled && !peeked) setLimitReasonMap({});
-      });
-    return () => {
-      cancelled = true;
-    };
+    const unsub = subscribeLimitReasonMap((map) => {
+      setLimitReasonMap(map as LimitReasonMap);
+    });
+    void getLimitReasonMap().catch((err) => {
+      console.warn('[QuotesMarket] limit reason pool failed', err);
+      if (!peeked) setLimitReasonMap({});
+    });
+    return unsub;
     // softVersion 不重拉原因列：行情 softReload 会反复取消/重试，叠加上游跌停超时会到几十秒
   }, [market]);
 
@@ -2705,9 +2797,19 @@ export function QuotesMarket() {
     void loadMarket(market, true, d);
   };
 
+  const pickMarket = (next: MarketId) => {
+    selectMarket(next);
+    setMarketSheetOpen(false);
+    setMoreMenuOpen(false);
+  };
+
   return (
-    <div className={`${styles.page}${pageFullscreen ? ` ${styles.pageFullscreen}` : ''}`}>
-      {!pageFullscreen && (
+    <div
+      className={`${styles.page}${pageFullscreen ? ` ${styles.pageFullscreen}` : ''}${
+        isCompact ? ` ${styles.pageCompact}` : ''
+      }`}
+    >
+      {!pageFullscreen && !isCompact && (
         <aside className={styles.sidebar}>
           <div className={styles.sidebarHeader}>
             <h3>行情分类</h3>
@@ -2754,6 +2856,39 @@ export function QuotesMarket() {
       )}
 
       <div className={styles.main}>
+        {!pageFullscreen && isCompact && (
+          <div className={styles.compactMarketBar}>
+            <button
+              type="button"
+              className={styles.compactMarketBtn}
+              onClick={() => {
+                setMoreMenuOpen(false);
+                setMarketSheetOpen(true);
+              }}
+              aria-haspopup="dialog"
+              aria-expanded={marketSheetOpen}
+            >
+              <span>{activeLabel}</span>
+              <span className={styles.compactCaret} aria-hidden>
+                ▾
+              </span>
+            </button>
+            <div className={styles.compactQuickChips}>
+              {COMPACT_QUICK_MARKETS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`${styles.compactChip} ${
+                    market === item.id ? styles.compactChipActive : ''
+                  }`}
+                  onClick={() => pickMarket(item.id)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {pageFullscreen && (
           <div className={styles.fullscreenBar}>
             <div className={styles.fullscreenBarLeft}>
@@ -2772,14 +2907,14 @@ export function QuotesMarket() {
           </div>
         )}
         <Card
-          title={pageFullscreen ? undefined : `${activeLabel}行情`}
+          title={pageFullscreen || isCompact ? undefined : `${activeLabel}行情`}
           padding="sm"
           className={pageFullscreen ? styles.fullscreenCard : undefined}
           extra={
             pageFullscreen ? undefined : (
             <div className={styles.toolbar}>
               {showTradeDate && (
-                <div className={styles.tradeDateBox}>
+                <div className={`${styles.tradeDateBox} ${styles.desktopOnlyTool}`}>
                   <input
                     className={styles.tradeDateInput}
                     value={tradeDateInput}
@@ -2809,7 +2944,7 @@ export function QuotesMarket() {
               {renderConceptFilterBar()}
               <button
                 type="button"
-                className={styles.refreshBtn}
+                className={`${styles.refreshBtn} ${styles.desktopOnlyTool}`}
                 onClick={openMultipanelFromPage}
                 disabled={loading || pageRows.length === 0 || tableKind !== 'quote'}
                 title="用当前筛选列表打开多面板（超出一屏可翻页）"
@@ -2820,7 +2955,7 @@ export function QuotesMarket() {
               {canSyncNode && (
                 <button
                   type="button"
-                  className={styles.refreshBtn}
+                  className={`${styles.refreshBtn} ${styles.desktopOnlyTool}`}
                   onClick={() => void handleSyncNode()}
                   disabled={nodeSyncing}
                   title="后台同步本节点（进度见顶栏，不打断浏览）"
@@ -2830,7 +2965,7 @@ export function QuotesMarket() {
                 </button>
               )}
               {klineBulkMarket && (
-                <>
+                <span className={styles.desktopOnlyTool}>
                   <button
                     type="button"
                     className={styles.refreshBtn}
@@ -2862,7 +2997,7 @@ export function QuotesMarket() {
                       取消入库
                     </button>
                   )}
-                </>
+                </span>
               )}
               <button
                 type="button"
@@ -2875,11 +3010,13 @@ export function QuotesMarket() {
                   size={14}
                   className={loading || pageLoading ? styles.spin : undefined}
                 />
-                刷新
+                <span className={styles.desktopOnlyLabel}>刷新</span>
               </button>
               <button
                 type="button"
-                className={`${styles.refreshBtn} ${showColumnPanel ? styles.refreshBtnActive : ''}`}
+                className={`${styles.refreshBtn} ${styles.desktopOnlyTool} ${
+                  showColumnPanel ? styles.refreshBtnActive : ''
+                }`}
                 onClick={() => setShowColumnPanel((prev) => !prev)}
                 disabled={!baseColumns.length}
                 title="自定义当前市场表格列（显隐 / 顺序）"
@@ -2889,17 +3026,137 @@ export function QuotesMarket() {
               </button>
               <button
                 type="button"
-                className={styles.refreshBtn}
+                className={`${styles.refreshBtn} ${styles.desktopOnlyTool}`}
                 onClick={() => setPageFullscreen(true)}
                 title="页面全屏：只显示表格"
               >
                 <Maximize2 size={14} />
                 全屏
               </button>
-              <span className={styles.count}>共 {sorted.length} 条</span>
+              <div
+                className={`${styles.moreMenuWrap} ${styles.compactOnlyTool}`}
+                ref={moreMenuWrapRef}
+              >
+                <button
+                  type="button"
+                  className={`${styles.refreshBtn} ${moreMenuOpen ? styles.refreshBtnActive : ''}`}
+                  onClick={() => {
+                    setMarketSheetOpen(false);
+                    setMoreMenuOpen((v) => !v);
+                  }}
+                  aria-haspopup="menu"
+                  aria-expanded={moreMenuOpen}
+                  title="更多"
+                >
+                  <MoreHorizontal size={14} />
+                </button>
+                {moreMenuOpen && (
+                  <div className={styles.moreMenu} role="menu">
+                    {showTradeDate && (
+                      <div className={styles.moreMenuTradeDate}>
+                        <input
+                          className={styles.tradeDateInput}
+                          value={tradeDateInput}
+                          onChange={(e) => setTradeDateInput(e.target.value)}
+                          placeholder="YYYYMMDD"
+                        />
+                        <button
+                          type="button"
+                          className={styles.refreshBtn}
+                          onClick={() => {
+                            applyTradeDate();
+                            setMoreMenuOpen(false);
+                          }}
+                          disabled={loading}
+                        >
+                          应用日期
+                        </button>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      className={styles.moreMenuItem}
+                      role="menuitem"
+                      disabled={loading || pageRows.length === 0 || tableKind !== 'quote'}
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        openMultipanelFromPage();
+                      }}
+                    >
+                      多面板
+                    </button>
+                    {canSyncNode && (
+                      <button
+                        type="button"
+                        className={styles.moreMenuItem}
+                        role="menuitem"
+                        disabled={nodeSyncing}
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          void handleSyncNode();
+                        }}
+                      >
+                        同步本节点
+                      </button>
+                    )}
+                    {klineBulkMarket && (
+                      <button
+                        type="button"
+                        className={styles.moreMenuItem}
+                        role="menuitem"
+                        disabled={Boolean(klineBulk?.active)}
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          void handleKlineBulkSync();
+                        }}
+                      >
+                        {klineBulkMarket === 'us' ? '美股精选日K' : '日K全量入库'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={styles.moreMenuItem}
+                      role="menuitem"
+                      disabled={!baseColumns.length}
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setShowColumnPanel((prev) => !prev);
+                      }}
+                    >
+                      列设置
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.moreMenuItem}
+                      role="menuitem"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setPageFullscreen(true);
+                      }}
+                    >
+                      全屏
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.moreMenuItem}
+                      role="menuitem"
+                      disabled={nodeSyncing || marketLane === 'placeholder'}
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        void handleSyncCurrentLane();
+                      }}
+                    >
+                      同步本轨
+                    </button>
+                  </div>
+                )}
+              </div>
+              <span className={`${styles.count} ${styles.desktopOnlyTool}`}>
+                共 {sorted.length} 条
+              </span>
               {klineBulkMarket && klineBulk && (klineBulk.active || klineBulk.done > 0) && (
                 <span
-                  className={styles.cacheHint}
+                  className={`${styles.cacheHint} ${styles.desktopOnlyTool}`}
                   title={klineBulk.message || '日K入库'}
                 >
                   {klineBulk.active
@@ -2910,7 +3167,7 @@ export function QuotesMarket() {
               )}
               {cacheMeta && (
                 <span
-                  className={styles.cacheHint}
+                  className={`${styles.cacheHint} ${styles.desktopOnlyTool}`}
                   title={`模式 ${settings.cacheMode || 'balanced'} · 源 ${cacheMeta.source || '--'} · ${LANE_META[marketLane].title}`}
                 >
                   {nodeSyncing
@@ -3120,8 +3377,12 @@ export function QuotesMarket() {
                                   className={`${
                                     col.align === 'left' ? styles.left : styles.right
                                   } ${styles.chartHoverCell}`}
-                                  onMouseEnter={(e) => showChartPreview(row, e.currentTarget)}
-                                  onMouseLeave={scheduleHideChartPreview}
+                                  onMouseEnter={
+                                    isCompact
+                                      ? undefined
+                                      : (e) => showChartPreview(row, e.currentTarget)
+                                  }
+                                  onMouseLeave={isCompact ? undefined : scheduleHideChartPreview}
                                 >
                                   {formatCell(col.key, row)}
                                 </td>
@@ -3198,7 +3459,69 @@ export function QuotesMarket() {
         </Card>
       </div>
 
+      {marketSheetOpen &&
+        createPortal(
+          <div
+            className={styles.marketSheetMask}
+            role="presentation"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setMarketSheetOpen(false);
+            }}
+          >
+            <div className={styles.marketSheet} role="dialog" aria-label="选择行情分类">
+              <div className={styles.marketSheetHd}>
+                <span>选择市场</span>
+                <button
+                  type="button"
+                  className={styles.marketSheetClose}
+                  onClick={() => setMarketSheetOpen(false)}
+                  aria-label="关闭"
+                >
+                  ×
+                </button>
+              </div>
+              <div className={styles.compactQuickChips}>
+                {COMPACT_QUICK_MARKETS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`${styles.compactChip} ${
+                      market === item.id ? styles.compactChipActive : ''
+                    }`}
+                    onClick={() => pickMarket(item.id)}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+              <div className={styles.marketSheetBody}>
+                {navTree.map((g) => (
+                  <div key={g.id} className={styles.marketSheetGroup}>
+                    <div className={styles.marketSheetGroupLabel}>{g.label}</div>
+                    <div className={styles.marketSheetItems}>
+                      {(g.children || []).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          className={`${styles.marketSheetItem} ${
+                            market === m.id ? styles.marketSheetItemActive : ''
+                          }`}
+                          onClick={() => pickMarket(m.id)}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
       {chartPreview &&
+        !isCompact &&
         createPortal(
           <div
             className={styles.chartPreview}

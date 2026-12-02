@@ -690,6 +690,19 @@ a.zt-peer-code.zt-peer-link:hover {
   }
 }
 
+/* 竖屏紧凑：侧栏几乎全宽，避免半露图半露栏 */
+html.kline-compact .main-split[data-side-open="1"] .side-panel {
+  width: 100vw;
+  max-width: 100vw;
+  min-width: 100%;
+  box-shadow: none;
+}
+html.kline-compact .side-icon-btn {
+  width: 36px;
+  height: 36px;
+  font-size: 20px;
+}
+
 .ai-report-tip {
   position: absolute;
   z-index: 45;

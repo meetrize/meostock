@@ -386,6 +386,9 @@ export class ChartPanel {
         period: this.period,
         // 名称/代码浮在图上：MA 行从 candle.tooltip.offsetTop 起画，需让出浮层高度
         multipanelChrome: true,
+        narrowYAxis:
+          typeof document !== "undefined" &&
+          document.documentElement.classList.contains("kline-narrow-y"),
       })
     );
     applyYAxisOptions(this.chart, this.settings);

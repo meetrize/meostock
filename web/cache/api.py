@@ -307,6 +307,10 @@ def cache_snapshot(
     force: int = Query(0, description="1=强制同步"),
     mode: str | None = Query(None, description="可选覆盖全局模式"),
     codes: str | None = Query(None, description="逗号分隔，过滤 code/kline_symbol"),
+    slim: int = Query(
+        1,
+        description="1=列表瘦身（省略 null 与多余字段，默认）；0=完整字段",
+    ),
 ) -> JSONResponse:
     if not _ENABLED:
         return JSONResponse({"ok": False, "error": "quote cache disabled"}, status_code=503)
@@ -315,12 +319,17 @@ def cache_snapshot(
     active_mode = normalize_mode(mode) if mode else models.get_mode()
     quote_source = models.get_quote_source()
     code_list = _parse_codes(codes)
+    use_slim = bool(slim)
     models.set_config("last_market", market)
 
     meta = models.get_market_meta(market)
     # 用 row_count 判断是否有缓存，避免为 need_sync 再全表读一遍
     has_cache = models.snapshot_row_count(market) > 0
-    items = models.read_snapshot(market, codes=code_list) if code_list else models.read_snapshot(market)
+    items = (
+        models.read_snapshot(market, codes=code_list, slim=use_slim)
+        if code_list
+        else models.read_snapshot(market, slim=use_slim)
+    )
     now = time.time()
     as_of = float(meta["snapshot_as_of"]) if meta and meta.get("snapshot_as_of") else None
     synced_at = float(meta["snapshot_synced_at"]) if meta and meta.get("snapshot_synced_at") else None
@@ -351,7 +360,11 @@ def cache_snapshot(
         stale = True
         syncing = is_syncing(market) or (meta or {}).get("sync_state") == "running"
         source = (meta or {}).get("source")
-        items = models.read_snapshot(market, codes=code_list) if code_list else models.read_snapshot(market)
+        items = (
+            models.read_snapshot(market, codes=code_list, slim=use_slim)
+            if code_list
+            else models.read_snapshot(market, slim=use_slim)
+        )
         if not items and not syncing:
             if quote_source == "local":
                 return JSONResponse(

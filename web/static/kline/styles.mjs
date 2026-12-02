@@ -78,19 +78,37 @@ export function activeMaParams(maParams) {
  */
 const MULTIPANEL_CHROME_TOOLTIP_TOP = 42;
 
+/** 竖屏两行顶栏：窄宽或竖屏平板 */
+export const COMPACT_CHROME_MQ =
+  "(max-width: 719px), ((orientation: portrait) and (max-width: 900px))";
+/** 手机横竖屏均收窄 Y 轴 */
+export const NARROW_Y_MQ = "(max-width: 900px)";
+
+export function viewportWantsNarrowYAxis() {
+  if (typeof document === "undefined") return false;
+  return document.documentElement.classList.contains("kline-narrow-y");
+}
+
 /**
  * @param {object} opts
  * @param {object} opts.settings
  * @param {string} opts.period
  * @param {boolean} [opts.multipanelChrome]  图上浮层标题，下移 MA
+ * @param {boolean} [opts.narrowYAxis]  竖屏/窄屏固定窄 Y 轴宽
  */
-export function buildChartStyles({ settings, period, multipanelChrome = false } = {}) {
+export function buildChartStyles({
+  settings,
+  period,
+  multipanelChrome = false,
+  narrowYAxis = false,
+} = {}) {
   const s = { ...DEFAULT_SETTINGS, ...(settings || {}) };
   const up = "#F92855";
   const down = "#2DC08E";
   const upA = "rgba(249, 40, 85, 0.7)";
   const downA = "rgba(45, 192, 142, 0.7)";
   const hideY = !!s.hideYAxis;
+  const narrow = !!narrowYAxis || viewportWantsNarrowYAxis();
   const tipTop = multipanelChrome ? MULTIPANEL_CHROME_TOOLTIP_TOP : 6;
   return {
     grid: {
@@ -101,14 +119,18 @@ export function buildChartStyles({ settings, period, multipanelChrome = false } 
     // size:0 才能把轴占位清掉，K 线水平铺满（仅 show:false 时 last/十字线价签仍占宽）
     yAxis: {
       show: !hideY,
-      size: hideY ? 0 : "auto",
+      size: hideY ? 0 : narrow ? 40 : "auto",
       axisLine: { show: !hideY },
       tickLine: { show: !hideY },
-      tickText: { show: !hideY },
+      tickText: {
+        show: !hideY,
+        size: !hideY && narrow ? 10 : 12,
+      },
     },
+    // 隐藏 Y 轴时仍显示十字线价签，便于读价
     crosshair: {
       horizontal: {
-        text: { show: !hideY },
+        text: { show: true },
       },
     },
     candle: {

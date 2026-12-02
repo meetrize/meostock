@@ -552,10 +552,14 @@ def pad_snapshot_with_seeds(
     return list(by_code.values())
 
 
+_SLIM_KEEP_ALWAYS = frozenset({"code", "name", "klineSymbol", "quoteReady"})
+
+
 def read_snapshot(
     market: str,
     *,
     codes: list[str] | None = None,
+    slim: bool = False,
 ) -> list[dict[str, Any]]:
     conn = get_conn()
     wanted: set[str] = set()
@@ -588,7 +592,7 @@ def read_snapshot(
 
     out: list[dict[str, Any]] = []
     for r in rows:
-        out.append(row_to_quote_item(dict(r)))
+        out.append(row_to_quote_item(dict(r), slim=slim))
     if not codes:
         return out
 
@@ -607,7 +611,7 @@ def read_snapshot(
     return filtered
 
 
-def row_to_quote_item(r: dict[str, Any]) -> dict[str, Any]:
+def row_to_quote_item(r: dict[str, Any], *, slim: bool = False) -> dict[str, Any]:
     item: dict[str, Any] = {
         "code": r.get("code"),
         "name": r.get("name") or "",
@@ -631,8 +635,18 @@ def row_to_quote_item(r: dict[str, Any]) -> dict[str, Any]:
         "amplitude": r.get("amplitude"),
     }
     for api_key, col in _OPTIONAL_FIELDS:
-        item[api_key] = r.get(col)
-    return item
+        val = r.get(col)
+        if slim and val is None:
+            continue
+        item[api_key] = val
+    if not slim:
+        return item
+    # 列表页：丢掉 null，显著缩小 us/hk 全市场 JSON（可从 ~10MB 降到数 MB）
+    return {
+        k: v
+        for k, v in item.items()
+        if k in _SLIM_KEEP_ALWAYS or v is not None
+    }
 
 
 def clear_market(market: str | None, what: str = "snapshot") -> None:

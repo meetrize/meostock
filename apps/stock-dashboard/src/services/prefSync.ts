@@ -1,10 +1,17 @@
 /**
  * 登录后配置同步：localStorage 镜像 + 防抖推送 + 登录拉取合并
+ *
+ * 自选 watchlist.groups：拉取时与本地做并集，避免「刚加入尚未上传 → 刷新被旧云端覆盖」丢票
  */
 
 import { fetchPrefs, importPrefs, putPrefs, type PrefItem } from './userPrefs';
+import {
+  mergeWatchlistGroups,
+  watchlistGroupsEqual,
+} from './watchlistMerge';
 
 const NAMESPACE = 'dashboard';
+const WATCHLIST_GROUPS_KEY = 'watchlist.groups';
 
 /** 与用户绑定的 key 前缀 / 精确匹配 */
 const SYNC_PREFIXES = [
@@ -119,15 +126,22 @@ export function noteLocalWrite(key: string, value?: unknown): void {
     }
   }
   pending.set(key, v);
-  scheduleFlush();
+  // 自选缩短防抖，降低「加完立刻刷新」尚未上传的概率
+  scheduleFlush(key.startsWith('watchlist.') ? 120 : 600);
 }
 
-function scheduleFlush() {
+function scheduleFlush(delayMs = 600) {
   if (debounceTimer != null) window.clearTimeout(debounceTimer);
   debounceTimer = window.setTimeout(() => {
     debounceTimer = null;
     void flushPending();
-  }, 600);
+  }, delayMs);
+}
+
+function resolveWatchlistConflict(localValue: unknown, remoteValue: unknown): unknown {
+  const merged = mergeWatchlistGroups(localValue, remoteValue);
+  applyPrefToLocal(WATCHLIST_GROUPS_KEY, merged);
+  return merged;
 }
 
 export async function flushPending(): Promise<void> {
@@ -140,11 +154,21 @@ export async function flushPending(): Promise<void> {
   pending.clear();
   try {
     const results = await putPrefs(NAMESPACE, items);
+    let requeueWatchlist: unknown | undefined;
     for (const item of results) {
       if (typeof item.rev === 'number') revMap.set(item.key, item.rev);
       if (item.conflict && item.value !== undefined) {
-        applyPrefToLocal(item.key, item.value);
+        if (item.key === WATCHLIST_GROUPS_KEY) {
+          const ours = items.find((it) => it.key === WATCHLIST_GROUPS_KEY)?.value;
+          requeueWatchlist = resolveWatchlistConflict(ours, item.value);
+        } else {
+          applyPrefToLocal(item.key, item.value);
+        }
       }
+    }
+    if (requeueWatchlist !== undefined) {
+      pending.set(WATCHLIST_GROUPS_KEY, requeueWatchlist);
+      scheduleFlush(200);
     }
     lastSyncedAt = Date.now();
     emit();
@@ -174,15 +198,55 @@ export function setPrefSyncLoggedIn(active: boolean): void {
 export async function pullAndMergePrefs(): Promise<string[]> {
   const { items } = await fetchPrefs(NAMESPACE);
   const written: string[] = [];
+  let watchlistNeedsPush = false;
+
   for (const item of items) {
     if (!item.key || !isSyncableKey(item.key)) continue;
+
+    if (item.key === WATCHLIST_GROUPS_KEY) {
+      let localValue: unknown = null;
+      try {
+        localValue = parseStoredRaw(localStorage.getItem(WATCHLIST_GROUPS_KEY));
+      } catch {
+        localValue = null;
+      }
+      const merged = mergeWatchlistGroups(localValue, item.value);
+      applyPrefToLocal(item.key, merged);
+      if (typeof item.rev === 'number') revMap.set(item.key, item.rev);
+      if (!watchlistGroupsEqual(merged, item.value)) {
+        pending.set(WATCHLIST_GROUPS_KEY, merged);
+        watchlistNeedsPush = true;
+      }
+      written.push(item.key);
+      continue;
+    }
+
     applyPrefToLocal(item.key, item.value);
     if (typeof item.rev === 'number') revMap.set(item.key, item.rev);
     written.push(item.key);
   }
+
+  if (watchlistNeedsPush) scheduleFlush(120);
   lastSyncedAt = Date.now();
   emit();
   return written;
+}
+
+/** 离开页面前尽量把待推送的自选刷上去 */
+function flushOnPageHide(): void {
+  if (!loggedIn || pending.size === 0) return;
+  if (debounceTimer != null) {
+    window.clearTimeout(debounceTimer);
+    debounceTimer = null;
+  }
+  void flushPending();
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', flushOnPageHide);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushOnPageHide();
+  });
 }
 
 export function collectLocalSnapshot(): PrefItem[] {

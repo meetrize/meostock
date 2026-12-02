@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>K线演示 · stock-sdk + KLineChart</title>
   <script src="/static/klinecharts.min.js"></script>
-  <link rel="stylesheet" href="/static/kline-side.css?v=20261130b" />
+  <link rel="stylesheet" href="/static/kline-side.css?v=20260302c" />
   <style>
     :root,
     html[data-theme="light"] {
@@ -237,10 +237,173 @@
     .tb-dropdown-item:hover { background: var(--btn-active-bg); }
     .tb-dropdown-item.muted { color: var(--muted); font-size: 12px; cursor: default; }
     .tb-dropdown-item.muted:hover { background: transparent; }
+    .tb-dropdown-item.active {
+      color: var(--accent);
+      font-weight: 650;
+      background: var(--btn-active-bg);
+    }
+    a.tb-dropdown-item {
+      text-decoration: none;
+      box-sizing: border-box;
+    }
     .tb-dropdown-sep {
       height: 1px;
       margin: 4px 0;
       background: var(--line);
+    }
+    .tb-dropdown-label {
+      padding: 6px 14px 2px;
+      font-size: 11px;
+      color: var(--muted);
+      letter-spacing: 0.02em;
+    }
+    .tb-period-compact,
+    .tb-desktop-only-tool,
+    #moreMenuWrap {
+      display: none;
+    }
+    .tb-period-btn {
+      min-width: 64px;
+      font-family: var(--mono);
+      font-weight: 650;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .tb-period-btn .caret {
+      font-size: 10px;
+      opacity: 0.7;
+    }
+    .tb-tool,
+    .tb-periods button,
+    .tb-period-btn {
+      touch-action: manipulation;
+    }
+
+    /* 竖屏紧凑壳：两行顶栏 */
+    html.kline-compact .toolbar {
+      flex-wrap: wrap;
+      align-items: center;
+      overflow-x: hidden;
+      white-space: normal;
+      gap: 4px 6px;
+      padding: 6px 8px;
+      min-height: 0;
+    }
+    html.kline-compact .tb-quote {
+      width: 100%;
+      order: 1;
+      border-right: none;
+      padding-right: 0;
+      margin-right: 0;
+      gap: 6px;
+    }
+    html.kline-compact .tb-name { max-width: 72px; font-size: 13px; }
+    html.kline-compact #symbol { width: 68px; }
+    html.kline-compact .tb-quote #btnPasteResolve { display: none; }
+    html.kline-compact .tb-periods,
+    html.kline-compact .tb-actions { display: none; }
+    html.kline-compact .tb-tools {
+      order: 2;
+      width: 100%;
+      margin-left: 0;
+      justify-content: flex-start;
+      gap: 4px;
+    }
+    html.kline-compact .tb-period-compact { display: inline-flex; }
+    html.kline-compact #moreMenuWrap { display: inline-flex; }
+    html.kline-compact .tb-desktop-only-tool { display: none !important; }
+    /* 竖屏从「更多」打开扩展时，父级仍可挂 fixed 下拉 */
+    html.kline-compact #extMenuWrap.open {
+      display: block !important;
+      position: fixed;
+      left: 0;
+      top: 0;
+      width: 0;
+      height: 0;
+      margin: 0;
+      padding: 0;
+      overflow: visible;
+      z-index: 2001;
+      pointer-events: none;
+    }
+    html.kline-compact #extMenuWrap.open .tb-dropdown {
+      pointer-events: auto;
+    }
+    html.kline-compact .tb-tool {
+      min-height: 36px;
+      min-width: 36px;
+      padding: 0 10px;
+    }
+    html.kline-compact .tb-tools { margin-left: 0; }
+    html.kline-compact .overlay-bar { order: 3; border-bottom: none; border-top: 1px solid var(--line); }
+    html.kline-compact .main-split { order: 2; }
+    html.kline-compact .toolbar { order: 1; }
+    html.kline-compact .overlay-adjust {
+      gap: 8px;
+      padding: 6px 10px 8px;
+    }
+
+    /* 周期底部 sheet */
+    .period-sheet-mask {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 2100;
+      background: var(--modal-mask);
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .period-sheet-mask.show { display: flex; }
+    .period-sheet {
+      width: 100%;
+      max-width: 560px;
+      background: var(--modal-bg);
+      border-radius: 14px 14px 0 0;
+      border: 1px solid var(--line);
+      border-bottom: none;
+      padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+      box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.18);
+    }
+    .period-sheet-hd {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      font-size: 13px;
+      font-weight: 650;
+      color: var(--text);
+    }
+    .period-sheet-hd button {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 20px;
+      line-height: 1;
+      padding: 4px 8px;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .period-sheet-list {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+    .period-sheet-list button {
+      height: 44px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--btn-bg);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 14px;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .period-sheet-list button.active {
+      color: var(--accent);
+      border-color: var(--accent);
+      background: var(--btn-active-bg);
+      font-weight: 650;
     }
     .ext-hint {
       margin: 0 0 12px;
@@ -1115,7 +1278,7 @@
 </head>
 <body>
   <div class="app">
-    <header class="toolbar">
+    <header class="toolbar" id="toolbar">
       <div class="tb-quote">
         <span class="tb-name" id="stockName" title="股票名称">--</span>
         <input id="symbol" type="text" value="600036" maxlength="32" placeholder="代码" title="输入代码后回车查询" />
@@ -1146,21 +1309,12 @@
         </button>
       </div>
       <div class="tb-tools">
-        <a class="tb-tool" href="/dashboard/" target="_blank" rel="noopener" title="打开股票看板（stock-dashboard）">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></svg>
-          <span class="label">看板</span>
-        </a>
-        <div class="tb-tool-wrap" id="extMenuWrap">
-          <button type="button" class="tb-tool" id="btnExt" title="扩展链接" aria-haspopup="menu" aria-expanded="false">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>
-            <span class="label">扩展</span>
+        <div class="tb-tool-wrap tb-period-compact" id="periodCompactWrap">
+          <button type="button" class="tb-tool tb-period-btn" id="btnPeriodCompact" title="切换周期" aria-haspopup="dialog" aria-expanded="false">
+            <span id="periodCompactLabel">1D</span>
+            <span class="caret" aria-hidden="true">▾</span>
           </button>
-          <div class="tb-dropdown" id="extDropdown" role="menu"></div>
         </div>
-        <button type="button" class="tb-tool" id="btnCompare" title="比较商品">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
-          <span class="label">比较</span>
-        </button>
         <button type="button" class="tb-tool" id="btnIndicator" title="指标">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18h16v2H4v-2zm2.5-3.5 3-3 2.5 2.5L18 8l1.5 1.5-7.5 7.5-2.5-2.5-2 2z"/></svg>
           <span class="label">指标</span>
@@ -1169,16 +1323,68 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.63-.94l-.36-2.54A.49.49 0 0 0 13.9 2h-3.8a.49.49 0 0 0-.49.42l-.36 2.54c-.59.22-1.14.53-1.63.94l-2.39-.96a.49.49 0 0 0-.59.22L2.72 8.48a.49.49 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.3.59.22l2.39-.96c.49.41 1.04.72 1.63.94l.36 2.54c.05.24.25.42.49.42h3.8c.24 0 .44-.18.49-.42l.36-2.54c.59-.22 1.14-.53 1.63-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8a3.5 3.5 0 0 1 0 7.5z"/></svg>
           <span class="label">设置</span>
         </button>
-        <button type="button" class="tb-tool" id="btnTheme" title="配色">
+        <div class="tb-tool-wrap" id="moreMenuWrap">
+          <button type="button" class="tb-tool" id="btnMore" title="更多" aria-haspopup="menu" aria-expanded="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg>
+            <span class="label">更多</span>
+          </button>
+          <div class="tb-dropdown" id="moreDropdown" role="menu">
+            <div class="tb-dropdown-label">数据</div>
+            <button type="button" class="tb-dropdown-item" role="menuitem" data-more-act="history">加载历史</button>
+            <button type="button" class="tb-dropdown-item" role="menuitem" data-more-act="paste">批量解析</button>
+            <div class="tb-dropdown-sep"></div>
+            <div class="tb-dropdown-label">分析</div>
+            <button type="button" class="tb-dropdown-item" role="menuitem" data-more-act="compare">比较商品</button>
+            <button type="button" class="tb-dropdown-item" role="menuitem" data-more-act="ext">扩展链接</button>
+            <div class="tb-dropdown-sep"></div>
+            <div class="tb-dropdown-label">系统</div>
+            <button type="button" class="tb-dropdown-item" role="menuitem" data-more-act="theme">切换配色</button>
+            <a class="tb-dropdown-item" role="menuitem" href="/dashboard/" target="_blank" rel="noopener" data-more-act="dashboard">打开看板</a>
+            <a class="tb-dropdown-item" role="menuitem" href="/dashboard/settings" data-more-act="auth">账号设置</a>
+          </div>
+        </div>
+        <a class="tb-tool tb-desktop-only-tool" href="/dashboard/" target="_blank" rel="noopener" title="打开股票看板（stock-dashboard）">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></svg>
+          <span class="label">看板</span>
+        </a>
+        <div class="tb-tool-wrap tb-desktop-only-tool" id="extMenuWrap">
+          <button type="button" class="tb-tool" id="btnExt" title="扩展链接" aria-haspopup="menu" aria-expanded="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>
+            <span class="label">扩展</span>
+          </button>
+          <div class="tb-dropdown" id="extDropdown" role="menu"></div>
+        </div>
+        <button type="button" class="tb-tool tb-desktop-only-tool" id="btnCompare" title="比较商品">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+          <span class="label">比较</span>
+        </button>
+        <button type="button" class="tb-tool tb-desktop-only-tool" id="btnTheme" title="配色">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c.55 0 1-.45 1-1 0-.26-.1-.51-.28-.7a.99.99 0 0 1-.72-.98c0-.55.45-1 1-1H16a5 5 0 0 0 0-10h-.17C14.72 4.08 13.43 3 12 3zm-5.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg>
           <span class="label">配色</span>
         </button>
-        <a class="tb-tool" id="btnAuth" href="/dashboard/settings" title="账号（看板设置）" style="text-decoration:none">
+        <a class="tb-tool tb-desktop-only-tool" id="btnAuth" href="/dashboard/settings" title="账号（看板设置）" style="text-decoration:none">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-4.42 0-8 2.24-8 5v1h16v-1c0-2.76-3.58-5-8-5z"/></svg>
           <span class="label" id="btnAuthLabel">账号</span>
         </a>
       </div>
     </header>
+    <div class="period-sheet-mask" id="periodSheetMask" aria-hidden="true">
+      <div class="period-sheet" role="dialog" aria-label="选择周期">
+        <div class="period-sheet-hd">
+          <span>选择周期</span>
+          <button type="button" id="periodSheetClose" title="关闭" aria-label="关闭">×</button>
+        </div>
+        <div class="period-sheet-list" id="periodSheetList">
+          <button type="button" data-period="fs">分时</button>
+          <button type="button" data-period="1m">1m</button>
+          <button type="button" data-period="5m">5m</button>
+          <button type="button" data-period="15m">15m</button>
+          <button type="button" data-period="1h">1H</button>
+          <button type="button" data-period="1d" class="active">1D</button>
+          <button type="button" data-period="1w">1W</button>
+        </div>
+      </div>
+    </div>
     <div class="overlay-bar" id="overlayBar">
       <div class="overlay-chips" id="overlayChips"></div>
       <div class="overlay-adjust" id="overlayAdjust">
@@ -1427,6 +1633,10 @@
           <div class="setting-item">
             <span>网格线显示</span>
             <label class="switch"><input type="checkbox" id="setGrid" /><span class="slider"></span></label>
+          </div>
+          <div class="setting-item">
+            <span>隐藏价格轴</span>
+            <label class="switch"><input type="checkbox" id="setHideYAxis" /><span class="slider"></span></label>
           </div>
           <div class="setting-item">
             <span>缓存模式</span>
@@ -2759,6 +2969,8 @@
       axisType: "normal",
       axisReverse: false,
       grid: true,
+      /** 隐藏右侧价格轴（十字线价签仍可读价） */
+      hideYAxis: false,
       /** false=实时 K 线（默认）；true=只读本地缓存 */
       cacheMode: false,
       /** 实时轮询秒数；0=关闭。默认 15 */
@@ -2931,6 +3143,7 @@
           const merged = { ...DEFAULT_SETTINGS, ...raw };
           merged.refreshInterval = normalizeRefreshInterval(merged.refreshInterval);
           merged.cacheMode = !!merged.cacheMode;
+          merged.hideYAxis = !!merged.hideYAxis;
           return merged;
         }
       } catch (_) {}
@@ -3050,7 +3263,8 @@
     }
 
     function positionExtDropdown() {
-      const btn = document.getElementById("btnExt");
+      const compact = document.documentElement.classList.contains("kline-compact");
+      const btn = document.getElementById(compact ? "btnMore" : "btnExt") || document.getElementById("btnExt");
       const menu = document.getElementById("extDropdown");
       if (!btn || !menu) return;
       const rect = btn.getBoundingClientRect();
@@ -3303,6 +3517,40 @@
       return { features: buildFeatures(!!indicator.visible) };
     }
 
+    const COMPACT_CHROME_MQ =
+      "(max-width: 719px), ((orientation: portrait) and (max-width: 900px))";
+    const NARROW_Y_MQ = "(max-width: 900px)";
+    const PERIOD_LABELS = {
+      fs: "分时",
+      "1m": "1m",
+      "5m": "5m",
+      "15m": "15m",
+      "1h": "1H",
+      "1d": "1D",
+      "1w": "1W",
+    };
+
+    function syncViewportModeClasses() {
+      const compact = window.matchMedia(COMPACT_CHROME_MQ).matches;
+      const narrowY = window.matchMedia(NARROW_Y_MQ).matches;
+      const root = document.documentElement;
+      const wasNarrow = root.classList.contains("kline-narrow-y");
+      root.classList.toggle("kline-compact", compact);
+      root.classList.toggle("kline-narrow-y", narrowY);
+      if (!compact) {
+        closePeriodSheet();
+        closeMoreDropdown();
+      }
+      if (chart && wasNarrow !== narrowY) {
+        applyChartSettings();
+        requestAnimationFrame(() => {
+          try {
+            chart.resize();
+          } catch (_) {}
+        });
+      }
+    }
+
     function chartStyles() {
       const s = chartSettings;
       // A股习惯：红涨绿跌
@@ -3310,11 +3558,29 @@
       const down = "#2DC08E";
       const upA = "rgba(249, 40, 85, 0.7)";
       const downA = "rgba(45, 192, 142, 0.7)";
+      const hideY = !!s.hideYAxis;
+      const narrowY = document.documentElement.classList.contains("kline-narrow-y");
       return {
         grid: {
           show: !!s.grid,
           horizontal: { show: !!s.grid },
           vertical: { show: !!s.grid },
+        },
+        yAxis: {
+          show: !hideY,
+          size: hideY ? 0 : narrowY ? 40 : "auto",
+          axisLine: { show: !hideY },
+          tickLine: { show: !hideY },
+          tickText: {
+            show: !hideY,
+            size: !hideY && narrowY ? 10 : 12,
+          },
+        },
+        // 隐藏轴时仍保留十字线价签，便于读价
+        crosshair: {
+          horizontal: {
+            text: { show: true },
+          },
         },
         candle: {
           // 分时强制面积图；其它周期用设置里的蜡烛类型
@@ -3399,6 +3665,11 @@
       if (!chart) return;
       chart.setStyles(chartStyles());
       applyYAxisOptions();
+      requestAnimationFrame(() => {
+        try {
+          chart.resize();
+        } catch (_) {}
+      });
     }
 
     function normalizeRefreshInterval(v) {
@@ -3418,6 +3689,7 @@
       document.getElementById("setAxisType").value = s.axisType;
       document.getElementById("setAxisReverse").checked = !!s.axisReverse;
       document.getElementById("setGrid").checked = !!s.grid;
+      document.getElementById("setHideYAxis").checked = !!s.hideYAxis;
       document.getElementById("setCacheMode").checked = !!s.cacheMode;
       document.getElementById("setRefreshInterval").value = String(
         normalizeRefreshInterval(s.refreshInterval)
@@ -3447,6 +3719,7 @@
         axisType: document.getElementById("setAxisType").value,
         axisReverse: document.getElementById("setAxisReverse").checked,
         grid: document.getElementById("setGrid").checked,
+        hideYAxis: document.getElementById("setHideYAxis").checked,
         cacheMode: document.getElementById("setCacheMode").checked,
         refreshInterval: normalizeRefreshInterval(
           document.getElementById("setRefreshInterval").value
@@ -7619,6 +7892,15 @@
       return false;
     }
 
+    function syncPeriodCompactLabel(period = currentPeriod) {
+      const label = PERIOD_LABELS[period] || period || "1D";
+      const el = document.getElementById("periodCompactLabel");
+      if (el) el.textContent = label;
+      document.querySelectorAll("#periodSheetList button[data-period]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.period === period);
+      });
+    }
+
     function applyPeriodUI(period) {
       if (!PERIOD_MAP[period]) return false;
       if (period !== "fs") resetFsCache();
@@ -7626,6 +7908,7 @@
       document.querySelectorAll("#periods button").forEach((b) => {
         b.classList.toggle("active", b.dataset.period === period);
       });
+      syncPeriodCompactLabel(period);
       // 分时 ↔ 其它周期时切换面积图 / 蜡烛图
       if (chart) applyChartSettings();
       syncLoadHistoryBtn();
@@ -7633,6 +7916,96 @@
         window.KlineAI?.setPeriod(period);
       } catch (_) {}
       return true;
+    }
+
+    function closePeriodSheet() {
+      const mask = document.getElementById("periodSheetMask");
+      const btn = document.getElementById("btnPeriodCompact");
+      if (mask) {
+        mask.classList.remove("show");
+        mask.setAttribute("aria-hidden", "true");
+      }
+      if (btn) btn.setAttribute("aria-expanded", "false");
+    }
+
+    function openPeriodSheet() {
+      closeMoreDropdown();
+      closeExtDropdown();
+      syncPeriodCompactLabel();
+      const mask = document.getElementById("periodSheetMask");
+      const btn = document.getElementById("btnPeriodCompact");
+      if (mask) {
+        mask.classList.add("show");
+        mask.setAttribute("aria-hidden", "false");
+      }
+      if (btn) btn.setAttribute("aria-expanded", "true");
+    }
+
+    function togglePeriodSheet() {
+      const mask = document.getElementById("periodSheetMask");
+      if (mask?.classList.contains("show")) closePeriodSheet();
+      else openPeriodSheet();
+    }
+
+    function closeMoreDropdown() {
+      const wrap = document.getElementById("moreMenuWrap");
+      const btn = document.getElementById("btnMore");
+      if (wrap) wrap.classList.remove("open");
+      if (btn) btn.setAttribute("aria-expanded", "false");
+    }
+
+    function positionMoreDropdown() {
+      const btn = document.getElementById("btnMore");
+      const menu = document.getElementById("moreDropdown");
+      if (!btn || !menu) return;
+      const rect = btn.getBoundingClientRect();
+      const gap = 4;
+      menu.style.top = `${Math.round(rect.bottom + gap)}px`;
+      menu.style.left = `${Math.round(rect.left)}px`;
+      menu.style.right = "auto";
+      const mw = menu.offsetWidth || 180;
+      let left = Math.round(rect.right - mw);
+      left = Math.max(8, Math.min(left, window.innerWidth - mw - 8));
+      menu.style.left = `${left}px`;
+    }
+
+    function toggleMoreDropdown() {
+      const wrap = document.getElementById("moreMenuWrap");
+      if (!wrap) return;
+      const open = !wrap.classList.contains("open");
+      if (open) {
+        closeExtDropdown();
+        closePeriodSheet();
+        wrap.classList.add("open");
+        document.getElementById("btnMore")?.setAttribute("aria-expanded", "true");
+        positionMoreDropdown();
+      } else {
+        closeMoreDropdown();
+      }
+    }
+
+    function handleMoreAction(act) {
+      closeMoreDropdown();
+      if (act === "history") {
+        void loadOlderHistoryManual();
+        return;
+      }
+      if (act === "paste") {
+        void openPasteResolveModal({ tryClipboard: true });
+        return;
+      }
+      if (act === "compare") {
+        openCompareModal();
+        return;
+      }
+      if (act === "ext") {
+        // 竖屏从「更多」打开扩展：临时显示桌面扩展菜单定位
+        toggleExtDropdown();
+        return;
+      }
+      if (act === "theme") {
+        toggleTheme();
+      }
     }
 
     async function load(options = {}) {
@@ -7731,6 +8104,38 @@
       applyPeriodUI(btn.dataset.period);
       load({ pushUrl: true });
     });
+    document.getElementById("btnPeriodCompact")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      togglePeriodSheet();
+    });
+    document.getElementById("periodSheetClose")?.addEventListener("click", () => {
+      closePeriodSheet();
+    });
+    document.getElementById("periodSheetMask")?.addEventListener("click", (e) => {
+      if (e.target === e.currentTarget) closePeriodSheet();
+    });
+    document.getElementById("periodSheetList")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-period]");
+      if (!btn) return;
+      applyPeriodUI(btn.dataset.period);
+      closePeriodSheet();
+      load({ pushUrl: true });
+    });
+    document.getElementById("btnMore")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleMoreDropdown();
+    });
+    document.getElementById("moreDropdown")?.addEventListener("click", (e) => {
+      const item = e.target.closest("[data-more-act]");
+      if (!item) return;
+      const act = item.getAttribute("data-more-act");
+      if (act === "dashboard" || act === "auth") {
+        closeMoreDropdown();
+        return;
+      }
+      e.preventDefault();
+      handleMoreAction(act);
+    });
     document.getElementById("btnLoadHistory").addEventListener("click", () => {
       void loadOlderHistoryManual();
     });
@@ -7749,6 +8154,7 @@
     document.getElementById("btnTheme").addEventListener("click", toggleTheme);
     document.getElementById("btnExt").addEventListener("click", (e) => {
       e.stopPropagation();
+      closeMoreDropdown();
       toggleExtDropdown();
     });
     document.getElementById("extDropdown").addEventListener("click", (e) => {
@@ -7759,18 +8165,25 @@
         return;
       }
       if (e.target.closest("#extMenuSettings")) {
+        closeExtDropdown();
         openExtSettingsModal();
       }
     });
     document.addEventListener("click", (e) => {
-      const wrap = document.getElementById("extMenuWrap");
-      if (wrap && wrap.classList.contains("open") && !wrap.contains(e.target)) {
+      const extWrap = document.getElementById("extMenuWrap");
+      if (extWrap && extWrap.classList.contains("open") && !extWrap.contains(e.target) && !e.target.closest("#btnMore")) {
         closeExtDropdown();
+      }
+      const moreWrap = document.getElementById("moreMenuWrap");
+      if (moreWrap && moreWrap.classList.contains("open") && !moreWrap.contains(e.target)) {
+        closeMoreDropdown();
       }
     });
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         closeExtDropdown();
+        closeMoreDropdown();
+        closePeriodSheet();
         const pasteMask = document.getElementById("pasteModal");
         if (pasteMask?.classList.contains("show")) {
           pasteMask.classList.remove("show");
@@ -7855,12 +8268,16 @@
     window.addEventListener("resize", () => {
       const wrap = document.getElementById("extMenuWrap");
       if (wrap && wrap.classList.contains("open")) positionExtDropdown();
+      const moreWrap = document.getElementById("moreMenuWrap");
+      if (moreWrap && moreWrap.classList.contains("open")) positionMoreDropdown();
     });
     window.addEventListener(
       "scroll",
       () => {
         const wrap = document.getElementById("extMenuWrap");
         if (wrap && wrap.classList.contains("open")) positionExtDropdown();
+        const moreWrap = document.getElementById("moreMenuWrap");
+        if (moreWrap && moreWrap.classList.contains("open")) positionMoreDropdown();
       },
       true
     );
@@ -8115,6 +8532,21 @@
     } catch (e) {
       console.warn("side panel init failed", e);
     }
+
+    (function bindViewportMode() {
+      syncViewportModeClasses();
+      syncPeriodCompactLabel();
+      const compactMq = window.matchMedia(COMPACT_CHROME_MQ);
+      const narrowMq = window.matchMedia(NARROW_Y_MQ);
+      const onChange = () => syncViewportModeClasses();
+      if (typeof compactMq.addEventListener === "function") {
+        compactMq.addEventListener("change", onChange);
+        narrowMq.addEventListener("change", onChange);
+      } else {
+        compactMq.addListener(onChange);
+        narrowMq.addListener(onChange);
+      }
+    })();
 
     bootstrapFromUrl();
   </script>
