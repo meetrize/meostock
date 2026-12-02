@@ -16,13 +16,27 @@ import {
   getConceptSpot,
   getSectorFundFlowHistory,
   getBoardDetailFromDb,
+  getStockConcepts,
   type BoardDetailConstituent,
   type BoardListItem,
+  type StockConceptItem,
 } from '@/services/sdk';
+import {
+  getLimitReasonMap,
+  peekLimitReasonMap,
+  subscribeLimitReasonMap,
+  type LimitReasonMap,
+} from '@/services/limitReasonCache';
 import { watchlistActions } from '@/services/watchlistStore';
 import { useBoardData, useAppSettings } from '@/contexts';
 import { useIsInWatchlist, useTheme } from '@/hooks';
 import { getChartColors } from '@/components/charts/chartTheme';
+import {
+  ConceptTagsCell,
+  LimitReasonCell,
+  pureAshareCode,
+  conceptLimitStyles,
+} from '@/components/quotes/ConceptLimitCells';
 import {
   formatPrice,
   formatPercent,
@@ -53,7 +67,11 @@ const KLINE_PERIODS = [
   { key: 'monthly', label: '月K' },
 ];
 
-type ConstituentColKey = keyof BoardDetailConstituent | 'action';
+type ConstituentColKey =
+  | keyof BoardDetailConstituent
+  | 'action'
+  | 'concept'
+  | 'limitReason';
 
 type ConstituentCol = {
   key: ConstituentColKey;
@@ -65,6 +83,8 @@ type ConstituentCol = {
 const CONSTITUENT_COLUMNS: ConstituentCol[] = [
   { key: 'code', label: '代码', align: 'left' },
   { key: 'name', label: '名称', align: 'left' },
+  { key: 'concept', label: '概念', align: 'left' },
+  { key: 'limitReason', label: '涨跌停原因', align: 'left' },
   { key: 'changePercent', label: '涨幅', align: 'right' },
   { key: 'riseSpeed', label: '涨速', align: 'right' },
   { key: 'price', label: '现价', align: 'right' },
@@ -88,7 +108,7 @@ const CONSTITUENT_COLUMNS: ConstituentCol[] = [
 ];
 
 function numOf(row: BoardDetailConstituent, key: ConstituentColKey): number | null {
-  if (key === 'action') return null;
+  if (key === 'action' || key === 'concept' || key === 'limitReason') return null;
   const v = row[key];
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
@@ -196,6 +216,12 @@ export function BoardDetail() {
   const [klinePeriod, setKlinePeriod] = useState('daily');
   const [sortKey, setSortKey] = useState<ConstituentColKey>('changePercent');
   const [sortDir, setSortDir] = useState<1 | -1>(-1);
+  const [conceptByCode, setConceptByCode] = useState<Record<string, StockConceptItem[]>>(
+    {}
+  );
+  const [conceptFilters, setConceptFilters] = useState<string[]>([]);
+  const [limitReasonMap, setLimitReasonMap] = useState<LimitReasonMap>({});
+  const [limitThemeFilter, setLimitThemeFilter] = useState<string | null>(null);
 
   const isIndustry = type === 'industry';
   const decodedCode = useMemo(() => (code ? decodeURIComponent(code) : ''), [code]);
@@ -478,6 +504,55 @@ export function BoardDetail() {
   // 检查是否已加自选
   const checkIsAdded = useIsInWatchlist();
 
+  // 成份股概念（东财+同花顺，同行情页）
+  useEffect(() => {
+    if (!constituents.length) {
+      setConceptByCode({});
+      return;
+    }
+    let cancelled = false;
+    const codes = constituents.map((r) => pureAshareCode(r.code)).filter(Boolean);
+    void (async () => {
+      try {
+        const map = await getStockConcepts(codes);
+        if (!cancelled) setConceptByCode(map);
+      } catch (err) {
+        console.warn('[BoardDetail] concepts failed', err);
+        if (!cancelled) setConceptByCode({});
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [constituents]);
+
+  // 涨跌停原因（与行情/自选共用缓存）
+  useEffect(() => {
+    const peeked = peekLimitReasonMap({ allowStale: true });
+    if (peeked) setLimitReasonMap(peeked);
+    const unsub = subscribeLimitReasonMap((map) => setLimitReasonMap(map));
+    void getLimitReasonMap().catch((err) => {
+      console.warn('[BoardDetail] limit reason failed', err);
+      if (!peeked) setLimitReasonMap({});
+    });
+    return unsub;
+  }, []);
+
+  const handleConceptTagClick = useCallback(
+    (name: string, e: React.MouseEvent) => {
+      e.stopPropagation();
+      setConceptFilters((prev) =>
+        prev.includes(name) ? prev.filter((x) => x !== name) : [...prev, name]
+      );
+    },
+    []
+  );
+
+  const handleLimitThemeClick = useCallback((theme: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setLimitThemeFilter((prev) => (prev === theme ? null : theme));
+  }, []);
+
   const handleConstituentSort = (key: ConstituentColKey) => {
     if (key === 'action') return;
     if (sortKey === key) {
@@ -485,15 +560,42 @@ export function BoardDetail() {
       return;
     }
     setSortKey(key);
-    setSortDir(key === 'code' || key === 'name' ? 1 : -1);
+    setSortDir(key === 'code' || key === 'name' || key === 'concept' ? 1 : -1);
   };
 
   const sortedConstituents = useMemo(() => {
-    const list = [...constituents];
+    let list = [...constituents];
+    if (conceptFilters.length) {
+      list = list.filter((row) => {
+        const items = conceptByCode[pureAshareCode(row.code)] || [];
+        const names = new Set(items.map((x) => x.name));
+        return conceptFilters.every((n) => names.has(n));
+      });
+    }
+    if (limitThemeFilter) {
+      list = list.filter((row) => {
+        const info = limitReasonMap[pureAshareCode(row.code)];
+        return Boolean(info?.themes?.includes(limitThemeFilter) || info?.theme === limitThemeFilter);
+      });
+    }
     list.sort((a, b) => {
       if (sortKey === 'code' || sortKey === 'name') {
         const av = String(a[sortKey] ?? '');
         const bv = String(b[sortKey] ?? '');
+        return av.localeCompare(bv, 'zh-CN') * sortDir;
+      }
+      if (sortKey === 'concept') {
+        const av = (conceptByCode[pureAshareCode(a.code)] || [])
+          .map((x) => x.name)
+          .join('、');
+        const bv = (conceptByCode[pureAshareCode(b.code)] || [])
+          .map((x) => x.name)
+          .join('、');
+        return av.localeCompare(bv, 'zh-CN') * sortDir;
+      }
+      if (sortKey === 'limitReason') {
+        const av = limitReasonMap[pureAshareCode(a.code)]?.theme || '';
+        const bv = limitReasonMap[pureAshareCode(b.code)]?.theme || '';
         return av.localeCompare(bv, 'zh-CN') * sortDir;
       }
       const av = numOf(a, sortKey);
@@ -504,7 +606,15 @@ export function BoardDetail() {
       return (av - bv) * sortDir;
     });
     return list;
-  }, [constituents, sortKey, sortDir]);
+  }, [
+    constituents,
+    sortKey,
+    sortDir,
+    conceptByCode,
+    conceptFilters,
+    limitReasonMap,
+    limitThemeFilter,
+  ]);
 
   // DB 板块（BK* / ths:）标题来自 detail，不必等全局行业+概念全表
   if (loading || (!isDbBoard && boardLoading)) {
@@ -764,9 +874,53 @@ export function BoardDetail() {
         )}
 
         {/* 成分股：行情页同款单行表格 */}
-        <Card title={`成分股 (${constituents.length})`}>
+        <Card
+          title={`成分股 (${sortedConstituents.length}${
+            sortedConstituents.length !== constituents.length
+              ? ` / ${constituents.length}`
+              : ''
+          })`}
+          extra={
+            conceptFilters.length || limitThemeFilter ? (
+              <div className={styles.filterChips}>
+                {conceptFilters.map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    className={styles.filterChip}
+                    onClick={() =>
+                      setConceptFilters((prev) => prev.filter((x) => x !== name))
+                    }
+                    title="取消概念过滤"
+                  >
+                    {name}
+                    <span aria-hidden>×</span>
+                  </button>
+                ))}
+                {limitThemeFilter ? (
+                  <button
+                    type="button"
+                    className={`${styles.filterChip} ${styles.filterChipLimit}`}
+                    onClick={() => setLimitThemeFilter(null)}
+                    title="取消涨跌停主题过滤"
+                  >
+                    {limitThemeFilter}
+                    <span aria-hidden>×</span>
+                  </button>
+                ) : null}
+              </div>
+            ) : null
+          }
+        >
           {sortedConstituents.length === 0 ? (
-            <Empty title="暂无成份股" />
+            <Empty
+              title="暂无成份股"
+              description={
+                conceptFilters.length || limitThemeFilter
+                  ? '当前过滤无匹配，可关闭过滤标签后重试'
+                  : undefined
+              }
+            />
           ) : (
             <div className={styles.tableWrap}>
               <table className={styles.quoteTable}>
@@ -776,10 +930,16 @@ export function BoardDetail() {
                     {CONSTITUENT_COLUMNS.map((col) => {
                       const active = sortKey === col.key;
                       const alignCls = col.align === 'left' ? styles.left : styles.right;
+                      const colCls =
+                        col.key === 'concept'
+                          ? `${alignCls} ${conceptLimitStyles.conceptCol}`
+                          : col.key === 'limitReason'
+                            ? `${alignCls} ${conceptLimitStyles.limitReasonCol}`
+                            : alignCls;
                       return (
                         <th
                           key={col.key}
-                          className={alignCls}
+                          className={colCls}
                           onClick={() => handleConstituentSort(col.key)}
                         >
                           <span className={styles.thInner}>
@@ -802,6 +962,7 @@ export function BoardDetail() {
                 <tbody>
                   {sortedConstituents.map((stock) => {
                     const starred = checkIsAdded(stock.code);
+                    const pure = pureAshareCode(stock.code);
                     return (
                       <tr
                         key={stock.code}
@@ -819,14 +980,44 @@ export function BoardDetail() {
                             {starred ? <Check size={14} /> : <Plus size={14} />}
                           </button>
                         </td>
-                        {CONSTITUENT_COLUMNS.map((col) => (
-                          <td
-                            key={col.key}
-                            className={col.align === 'left' ? styles.left : styles.right}
-                          >
-                            {formatConstituentCell(col.key, stock)}
-                          </td>
-                        ))}
+                        {CONSTITUENT_COLUMNS.map((col) => {
+                          if (col.key === 'concept') {
+                            return (
+                              <td
+                                key={col.key}
+                                className={`${styles.left} ${conceptLimitStyles.conceptCol}`}
+                              >
+                                <ConceptTagsCell
+                                  items={conceptByCode[pure] || []}
+                                  activeFilters={conceptFilters}
+                                  onTagClick={handleConceptTagClick}
+                                />
+                              </td>
+                            );
+                          }
+                          if (col.key === 'limitReason') {
+                            return (
+                              <td
+                                key={col.key}
+                                className={`${styles.left} ${conceptLimitStyles.limitReasonCol}`}
+                              >
+                                <LimitReasonCell
+                                  info={limitReasonMap[pure]}
+                                  activeTheme={limitThemeFilter}
+                                  onThemeClick={handleLimitThemeClick}
+                                />
+                              </td>
+                            );
+                          }
+                          return (
+                            <td
+                              key={col.key}
+                              className={col.align === 'left' ? styles.left : styles.right}
+                            >
+                              {formatConstituentCell(col.key, stock)}
+                            </td>
+                          );
+                        })}
                       </tr>
                     );
                   })}

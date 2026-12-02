@@ -1,0 +1,296 @@
+/* 行情页同源：概念标签列 + 涨跌停原因列 */
+.conceptCol {
+  width: 220px;
+  min-width: 220px;
+  max-width: 220px;
+  padding-left: 4px !important;
+  padding-right: 4px !important;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* 涨跌停原因：主题标签 + 驱动 + 个股原因 */
+.limitReasonCol {
+  min-width: 260px;
+  max-width: 420px;
+  width: 320px;
+  padding-left: 4px !important;
+  padding-right: 4px !important;
+  white-space: nowrap;
+}
+
+.limitReasonCell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.limitReasonEmpty {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.limitThemeTag {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  max-width: 96px;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--border-primary);
+  border-radius: 4px;
+  background: transparent;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: color var(--transition-fast), border-color var(--transition-fast),
+    background var(--transition-fast);
+}
+
+.limitThemeUp {
+  border-color: color-mix(in srgb, var(--color-up, #ef4444) 55%, var(--border-primary));
+  color: var(--color-up, #ef4444);
+}
+
+.limitThemeDown {
+  border-color: color-mix(in srgb, var(--color-down, #22c55e) 55%, var(--border-primary));
+  color: var(--color-down, #22c55e);
+}
+
+.limitThemeTag:hover {
+  filter: brightness(1.12);
+}
+
+.limitThemeActive {
+  color: #fff !important;
+}
+
+.limitThemeUp.limitThemeActive {
+  background: color-mix(in srgb, var(--color-up, #ef4444) 82%, #000);
+  border-color: transparent;
+}
+
+.limitThemeDown.limitThemeActive {
+  background: color-mix(in srgb, var(--color-down, #22c55e) 82%, #000);
+  border-color: transparent;
+}
+
+.limitDrive,
+.limitStockReason {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+/* 驱动理由：冷蓝，与主题标签区分 */
+.limitDrive {
+  flex: 0 1 88px;
+  max-width: 110px;
+  color: #5b8def;
+}
+
+/* 个股涨跌停原因：暖琥珀 */
+.limitStockReason {
+  flex: 1 1 120px;
+  color: #d4a017;
+}
+
+:global([data-theme='light']) .limitDrive {
+  color: #2f6fdb;
+}
+
+:global([data-theme='light']) .limitStockReason {
+  color: #b07a00;
+}
+
+.limitThemeFilterChip {
+  border-color: color-mix(in srgb, var(--color-up, #ef4444) 40%, var(--border-primary));
+  background: color-mix(in srgb, var(--color-up, #ef4444) 12%, transparent);
+}
+
+.conceptCell {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  vertical-align: middle;
+}
+
+.conceptMeasure {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.conceptRow {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.conceptTag {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  max-width: 140px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--border-primary);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: color var(--transition-fast), border-color var(--transition-fast),
+    background var(--transition-fast), filter var(--transition-fast);
+}
+
+/* 东财：空心深蓝 */
+.conceptTagEm {
+  border-color: #2563a8;
+  background: transparent;
+  color: #4a8fd4;
+}
+
+/* 同花顺：空心深琥珀 */
+.conceptTagThs {
+  border-color: #b45309;
+  background: transparent;
+  color: #c97a2a;
+}
+
+/* 双源：空心深青绿 */
+.conceptTagBoth {
+  border-color: #0f766e;
+  background: transparent;
+  color: #1a9a8c;
+}
+
+.conceptTag:hover {
+  filter: brightness(1.15);
+}
+
+/* 选中过滤：实心底 */
+.conceptTagActive {
+  font-weight: 600;
+}
+
+.conceptTagEm.conceptTagActive {
+  background: #1e4a7a;
+  border-color: #1e4a7a;
+  color: #dbeafe;
+}
+
+.conceptTagThs.conceptTagActive {
+  background: #8a4b12;
+  border-color: #8a4b12;
+  color: #ffedd5;
+}
+
+.conceptTagBoth.conceptTagActive {
+  background: #0f5f56;
+  border-color: #0f5f56;
+  color: #ccfbf1;
+}
+
+.conceptLegend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 8px;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.conceptLegend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  border: 1px solid currentColor;
+}
+
+.conceptMoreBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 24px;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--border-primary);
+  border-radius: 4px;
+  background: var(--bg-tertiary);
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.conceptMoreBtn:hover,
+.conceptMoreBtn[aria-expanded='true'] {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.conceptOverflowMenu {
+  position: fixed;
+  z-index: 1400;
+  width: 260px;
+  max-height: min(280px, calc(100vh - 16px));
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+.conceptOverflowTitle {
+  padding: 8px 10px;
+  font-size: 11px;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border-secondary);
+}
+
+.conceptOverflowList {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 6px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px;
+}
+
+.conceptOverflowList .conceptTag {
+  max-width: 100%;
+}
+
