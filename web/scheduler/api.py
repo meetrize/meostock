@@ -13,6 +13,8 @@ from scheduler import jobs as jobs_mod
 from scheduler import runner as runner_mod
 from scheduler.em_board_sync import get_progress as em_progress
 from scheduler.em_board_sync import start_em_board_sync
+from scheduler.em_board_sync import start_em_catalog_sync
+from scheduler.em_board_sync import start_em_stocks_sync
 from scheduler.finance_calendar_sync import get_progress as cal_progress
 from scheduler.ths_concept_sync import dismiss_new_concept_notice
 from scheduler.ths_concept_sync import get_progress as ths_progress
@@ -141,11 +143,31 @@ def em_board_progress() -> JSONResponse:
     return JSONResponse({"ok": True, **em_progress()})
 
 
-@router.post("/em-board/sync")
-def em_board_sync_start() -> JSONResponse:
-    """手动触发东财行业/概念目录 + 个股板块全量对齐。"""
+@router.post("/em-board/sync/catalog")
+def em_board_sync_catalog() -> JSONResponse:
+    """仅同步东财概念资金流目录 + 行业目录（快）。"""
     init_db()
-    result = start_em_board_sync()
+    return JSONResponse(start_em_catalog_sync())
+
+
+@router.post("/em-board/sync/stocks")
+def em_board_sync_stocks() -> JSONResponse:
+    """仅同步全库个股东财所属板块 F10（慢；不拉目录）。"""
+    init_db()
+    return JSONResponse(start_em_stocks_sync())
+
+
+@router.post("/em-board/sync")
+def em_board_sync_start(
+    catalog_only: int = Query(0, description="1=仅目录；兼容旧参数"),
+    stocks_only: int = Query(0, description="1=仅个股；兼容旧参数"),
+) -> JSONResponse:
+    """兼容旧入口。推荐改用 /em-board/sync/catalog 与 /em-board/sync/stocks。"""
+    init_db()
+    result = start_em_board_sync(
+        catalog_only=bool(catalog_only),
+        stocks_only=bool(stocks_only),
+    )
     return JSONResponse(result)
 
 

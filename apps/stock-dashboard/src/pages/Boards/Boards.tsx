@@ -26,7 +26,8 @@ import {
   getThsConceptSyncProgress,
   getThsConceptNewNotice,
   dismissThsConceptNewNotice,
-  startEmBoardSync,
+  startEmCatalogSync,
+  startEmStocksSync,
   getEmBoardSyncProgress,
   type BoardConceptSyncProgress,
   type BoardDataSource,
@@ -107,8 +108,29 @@ export function Boards() {
   const [items, setItems] = useState<BoardListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  type SyncKind = 'ths_catalog' | 'ths_stocks' | 'em_catalog' | 'em_stocks' | null;
   const [syncing, setSyncing] = useState(false);
+  const [syncKind, setSyncKind] = useState<SyncKind>(null);
   const [syncProgress, setSyncProgress] = useState<BoardConceptSyncProgress | null>(null);
+
+  const resolveSyncKind = (
+    thsP: BoardConceptSyncProgress,
+    emP: BoardConceptSyncProgress
+  ): SyncKind => {
+    if (thsP.active) {
+      const mode = String(thsP.mode || '');
+      const phase = String(thsP.phase || '');
+      if (mode === 'stocks' || phase === 'stocks') return 'ths_stocks';
+      return 'ths_catalog';
+    }
+    if (emP.active) {
+      const mode = String(emP.mode || '');
+      const phase = String(emP.phase || '');
+      if (mode === 'stocks' || phase === 'stocks') return 'em_stocks';
+      return 'em_catalog';
+    }
+    return null;
+  };
   const [statsText, setStatsText] = useState('');
   const [newNotice, setNewNotice] = useState<ThsConceptNewNotice | null>(null);
   const [sourceHelpOpen, setSourceHelpOpen] = useState(false);
@@ -179,7 +201,9 @@ export function Boards() {
         ]);
         if (cancelled) return;
         const active = Boolean(thsP.active || emP.active || boardP.active);
+        const kind = resolveSyncKind(thsP, emP);
         setSyncing(active);
+        setSyncKind(kind);
         setSyncProgress(
           thsP.active ? thsP : emP.active ? emP : boardP.active ? boardP : thsP
         );
@@ -203,17 +227,19 @@ export function Boards() {
       }
     };
     void tick();
-    const id = window.setInterval(() => void tick(), 2000);
+    // 同步中 1s 刷新，便于按钮展示 done/total
+    const id = window.setInterval(() => void tick(), syncing ? 1000 : 2000);
     return () => {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [load, refreshStats, refreshNewNotice]);
+  }, [load, refreshStats, refreshNewNotice, syncing]);
 
   const handleThsSync = async () => {
     if (syncing) return;
     try {
       setSyncing(true);
+      setSyncKind('ths_catalog');
       setPlatform('ths');
       const p = await startThsConceptSync(true);
       setSyncProgress(p);
@@ -224,6 +250,7 @@ export function Boards() {
       }
     } catch (e) {
       setSyncing(false);
+      setSyncKind(null);
       toast.error(e instanceof Error ? e.message : String(e));
     }
   };
@@ -232,6 +259,7 @@ export function Boards() {
     if (syncing) return;
     try {
       setSyncing(true);
+      setSyncKind('ths_stocks');
       setPlatform('ths');
       const p = await startThsConceptSync(false);
       setSyncProgress(p);
@@ -242,6 +270,27 @@ export function Boards() {
       }
     } catch (e) {
       setSyncing(false);
+      setSyncKind(null);
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleEmCatalogSync = async () => {
+    if (syncing) return;
+    try {
+      setSyncing(true);
+      setSyncKind('em_catalog');
+      setPlatform('eastmoney');
+      const p = await startEmCatalogSync();
+      setSyncProgress(p);
+      if (p.reason === 'already_running') {
+        toast.info('东财概念目录同步已在进行中');
+      } else {
+        toast.success('已开始同步东财概念资金流目录');
+      }
+    } catch (e) {
+      setSyncing(false);
+      setSyncKind(null);
       toast.error(e instanceof Error ? e.message : String(e));
     }
   };
@@ -250,18 +299,48 @@ export function Boards() {
     if (syncing) return;
     try {
       setSyncing(true);
+      setSyncKind('em_stocks');
       setPlatform('eastmoney');
-      const p = await startEmBoardSync();
+      const p = await startEmStocksSync();
       setSyncProgress(p);
       if (p.reason === 'already_running') {
         toast.info('东财概念个股同步已在进行中');
       } else {
-        toast.success('已开始同步东方财富概念个股（目录+全库对齐）');
+        toast.success('已开始同步东方财富概念个股（仅 F10，不刷目录）');
       }
     } catch (e) {
       setSyncing(false);
+      setSyncKind(null);
       toast.error(e instanceof Error ? e.message : String(e));
     }
+  };
+
+  const thsCatalogBusy = syncKind === 'ths_catalog';
+  const thsStocksBusy = syncKind === 'ths_stocks';
+  const emCatalogBusy = syncKind === 'em_catalog';
+  const emStocksBusy = syncKind === 'em_stocks';
+
+  const syncBtnLabel = (busy: boolean, idle: string) => {
+    if (!busy) return idle;
+    const done = Number(syncProgress?.done ?? 0);
+    const total = Number(syncProgress?.total ?? 0);
+    const phase = String(syncProgress?.phase || '');
+    const msg = String(syncProgress?.message || '');
+    if (phase === 'probe' || /探测/.test(msg)) {
+      if (total > 0) return `探${done}/${total}`;
+      return '探测中';
+    }
+    if (total > 0) return `${done}/${total}`;
+    return '同步中';
+  };
+
+  const syncBtnTitle = (idleTitle: string, busy: boolean) => {
+    if (!busy) return idleTitle;
+    const msg = String(syncProgress?.message || '').trim();
+    const done = Number(syncProgress?.done ?? 0);
+    const total = Number(syncProgress?.total ?? 0);
+    const frac = total > 0 ? `${done}/${total}` : '';
+    return [msg, frac].filter(Boolean).join(' · ') || idleTitle;
   };
 
   const handleDismissNew = async () => {
@@ -376,36 +455,80 @@ export function Boards() {
           <span className={styles.platformHint}>行业板块（东财）</span>
         )}
         <div className={styles.syncActions}>
-          <button
-            type="button"
-            className={`${styles.syncBtn} ${styles.syncBtnPrimary}`}
-            onClick={() => void handleThsSync()}
-            disabled={syncing}
-            title="抓取同花顺概念目录 + 资金流行情（字母表 / gnSection / gnzjl），每天 11:00 自动同步"
-          >
-            {syncing ? <RefreshCw size={14} className={styles.spin} /> : <RefreshCw size={14} />}
-            {syncing ? '同步中…' : '同步同花顺概念'}
-          </button>
-          <button
-            type="button"
-            className={styles.syncBtn}
-            onClick={() => void handleThsStocksSync()}
-            disabled={syncing}
-            title="同花顺：概念目录 + 全库个股概念严格对齐（较慢）"
-          >
-            <Database size={14} />
-            同步同花顺概念个股
-          </button>
-          <button
-            type="button"
-            className={styles.syncBtn}
-            onClick={() => void handleEmStocksSync()}
-            disabled={syncing}
-            title="东财：行业/概念目录 + 全库个股板块严格对齐（较慢）"
-          >
-            <Database size={14} />
-            同步东财概念个股
-          </button>
+          <div className={styles.syncGroup} aria-label="同花顺同步">
+            <span className={styles.syncGroupLabel}>同花顺</span>
+            <button
+              type="button"
+              className={`${styles.syncBtn} ${styles.syncBtnPrimary}`}
+              onClick={() => void handleThsSync()}
+              disabled={syncing}
+              title={syncBtnTitle(
+                '抓取同花顺概念目录 + 资金流行情（字母表 / gnSection / gnzjl），每天 11:00 自动同步',
+                thsCatalogBusy
+              )}
+            >
+              {thsCatalogBusy ? (
+                <RefreshCw size={14} className={styles.spin} />
+              ) : (
+                <RefreshCw size={14} />
+              )}
+              {syncBtnLabel(thsCatalogBusy, '概念目录')}
+            </button>
+            <button
+              type="button"
+              className={styles.syncBtn}
+              onClick={() => void handleThsStocksSync()}
+              disabled={syncing}
+              title={syncBtnTitle(
+                '同花顺：概念目录 + 全库个股概念严格对齐（较慢）',
+                thsStocksBusy
+              )}
+            >
+              {thsStocksBusy ? (
+                <RefreshCw size={14} className={styles.spin} />
+              ) : (
+                <Database size={14} />
+              )}
+              {syncBtnLabel(thsStocksBusy, '概念个股')}
+            </button>
+          </div>
+          <div className={styles.syncGroup} aria-label="东财同步">
+            <span className={styles.syncGroupLabel}>东财</span>
+            <button
+              type="button"
+              className={styles.syncBtn}
+              onClick={() => void handleEmCatalogSync()}
+              disabled={syncing}
+              title={syncBtnTitle(
+                '抓取东财概念资金流目录（涨跌幅/主力净流入/最大股）+ 行业目录',
+                emCatalogBusy
+              )}
+            >
+              {emCatalogBusy ? (
+                <RefreshCw size={14} className={styles.spin} />
+              ) : (
+                <RefreshCw size={14} />
+              )}
+              {syncBtnLabel(emCatalogBusy, '概念目录')}
+            </button>
+            <button
+              type="button"
+              className={styles.syncBtn}
+              onClick={() => void handleEmStocksSync()}
+              disabled={syncing}
+              title={syncBtnTitle(
+                '仅全库个股 F10 所属板块对齐（较慢，不刷新概念目录）',
+                emStocksBusy
+              )}
+            >
+              {emStocksBusy ? (
+                <RefreshCw size={14} className={styles.spin} />
+              ) : (
+                <Database size={14} />
+              )}
+              {syncBtnLabel(emStocksBusy, '概念个股')}
+            </button>
+          </div>
           <button
             type="button"
             className={styles.syncBtn}
@@ -536,24 +659,58 @@ export function Boards() {
             </section>
 
             <section className={styles.sourceHelpBlock}>
-              <h4>3. 同步东财概念个股</h4>
-              <p>先同步东财行业/概念目录，再对全库每只股票拉 F10「所属板块」对齐。</p>
+              <h4>3. 同步东财概念（目录）</h4>
+              <p>
+                概念改用板块资金流 clist（涨跌幅、主力净流入、主力净流入最大股）；行业仍用原行情目录。
+              </p>
               <ul className={styles.sourceHelpList}>
                 <li>
-                  <span className={styles.sourceHelpLabel}>概念 / 行业目录（clist）</span>
+                  <span className={styles.sourceHelpLabel}>概念目录（资金流 clist）</span>
                   <a
-                    href="https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=20&po=1&np=1&fltt=2&invt=2&fid=f3&fs=m:90+t:3+f:!50&fields=f12,f14,f3"
+                    href="https://push2.eastmoney.com/api/qt/clist/get?fid=f3&po=1&pz=50&pn=1&np=1&fltt=2&invt=2&ut=8dec03ba335b81bf4ebdf7b29ec27d15&fs=m:90+t:3&fields=f12,f14,f2,f3,f62,f184,f204,f205"
                     target="_blank"
                     rel="noreferrer"
                   >
-                    https://push2.eastmoney.com/api/qt/clist/get?…&fs=m:90+t:3+f:!50
+                    https://push2.eastmoney.com/api/qt/clist/get?…&fs=m:90+t:3
                     <ExternalLink size={12} />
                   </a>
                   <span className={styles.sourceHelpNote}>
-                    概念 <code>fs=m:90+t:3+f:!50</code>；行业把 <code>t:3</code> 换成{' '}
-                    <code>t:2</code>。分页参数 <code>pn</code>。
+                    对应{' '}
+                    <a
+                      href="https://data.eastmoney.com/bkzj/gn.html"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      概念资金流
+                    </a>
+                    ：入库 <code>f3</code> 涨跌幅、<code>f62/f184</code> 主力净流入额/占比、
+                    <code>f204</code> 主力净流入最大股；不采超大单及以后字段。分页{' '}
+                    <code>pn</code>（约 12 页×50）。
                   </span>
                 </li>
+                <li>
+                  <span className={styles.sourceHelpLabel}>行业目录（clist）</span>
+                  <a
+                    href="https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=20&po=1&np=1&fltt=2&invt=2&fid=f3&fs=m:90+t:2+f:!50&fields=f12,f14,f3"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    https://push2.eastmoney.com/api/qt/clist/get?…&fs=m:90+t:2+f:!50
+                    <ExternalLink size={12} />
+                  </a>
+                  <span className={styles.sourceHelpNote}>
+                    行业 <code>fs=m:90+t:2+f:!50</code>，分页参数 <code>pn</code>。
+                  </span>
+                </li>
+              </ul>
+            </section>
+
+            <section className={styles.sourceHelpBlock}>
+              <h4>4. 同步东财概念个股</h4>
+              <p>
+                独立接口，只对全库个股拉 F10「所属板块」对齐，不刷新概念/行业目录；可与目录同步分开点。
+              </p>
+              <ul className={styles.sourceHelpList}>
                 <li>
                   <span className={styles.sourceHelpLabel}>个股所属板块（F10）</span>
                   <a
@@ -668,6 +825,18 @@ export function Boards() {
                             {fmtYi(item.zjjlr)}
                           </span>
                         </div>
+                        {item.mainNetInflowPercent != null ? (
+                          <div className={styles.fundsCell}>
+                            <span className={styles.compactLabel}>净占比</span>
+                            <span
+                              className={`${styles.fundsVal} ${getChangeColorClass(
+                                item.mainNetInflowPercent
+                              )}`}
+                            >
+                              {formatPercent(item.mainNetInflowPercent)}
+                            </span>
+                          </div>
+                        ) : null}
                       </div>
 
                       <div className={styles.boardStats}>
@@ -679,7 +848,9 @@ export function Boards() {
                       </div>
 
                       <div className={styles.compactFooter}>
-                        <span className={styles.leaderLabel}>领涨</span>
+                        <span className={styles.leaderLabel}>
+                          {item.quoteSource === 'em_bkzj' ? '净流入最大' : '领涨'}
+                        </span>
                         <span className={styles.leaderName}>{item.leadingStock || '--'}</span>
                         <span
                           className={`${styles.leaderChg} ${getChangeColorClass(item.leadingStockChangePercent)}`}

@@ -65,6 +65,7 @@ _sync_lock = threading.Lock()
 _progress: dict[str, Any] = {
     "active": False,
     "phase": "",
+    "mode": "",  # catalog | stocks
     "done": 0,
     "total": 0,
     "ok_count": 0,
@@ -814,6 +815,7 @@ def run_ths_concept_catalog_sync(*, delay: float = 0.25) -> dict[str, Any]:
     _set_progress(
         active=True,
         phase="catalog",
+        mode="catalog",
         done=0,
         total=1,
         ok_count=0,
@@ -1006,6 +1008,7 @@ def run_ths_concept_sync(
     _set_progress(
         active=True,
         phase="catalog",
+        mode="stocks",
         done=0,
         total=0,
         ok_count=0,

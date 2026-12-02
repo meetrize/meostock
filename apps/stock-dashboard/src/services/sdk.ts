@@ -493,6 +493,9 @@ export type BoardListItem = {
   sources?: string[];
   platecode?: string | null;
   zjjlr?: number | null;
+  mainNetInflow?: number | null;
+  mainNetInflowPercent?: number | null;
+  leadingStockCode?: string | null;
   inflow?: number | null;
   outflow?: number | null;
   industryIndex?: number | null;
@@ -1139,6 +1142,8 @@ export async function getStockConcepts(
 export type BoardConceptSyncProgress = {
   active: boolean;
   phase?: string;
+  /** catalog=仅目录；stocks=个股对齐 */
+  mode?: string;
   done?: number;
   total?: number;
   ok_count?: number;
@@ -1209,14 +1214,31 @@ export async function getBoardConceptsSyncProgress(): Promise<BoardConceptSyncPr
   return (data || {}) as BoardConceptSyncProgress;
 }
 
-/** 启动东财概念/行业目录 + 个股板块全量对齐 */
-export async function startEmBoardSync(): Promise<
+/** 仅同步东财概念资金流/行业目录 */
+export async function startEmCatalogSync(): Promise<
   BoardConceptSyncProgress & { started?: boolean; reason?: string }
 > {
-  const res = await fetch('/api/scheduler/em-board/sync', { method: 'POST' });
+  const res = await fetch('/api/scheduler/em-board/sync/catalog', { method: 'POST' });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error || `em sync ${res.status}`);
+  if (!res.ok) throw new Error(data?.error || `em catalog sync ${res.status}`);
   return data as BoardConceptSyncProgress & { started?: boolean; reason?: string };
+}
+
+/** 仅同步个股东财所属板块（F10），不拉目录 */
+export async function startEmStocksSync(): Promise<
+  BoardConceptSyncProgress & { started?: boolean; reason?: string }
+> {
+  const res = await fetch('/api/scheduler/em-board/sync/stocks', { method: 'POST' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || `em stocks sync ${res.status}`);
+  return data as BoardConceptSyncProgress & { started?: boolean; reason?: string };
+}
+
+/** @deprecated 请用 startEmCatalogSync / startEmStocksSync */
+export async function startEmBoardSync(
+  catalogOnly = false
+): Promise<BoardConceptSyncProgress & { started?: boolean; reason?: string }> {
+  return catalogOnly ? startEmCatalogSync() : startEmStocksSync();
 }
 
 export async function getEmBoardSyncProgress(): Promise<BoardConceptSyncProgress> {

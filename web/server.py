@@ -322,8 +322,18 @@ def _http_get_text(
 
 
 def _http_get_json(url: str, timeout: float = 12.0) -> dict[str, Any]:
-    raw = _http_get_text(url, timeout=timeout)
-    data = json.loads(raw)
+    raw = (_http_get_text(url, timeout=timeout) or "").strip()
+    if not raw:
+        raise ValueError("empty response")
+    if raw.startswith("{") or raw.startswith("["):
+        data = json.loads(raw)
+    else:
+        # 东财 clist 偶发 jQuery JSONP：jQuery...( {...} );
+        start = raw.find("(")
+        end = raw.rfind(")")
+        if start < 0 or end <= start:
+            raise json.JSONDecodeError("expected object or jsonp", raw, 0)
+        data = json.loads(raw[start + 1 : end])
     if not isinstance(data, dict):
         raise json.JSONDecodeError("expected object", raw, 0)
     return data
@@ -1023,10 +1033,10 @@ def _to_eastmoney_secid(code: str) -> str | None:
     return f"0.{symbol}"
 
 
-# 板块列表：东财 clist（行业 t:2 / 概念 t:3）；push2 不通时用新浪 FLJK 兜底
+# 板块列表：东财 clist（行业行情 / 概念资金流）；push2 不通时用新浪 FLJK 兜底
 _EM_BOARD_FS = {
     "industry": "m:90+t:2+f:!50",
-    "concept": "m:90+t:3+f:!50",
+    "concept": "m:90+t:3",
 }
 _SINA_BOARD_FLJK = "https://money.finance.sina.com.cn/q/view/newFLJK.php"
 # industry=证监会行业；class=概念板块（新浪 param 命名）
@@ -1034,9 +1044,11 @@ _SINA_BOARD_PARAM = {
     "industry": "industry",
     "concept": "class",
 }
-_EM_BOARD_FIELDS = (
+_EM_INDUSTRY_FIELDS = (
     "f12,f14,f2,f3,f4,f8,f20,f104,f105,f128,f136,f140,f141,f207,f208,f209"
 )
+_EM_CONCEPT_FLOW_FIELDS = "f12,f14,f2,f3,f62,f184,f204,f205,f124,f1,f13"
+_EM_BOARD_FIELDS = _EM_INDUSTRY_FIELDS  # 兼容旧引用
 
 
 def _num_or_none(v: Any) -> float | None:
@@ -1049,34 +1061,45 @@ def _num_or_none(v: Any) -> float | None:
 
 
 def _em_board_list(board_type: str) -> list[dict[str, Any]]:
-    """东财行业/概念板块全量列表（分页拉齐，不再只取 Top100）。"""
+    """东财行业/概念板块全量列表（分页拉齐）。
+
+    概念走资金流页字段（主力净流入 + 最大股），不采超大单及以后。
+    """
+    is_concept = board_type == "concept"
     fs = _EM_BOARD_FS[board_type]
+    fields = _EM_CONCEPT_FLOW_FIELDS if is_concept else _EM_INDUSTRY_FIELDS
+    ut = (
+        "8dec03ba335b81bf4ebdf7b29ec27d15"
+        if is_concept
+        else "bd1d9ddb04089700cf9c27f6f7426281"
+    )
+    pz = 50 if is_concept else 100
+    max_pages = 40 if is_concept else 12
     rows: list[dict[str, Any]] = []
     total_hint = 0
-    for pn in range(1, 12):
+    for pn in range(1, max_pages + 1):
         params = {
             "pn": str(pn),
-            "pz": "100",
+            "pz": str(pz),
             "po": "1",
             "np": "1",
-            "ut": "bd1d9ddb04089700cf9c27f6f7426281",
+            "ut": ut,
             "fltt": "2",
             "invt": "2",
             "fid": "f3",
             "fs": fs,
-            "fields": _EM_BOARD_FIELDS,
+            "fields": fields,
         }
         try:
-            diff = _em_clist_diff(params)
-            # total 需单独请求首包；_em_clist_diff 只回 diff，这里再取一次首包 total
-            if pn == 1:
-                try:
-                    data = _http_get_json(
-                        f"{EM_CLIST}?{urllib.parse.urlencode(params)}"
-                    )
-                    total_hint = int((((data or {}).get("data") or {}).get("total")) or 0)
-                except Exception:  # noqa: BLE001
-                    total_hint = 0
+            data = None
+            try:
+                # 优先完整包，便于读 total
+                data = _http_get_json(f"{EM_CLIST}?{urllib.parse.urlencode(params)}")
+                diff = _normalize_diff((((data or {}).get("data") or {}).get("diff")))
+            except Exception:
+                diff = _em_clist_diff(params)
+            if pn == 1 and isinstance(data, dict):
+                total_hint = int((((data or {}).get("data") or {}).get("total")) or 0)
         except Exception as e:  # noqa: BLE001
             if pn == 1:
                 raise
@@ -1088,25 +1111,52 @@ def _em_board_list(board_type: str) -> list[dict[str, Any]]:
             name = str(row.get("f14") or "").strip()
             if not code or not name:
                 continue
-            rows.append(
-                {
-                    "rank": 0,
-                    "code": code,
-                    "name": name,
-                    "price": _num_or_none(row.get("f2")),
-                    "change": _num_or_none(row.get("f4")),
-                    "changePercent": _num_or_none(row.get("f3")),
-                    "totalMarketCap": _num_or_none(row.get("f20")),
-                    "turnoverRate": _num_or_none(row.get("f8")),
-                    "riseCount": _num_or_none(row.get("f104")),
-                    "fallCount": _num_or_none(row.get("f105")),
-                    "leadingStock": (str(row.get("f128") or "").strip() or None),
-                    "leadingStockChangePercent": _num_or_none(row.get("f136")),
-                    "source": "eastmoney",
-                    "sources": ["eastmoney"],
-                }
-            )
-        if len(diff) < 100:
+            if is_concept:
+                main_net = _num_or_none(row.get("f62"))
+                zjjlr = round(main_net / 1e8, 4) if main_net is not None else None
+                rows.append(
+                    {
+                        "rank": 0,
+                        "code": code,
+                        "name": name,
+                        "price": _num_or_none(row.get("f2")),
+                        "change": None,
+                        "changePercent": _num_or_none(row.get("f3")),
+                        "totalMarketCap": None,
+                        "turnoverRate": None,
+                        "riseCount": None,
+                        "fallCount": None,
+                        "leadingStock": (str(row.get("f204") or "").strip() or None),
+                        "leadingStockChangePercent": None,
+                        "leadingStockCode": (str(row.get("f205") or "").strip() or None),
+                        "mainNetInflow": main_net,
+                        "mainNetInflowPercent": _num_or_none(row.get("f184")),
+                        "zjjlr": zjjlr,
+                        "quoteSource": "em_bkzj",
+                        "source": "eastmoney",
+                        "sources": ["eastmoney"],
+                    }
+                )
+            else:
+                rows.append(
+                    {
+                        "rank": 0,
+                        "code": code,
+                        "name": name,
+                        "price": _num_or_none(row.get("f2")),
+                        "change": _num_or_none(row.get("f4")),
+                        "changePercent": _num_or_none(row.get("f3")),
+                        "totalMarketCap": _num_or_none(row.get("f20")),
+                        "turnoverRate": _num_or_none(row.get("f8")),
+                        "riseCount": _num_or_none(row.get("f104")),
+                        "fallCount": _num_or_none(row.get("f105")),
+                        "leadingStock": (str(row.get("f128") or "").strip() or None),
+                        "leadingStockChangePercent": _num_or_none(row.get("f136")),
+                        "source": "eastmoney",
+                        "sources": ["eastmoney"],
+                    }
+                )
+        if len(diff) < pz:
             break
         if total_hint and len(rows) >= total_hint:
             break
@@ -1661,6 +1711,8 @@ _STOCK_CONCEPT_CACHE: dict[str, dict[str, Any]] = {}
 def _em_clist_diff(params: dict[str, str]) -> list[dict[str, Any]]:
     qs = urllib.parse.urlencode(params)
     mirrors = (
+        "https://push2delay.eastmoney.com/api/qt/clist/get",
+        "https://82.push2.eastmoney.com/api/qt/clist/get",
         EM_CLIST,
         "https://79.push2.eastmoney.com/api/qt/clist/get",
         "https://17.push2.eastmoney.com/api/qt/clist/get",

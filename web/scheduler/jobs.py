@@ -28,7 +28,7 @@ DEFAULT_JOBS: list[dict[str, Any]] = [
     },
     {
         "id": "em_board_sync",
-        "name": "东财板块/概念同步",
+        "name": "东财概念目录同步",
         "job_type": "em_board_sync",
         "enabled": 0,
         "interval_minutes": 360,

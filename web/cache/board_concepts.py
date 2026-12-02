@@ -26,10 +26,22 @@ _BROWSER_UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 )
-EM_CLIST = "https://push2.eastmoney.com/api/qt/clist/get"
-_EM_BOARD_FIELDS = (
+EM_CLIST_HOSTS = (
+    "push2delay.eastmoney.com",
+    "82.push2.eastmoney.com",
+    "7.push2.eastmoney.com",
+    "48.push2.eastmoney.com",
+    "push2.eastmoney.com",
+)
+EM_CLIST = f"https://{EM_CLIST_HOSTS[0]}/api/qt/clist/get"
+# 行业目录：涨跌家数 / 领涨股等行情字段
+_EM_INDUSTRY_FIELDS = (
     "f12,f14,f2,f3,f4,f8,f20,f104,f105,f128,f136,f140,f141,f207,f208,f209"
 )
+# 概念资金流目录（data.eastmoney.com/bkzj/gn）：不采超大单及以后字段
+_EM_CONCEPT_FLOW_FIELDS = "f12,f14,f2,f3,f62,f184,f204,f205,f124,f1,f13"
+_EM_CONCEPT_FLOW_UT = "8dec03ba335b81bf4ebdf7b29ec27d15"
+_EM_BOARD_UT = "bd1d9ddb04089700cf9c27f6f7426281"
 
 _sync_lock = threading.Lock()
 _sync_thread: threading.Thread | None = None
@@ -60,11 +72,31 @@ def _http_get_bytes(url: str, *, timeout: float = 15.0, headers: dict[str, str] 
     req_headers = {
         "User-Agent": _BROWSER_UA,
         "Accept": "*/*",
+        "Accept-Encoding": "gzip, deflate",
         **(headers or {}),
     }
     req = urllib.request.Request(url, headers=req_headers, method="GET")
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read()
+
+
+def _unwrap_em_payload(text: str) -> dict[str, Any]:
+    """解析东财 clist：纯 JSON 或 jQuery JSONP 包装。"""
+    s = (text or "").strip()
+    if not s:
+        raise ValueError("empty eastmoney payload")
+    if s.startswith("{") or s.startswith("["):
+        data = json.loads(s)
+    else:
+        # jQuery1123...( {...} );
+        start = s.find("(")
+        end = s.rfind(")")
+        if start < 0 or end <= start:
+            raise ValueError("invalid eastmoney jsonp")
+        data = json.loads(s[start + 1 : end])
+    if not isinstance(data, dict):
+        raise ValueError("expected json object")
+    return data
 
 
 def _http_get_json(url: str, *, timeout: float = 12.0, headers: dict[str, str] | None = None) -> dict[str, Any]:
@@ -73,10 +105,109 @@ def _http_get_json(url: str, *, timeout: float = 12.0, headers: dict[str, str] |
         import gzip
 
         raw = gzip.decompress(raw)
-    data = json.loads(raw.decode("utf-8", errors="replace"))
-    if not isinstance(data, dict):
-        raise ValueError("expected json object")
-    return data
+    return _unwrap_em_payload(raw.decode("utf-8", errors="replace"))
+
+
+def _em_clist_get_json(
+    params: dict[str, str],
+    *,
+    timeout: float = 15.0,
+    referer: str = "https://data.eastmoney.com/bkzj/gn.html",
+    retries_per_host: int = 2,
+) -> dict[str, Any]:
+    """多镜像拉取东财 clist；主站偶发空响应，短重试。"""
+    qs = urllib.parse.urlencode(params)
+    headers = {
+        "Referer": referer,
+        "Accept": "application/json,text/javascript,*/*;q=0.1",
+        "Connection": "close",
+    }
+    last_err: Exception | None = None
+    for host in EM_CLIST_HOSTS:
+        url = f"https://{host}/api/qt/clist/get?{qs}"
+        for attempt in range(max(1, retries_per_host)):
+            try:
+                return _http_get_json(url, timeout=timeout, headers=headers)
+            except Exception as e:  # noqa: BLE001
+                last_err = e
+                _log.debug("em clist %s attempt %s failed: %s", host, attempt + 1, e)
+                time.sleep(0.15 * (attempt + 1))
+    # Node 偶发比 urllib 更稳（本机 TLS/HTTP2 差异）
+    try:
+        return _em_clist_get_json_via_node(params, referer=referer, timeout=timeout)
+    except Exception as e:  # noqa: BLE001
+        last_err = e
+        _log.debug("em clist node fallback failed: %s", e)
+    raise RuntimeError(str(last_err) if last_err else "eastmoney clist failed")
+
+
+def _em_clist_get_json_via_node(
+    params: dict[str, str],
+    *,
+    referer: str,
+    timeout: float = 15.0,
+) -> dict[str, Any]:
+    """用 node https 拉 clist（urllib 空响应时的兜底）。"""
+    import shutil
+    import subprocess
+
+    if not shutil.which("node"):
+        raise RuntimeError("node not found")
+    qs = urllib.parse.urlencode(params)
+    hosts_js = json.dumps(list(EM_CLIST_HOSTS))
+    script = f"""
+const https = require('https');
+const hosts = {hosts_js};
+const qs = {json.dumps(qs)};
+const referer = {json.dumps(referer)};
+const timeoutMs = {int(max(3.0, timeout) * 1000)};
+function once(host) {{
+  return new Promise((resolve, reject) => {{
+    const req = https.get('https://' + host + '/api/qt/clist/get?' + qs, {{
+      headers: {{
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
+        'Referer': referer,
+        'Accept': 'application/json,text/javascript,*/*;q=0.1',
+        'Connection': 'close',
+      }},
+      timeout: timeoutMs,
+    }}, (res) => {{
+      let d = '';
+      res.on('data', (c) => d += c);
+      res.on('end', () => {{
+        if (res.statusCode >= 200 && res.statusCode < 300 && d) resolve(d);
+        else reject(new Error('status ' + res.statusCode + ' empty=' + !d));
+      }});
+    }});
+    req.on('error', reject);
+    req.on('timeout', () => {{ req.destroy(); reject(new Error('timeout')); }});
+  }});
+}}
+(async () => {{
+  let last = null;
+  for (const h of hosts) {{
+    for (let i = 0; i < 2; i++) {{
+      try {{
+        const raw = await once(h);
+        process.stdout.write(raw);
+        return;
+      }} catch (e) {{ last = e; }}
+    }}
+  }}
+  console.error(String(last || 'failed'));
+  process.exit(1);
+}})();
+"""
+    proc = subprocess.run(
+        ["node", "-e", script],
+        capture_output=True,
+        timeout=max(8.0, timeout * len(EM_CLIST_HOSTS) + 5),
+        check=False,
+    )
+    if proc.returncode != 0:
+        err = (proc.stderr or b"").decode("utf-8", errors="replace")[:300]
+        raise RuntimeError(err or f"node exit {proc.returncode}")
+    return _unwrap_em_payload((proc.stdout or b"").decode("utf-8", errors="replace"))
 
 
 def _normalize_diff(diff: Any) -> list[dict[str, Any]]:
@@ -194,73 +325,298 @@ def list_cn_codes() -> list[str]:
     return out
 
 
-def fetch_em_board_catalog(board_type: str) -> list[dict[str, Any]]:
-    """东财行业/概念目录（全部分页）。"""
-    fs = {
-        "industry": "m:90+t:2+f:!50",
-        "concept": "m:90+t:3+f:!50",
-    }.get(board_type)
-    if not fs:
-        return []
-    kind = "industry" if board_type == "industry" else "concept"
-    rows: list[dict[str, Any]] = []
-    total_hint = 0
-    for pn in range(1, 12):
-        params = {
-            "pn": str(pn),
-            "pz": "100",
-            "po": "1",
-            "np": "1",
-            "ut": "bd1d9ddb04089700cf9c27f6f7426281",
-            "fltt": "2",
-            "invt": "2",
-            "fid": "f3",
-            "fs": fs,
-            "fields": _EM_BOARD_FIELDS,
+def _map_em_industry_catalog_row(row: dict[str, Any]) -> dict[str, Any] | None:
+    code = str(row.get("f12") or "").strip()
+    name = str(row.get("f14") or "").strip()
+    if not code or not name:
+        return None
+    return {
+        "source": "eastmoney",
+        "kind": "industry",
+        "code": code,
+        "name": name,
+        "name_key": concept_name_key(name),
+        "extra": {
+            "price": _num_or_none(row.get("f2")),
+            "change": _num_or_none(row.get("f4")),
+            "changePercent": _num_or_none(row.get("f3")),
+            "totalMarketCap": _num_or_none(row.get("f20")),
+            "turnoverRate": _num_or_none(row.get("f8")),
+            "riseCount": _num_or_none(row.get("f104")),
+            "fallCount": _num_or_none(row.get("f105")),
+            "leadingStock": (str(row.get("f128") or "").strip() or None),
+            "leadingStockChangePercent": _num_or_none(row.get("f136")),
+            "quote_source": "em_clist",
+        },
+    }
+
+
+def _map_em_concept_flow_row(row: dict[str, Any]) -> dict[str, Any] | None:
+    """板块资金流页字段：名称/涨跌幅/主力净流入额占比/主力净流入最大股。
+
+    不采集超大单及以后（f66/f69/…）。
+    f62 为元；入库同时写 zjjlr（亿元）便于列表卡片复用。
+    """
+    code = str(row.get("f12") or "").strip()
+    name = str(row.get("f14") or "").strip()
+    if not code or not name:
+        return None
+    main_net = _num_or_none(row.get("f62"))
+    main_pct = _num_or_none(row.get("f184"))
+    leader = str(row.get("f204") or "").strip() or None
+    leader_code = str(row.get("f205") or "").strip() or None
+    zjjlr = round(main_net / 1e8, 4) if main_net is not None else None
+    return {
+        "source": "eastmoney",
+        "kind": "concept",
+        "code": code,
+        "name": name,
+        "name_key": concept_name_key(name),
+        "extra": {
+            "price": _num_or_none(row.get("f2")),
+            "changePercent": _num_or_none(row.get("f3")),
+            "mainNetInflow": main_net,
+            "mainNetInflowPercent": main_pct,
+            "zjjlr": zjjlr,
+            "leadingStock": leader,
+            "leadingStockCode": leader_code,
+            "quote_source": "em_bkzj",
+        },
+    }
+
+
+def _em_board_catalog_spec(board_type: str) -> dict[str, Any] | None:
+    if board_type == "concept":
+        return {
+            "board_type": "concept",
+            "label": "概念",
+            "fs": "m:90+t:3",
+            "fields": _EM_CONCEPT_FLOW_FIELDS,
+            "ut": _EM_CONCEPT_FLOW_UT,
+            "pz": 50,
+            "max_pages": 80,
+            "map_row": _map_em_concept_flow_row,
+            "referer": "https://data.eastmoney.com/bkzj/gn.html",
         }
-        url = f"{EM_CLIST}?{urllib.parse.urlencode(params)}"
+    if board_type == "industry":
+        return {
+            "board_type": "industry",
+            "label": "行业",
+            "fs": "m:90+t:2+f:!50",
+            "fields": _EM_INDUSTRY_FIELDS,
+            "ut": _EM_BOARD_UT,
+            "pz": 100,
+            "max_pages": 40,
+            "map_row": _map_em_industry_catalog_row,
+            "referer": "https://quote.eastmoney.com/",
+        }
+    return None
+
+
+def _em_clist_page(
+    *,
+    board_type: str,
+    pn: int,
+    pz: int,
+    ut: str,
+    fs: str,
+    fields: str,
+    referer: str,
+    fast: bool = False,
+) -> dict[str, Any]:
+    params = {
+        "pn": str(pn),
+        "pz": str(pz),
+        "po": "1",
+        "np": "1",
+        "ut": ut,
+        "fltt": "2",
+        "invt": "2",
+        "fid": "f3",
+        "fs": fs,
+        "fields": fields,
+    }
+    # 探测走快路径：先 node，再少量镜像；翻页仍用稳健重试
+    if fast:
         try:
-            data = _http_get_json(url, timeout=15.0)
+            return _em_clist_get_json_via_node(params, referer=referer, timeout=8.0)
+        except Exception as e:  # noqa: BLE001
+            _log.debug("em probe node failed %s: %s", board_type, e)
+        try:
+            return _em_clist_get_json(
+                params,
+                timeout=8.0,
+                referer=referer,
+                retries_per_host=1,
+            )
+        except Exception as e:  # noqa: BLE001
+            raise RuntimeError(str(e)) from e
+
+    last_err: Exception | None = None
+    for attempt in range(1, 4):
+        try:
+            return _em_clist_get_json(
+                params,
+                timeout=12.0,
+                referer=referer,
+                retries_per_host=2,
+            )
+        except Exception as e:  # noqa: BLE001
+            last_err = e
+            _log.warning(
+                "em catalog %s page %s attempt %s failed: %s",
+                board_type,
+                pn,
+                attempt,
+                e,
+            )
+            time.sleep(0.25 * attempt)
+    raise RuntimeError(str(last_err) if last_err else "em catalog failed")
+
+
+def probe_em_board_catalog(board_type: str) -> dict[str, Any]:
+    """只拉第 1 页，探测 total / 总页数；返回可复用的首包。"""
+    spec = _em_board_catalog_spec(board_type)
+    if not spec:
+        return {
+            "board_type": board_type,
+            "label": board_type,
+            "total_hint": 0,
+            "total_pages": 0,
+            "pz": 0,
+            "probe": None,
+        }
+    pz = int(spec["pz"])
+    probe = _em_clist_page(
+        board_type=board_type,
+        pn=1,
+        pz=pz,
+        ut=str(spec["ut"]),
+        fs=str(spec["fs"]),
+        fields=str(spec["fields"]),
+        referer=str(spec["referer"]),
+        fast=True,
+    )
+    total_hint = int((((probe or {}).get("data") or {}).get("total")) or 0)
+    total_pages = max(1, (total_hint + pz - 1) // pz) if total_hint > 0 else 0
+    return {
+        "board_type": board_type,
+        "label": str(spec["label"]),
+        "total_hint": total_hint,
+        "total_pages": total_pages,
+        "pz": pz,
+        "probe": probe,
+    }
+
+
+def fetch_em_board_catalog(
+    board_type: str,
+    *,
+    on_progress: Any | None = None,
+    probe: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """东财行业/概念目录（全部分页）。
+
+    概念改用板块资金流 clist（fs=m:90+t:3），解析 JSON/JSONP。
+    行业仍用原行情目录字段。
+    可传入 probe_em_board_catalog() 结果复用首包；若实际页数超出探测值会动态上调。
+    """
+    spec = _em_board_catalog_spec(board_type)
+    if not spec:
+        return []
+    pz = int(spec["pz"])
+    max_pages = int(spec["max_pages"])
+    map_row = spec["map_row"]
+    label = str(spec["label"])
+
+    def _emit(**kwargs: Any) -> None:
+        if not callable(on_progress):
+            return
+        try:
+            on_progress(
+                {
+                    "board_type": board_type,
+                    "label": label,
+                    **kwargs,
+                }
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _get_page(pn: int) -> dict[str, Any]:
+        return _em_clist_page(
+            board_type=board_type,
+            pn=pn,
+            pz=pz,
+            ut=str(spec["ut"]),
+            fs=str(spec["fs"]),
+            fields=str(spec["fields"]),
+            referer=str(spec["referer"]),
+        )
+
+    if probe and probe.get("probe") is not None:
+        first = probe["probe"]
+        total_hint = int(probe.get("total_hint") or 0)
+        total_pages = int(probe.get("total_pages") or 0)
+    else:
+        _emit(page=0, total_pages=0, fetched=0, total_hint=0, probing=True)
+        first = _get_page(1)
+        total_hint = int((((first or {}).get("data") or {}).get("total")) or 0)
+        total_pages = max(1, (total_hint + pz - 1) // pz) if total_hint > 0 else 0
+        _emit(
+            page=0,
+            total_pages=total_pages,
+            fetched=0,
+            total_hint=total_hint,
+            probing=False,
+        )
+
+    rows: list[dict[str, Any]] = []
+    data_by_page: dict[int, dict[str, Any]] = {1: first}
+    hard_cap = max(max_pages, total_pages + 20) if total_pages else max_pages
+
+    for pn in range(1, hard_cap + 1):
+        try:
+            data = data_by_page.pop(pn, None) or _get_page(pn)
         except Exception as e:  # noqa: BLE001
             if pn == 1:
                 raise
-            _log.warning("em catalog page %s failed: %s", pn, e)
+            _log.warning("em catalog %s stop at page %s: %s", board_type, pn, e)
             break
-        if pn == 1:
-            total_hint = int((((data or {}).get("data") or {}).get("total")) or 0)
+        page_total = int((((data or {}).get("data") or {}).get("total")) or 0)
+        if page_total > total_hint:
+            total_hint = page_total
+            total_pages = max(total_pages, (total_hint + pz - 1) // pz)
         diff = _normalize_diff((((data or {}).get("data") or {}).get("diff")))
         if not diff:
+            if total_pages <= 0:
+                total_pages = max(1, pn - 1)
             break
         for row in diff:
-            code = str(row.get("f12") or "").strip()
-            name = str(row.get("f14") or "").strip()
-            if not code or not name:
-                continue
-            rows.append(
-                {
-                    "source": "eastmoney",
-                    "kind": kind,
-                    "code": code,
-                    "name": name,
-                    "name_key": concept_name_key(name),
-                    "extra": {
-                        "price": _num_or_none(row.get("f2")),
-                        "change": _num_or_none(row.get("f4")),
-                        "changePercent": _num_or_none(row.get("f3")),
-                        "totalMarketCap": _num_or_none(row.get("f20")),
-                        "turnoverRate": _num_or_none(row.get("f8")),
-                        "riseCount": _num_or_none(row.get("f104")),
-                        "fallCount": _num_or_none(row.get("f105")),
-                        "leadingStock": (str(row.get("f128") or "").strip() or None),
-                        "leadingStockChangePercent": _num_or_none(row.get("f136")),
-                    },
-                }
+            mapped = map_row(row)
+            if mapped:
+                rows.append(mapped)
+        if pn > total_pages:
+            total_pages = pn if len(diff) < pz else pn + 1
+        _emit(
+            page=pn,
+            total_pages=max(total_pages, pn),
+            fetched=len(rows),
+            total_hint=total_hint,
+            probing=False,
+        )
+        if len(diff) < pz:
+            total_pages = pn
+            _emit(
+                page=pn,
+                total_pages=total_pages,
+                fetched=len(rows),
+                total_hint=total_hint,
+                probing=False,
             )
-        if len(diff) < 100:
             break
-        if total_hint and len(rows) >= total_hint:
-            break
-    # 去重
+        time.sleep(0.25)
+
     seen: set[str] = set()
     uniq: list[dict[str, Any]] = []
     for row in rows:
@@ -715,6 +1071,7 @@ def get_catalog_from_db(
             member_count = extra.get("memberCount")
             if member_count is None:
                 member_count = extra.get("companyCount")
+            quote_src = str(extra.get("quote_source") or "")
             items.append(
                 {
                     "rank": i,
@@ -729,19 +1086,25 @@ def get_catalog_from_db(
                     "fallCount": extra.get("fallCount"),
                     "leadingStock": extra.get("leadingStock"),
                     "leadingStockChangePercent": extra.get("leadingStockChangePercent"),
+                    "leadingStockCode": extra.get("leadingStockCode"),
                     "platecode": extra.get("platecode"),
                     "zjjlr": extra.get("zjjlr"),
+                    "mainNetInflow": extra.get("mainNetInflow"),
+                    "mainNetInflowPercent": extra.get("mainNetInflowPercent"),
                     "inflow": extra.get("inflow"),
                     "outflow": extra.get("outflow"),
                     "industryIndex": extra.get("industryIndex"),
                     "memberCount": member_count,
                     "zfl": extra.get("zfl"),
-                    "quoteSource": extra.get("quote_source"),
+                    "quoteSource": quote_src or None,
                     "statsSource": (
                         "ths_official"
-                        if str(extra.get("quote_source") or "").startswith("ths_")
-                        and chg is not None
-                        else None
+                        if quote_src.startswith("ths_") and chg is not None
+                        else (
+                            "em_bkzj"
+                            if quote_src == "em_bkzj" and chg is not None
+                            else None
+                        )
                     ),
                     "source": str(r["source"]),
                     "sources": [str(r["source"])],
@@ -782,6 +1145,10 @@ def get_catalog_from_db(
                         "fallCount",
                         "leadingStock",
                         "leadingStockChangePercent",
+                        "leadingStockCode",
+                        "zjjlr",
+                        "mainNetInflow",
+                        "mainNetInflowPercent",
                     )
                 },
             }
@@ -805,6 +1172,10 @@ def get_catalog_from_db(
                 "fallCount",
                 "leadingStock",
                 "leadingStockChangePercent",
+                "leadingStockCode",
+                "zjjlr",
+                "mainNetInflow",
+                "mainNetInflowPercent",
             ):
                 if extra.get(field) is not None:
                     cur[field] = extra.get(field)
@@ -1639,6 +2010,9 @@ def get_concept_board_from_db(
         "thsCompanyCount": official_members if ths_board else None,
         "platecode": catalog_extra.get("platecode"),
         "zjjlr": official_zjjlr,
+        "mainNetInflow": catalog_extra.get("mainNetInflow"),
+        "mainNetInflowPercent": catalog_extra.get("mainNetInflowPercent"),
+        "leadingStockCode": catalog_extra.get("leadingStockCode"),
         "inflow": catalog_extra.get("inflow"),
         "outflow": catalog_extra.get("outflow"),
         "industryIndex": industry_index,
@@ -1649,7 +2023,11 @@ def get_concept_board_from_db(
         "statsSource": (
             "ths_official"
             if has_official and official_chg is not None
-            else (stats.get("statsSource") or "db_aggregate")
+            else (
+                "em_bkzj"
+                if quote_src == "em_bkzj" and official_chg is not None
+                else (stats.get("statsSource") or "db_aggregate")
+            )
         ),
         "nameKey": name_key,
         "kind": kind_filter[0],

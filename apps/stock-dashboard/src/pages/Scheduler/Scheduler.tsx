@@ -471,7 +471,7 @@ export function Scheduler() {
                     ) : null}
                     {job.job_type === 'em_board_sync' ? (
                       <div className={styles.jobHint}>
-                        东财行业+概念目录入库，并按 F10 严格对齐个股板块标注；打开板块页优先读库。
+                        定时只刷东财概念资金流/行业目录；个股 F10 对齐请在板块页点「同步东财概念个股」。
                       </div>
                     ) : null}
                     {job.job_type === 'finance_calendar_sync' ? (

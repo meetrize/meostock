@@ -29,7 +29,8 @@ def _register_handlers() -> None:
         return run_ths_concept_sync(delay=0.2, workers=6, catalog_only=True)
 
     def em_handler() -> dict[str, Any]:
-        return run_em_board_sync(delay=0.05, workers=6)
+        # 定时任务只刷目录（概念资金流 clist）；个股 F10 对齐走手动「同步东财概念个股」
+        return run_em_board_sync(delay=0.05, workers=6, catalog_only=True)
 
     def cal_handler() -> dict[str, Any]:
         return run_finance_calendar_sync(page_delay=0.12)
