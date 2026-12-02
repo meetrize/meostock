@@ -5,7 +5,17 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Building2, Lightbulb, Search, RefreshCw, Database, Sparkles, X } from 'lucide-react';
+import {
+  Building2,
+  Lightbulb,
+  Search,
+  RefreshCw,
+  Database,
+  Sparkles,
+  X,
+  Info,
+  ExternalLink,
+} from 'lucide-react';
 import { Card, Tabs, Loading, Empty, useToast } from '@/components/common';
 import {
   getConceptList,
@@ -101,6 +111,7 @@ export function Boards() {
   const [syncProgress, setSyncProgress] = useState<BoardConceptSyncProgress | null>(null);
   const [statsText, setStatsText] = useState('');
   const [newNotice, setNewNotice] = useState<ThsConceptNewNotice | null>(null);
+  const [sourceHelpOpen, setSourceHelpOpen] = useState(false);
 
   const refreshStats = useCallback(async () => {
     try {
@@ -395,6 +406,15 @@ export function Boards() {
             <Database size={14} />
             同步东财概念个股
           </button>
+          <button
+            type="button"
+            className={styles.syncBtn}
+            onClick={() => setSourceHelpOpen(true)}
+            title="查看各同步按钮的网页数据来源，便于手动核对"
+          >
+            <Info size={14} />
+            数据来源说明
+          </button>
           <span className={styles.platformHint}>
             {syncing && syncProgress
               ? `${syncProgress.message || ''} ${syncProgress.done ?? 0}/${syncProgress.total ?? 0}`
@@ -402,6 +422,166 @@ export function Boards() {
           </span>
         </div>
       </div>
+
+      {sourceHelpOpen ? (
+        <div
+          className={styles.sourceHelpBackdrop}
+          role="presentation"
+          onClick={() => setSourceHelpOpen(false)}
+        >
+          <aside
+            className={styles.sourceHelpPanel}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="boards-source-help-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={styles.sourceHelpHeader}>
+              <h3 id="boards-source-help-title">同步按钮 · 数据来源说明</h3>
+              <button
+                type="button"
+                className={styles.sourceHelpClose}
+                onClick={() => setSourceHelpOpen(false)}
+                aria-label="关闭"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <p className={styles.sourceHelpIntro}>
+              以下为当前实现实际抓取的网址，可直接打开核对字段与页面是否一致。
+            </p>
+
+            <section className={styles.sourceHelpBlock}>
+              <h4>1. 同步同花顺概念（目录 + 行情）</h4>
+              <p>两路互补：概念名单来自概念列表页；涨跌幅/资金流来自概念资金流分页。</p>
+              <ul className={styles.sourceHelpList}>
+                <li>
+                  <span className={styles.sourceHelpLabel}>概念名单 / gnSection</span>
+                  <a
+                    href="https://q.10jqka.com.cn/gn/index/field/addtime/order/desc/page/1/ajax/1/"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    https://q.10jqka.com.cn/gn/index/field/addtime/order/desc/page/1/ajax/1/
+                    <ExternalLink size={12} />
+                  </a>
+                  <span className={styles.sourceHelpNote}>
+                    解析隐藏域 <code>#gnSection</code>：概念名、platecode、cid；ajax 若
+                    401，会回退首页{' '}
+                    <a href="https://q.10jqka.com.cn/gn/" target="_blank" rel="noreferrer">
+                      https://q.10jqka.com.cn/gn/
+                    </a>{' '}
+                    字母索引 + 同页 gnSection。
+                  </span>
+                </li>
+                <li>
+                  <span className={styles.sourceHelpLabel}>行业指数 / 涨跌幅 / 资金流</span>
+                  <a
+                    href="http://data.10jqka.com.cn/funds/gnzjl/field/tradezdf/order/desc/page/1/ajax/1/"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    http://data.10jqka.com.cn/funds/gnzjl/field/tradezdf/order/desc/page/1/ajax/1/
+                    <ExternalLink size={12} />
+                  </a>
+                  <span className={styles.sourceHelpNote}>
+                    第 2 页把 <code>page/1/</code> 换成 <code>page/2/</code>，一直翻到空页。
+                    ajax 若被拦，用同路径去掉 <code>/ajax/1/</code> 的整页（如{' '}
+                    <a
+                      href="http://data.10jqka.com.cn/funds/gnzjl/field/tradezdf/order/desc/page/1/"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      …/page/1/
+                    </a>
+                    ）。字段：行业指数、涨跌幅、流入、流出、净额、公司家数、领涨股。
+                  </span>
+                </li>
+              </ul>
+            </section>
+
+            <section className={styles.sourceHelpBlock}>
+              <h4>2. 同步同花顺概念个股</h4>
+              <p>先跑上面的目录同步，再对全库每只股票拉「所属概念」并严格对齐入库。</p>
+              <ul className={styles.sourceHelpList}>
+                <li>
+                  <span className={styles.sourceHelpLabel}>优先 JSON 接口</span>
+                  <a
+                    href="https://basic.10jqka.com.cn/api/stockph/concept.php?code=600519"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    https://basic.10jqka.com.cn/api/stockph/concept.php?code=600519
+                    <ExternalLink size={12} />
+                  </a>
+                  <span className={styles.sourceHelpNote}>
+                    把 <code>600519</code> 换成任意 6 位代码即可验证该股概念列表。
+                  </span>
+                </li>
+                <li>
+                  <span className={styles.sourceHelpLabel}>回退 F10 网页</span>
+                  <a
+                    href="https://basic.10jqka.com.cn/600519/concept.html"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    https://basic.10jqka.com.cn/600519/concept.html
+                    <ExternalLink size={12} />
+                  </a>
+                  <span className={styles.sourceHelpNote}>
+                    JSON 为空或失败时解析此页概念链接。
+                  </span>
+                </li>
+              </ul>
+            </section>
+
+            <section className={styles.sourceHelpBlock}>
+              <h4>3. 同步东财概念个股</h4>
+              <p>先同步东财行业/概念目录，再对全库每只股票拉 F10「所属板块」对齐。</p>
+              <ul className={styles.sourceHelpList}>
+                <li>
+                  <span className={styles.sourceHelpLabel}>概念 / 行业目录（clist）</span>
+                  <a
+                    href="https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=20&po=1&np=1&fltt=2&invt=2&fid=f3&fs=m:90+t:3+f:!50&fields=f12,f14,f3"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    https://push2.eastmoney.com/api/qt/clist/get?…&fs=m:90+t:3+f:!50
+                    <ExternalLink size={12} />
+                  </a>
+                  <span className={styles.sourceHelpNote}>
+                    概念 <code>fs=m:90+t:3+f:!50</code>；行业把 <code>t:3</code> 换成{' '}
+                    <code>t:2</code>。分页参数 <code>pn</code>。
+                  </span>
+                </li>
+                <li>
+                  <span className={styles.sourceHelpLabel}>个股所属板块（F10）</span>
+                  <a
+                    href="https://emweb.securities.eastmoney.com/PC_HSF10/CoreConception/PageAjax?code=SH600519"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    https://emweb.securities.eastmoney.com/PC_HSF10/CoreConception/PageAjax?code=SH600519
+                    <ExternalLink size={12} />
+                  </a>
+                  <span className={styles.sourceHelpNote}>
+                    沪市 <code>SH</code>+代码，深市 <code>SZ</code>+代码，北交所{' '}
+                    <code>BJ</code>+代码。返回里的 <code>ssbk</code> 为所属板块；可再对照网页{' '}
+                    <a
+                      href="https://emweb.securities.eastmoney.com/PC_HSF10/CoreConception/Index?type=web&code=SH600519"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      F10 核心题材页
+                    </a>
+                    。
+                  </span>
+                </li>
+              </ul>
+            </section>
+          </aside>
+        </div>
+      ) : null}
 
       <Card padding="none">
         {loading ? (

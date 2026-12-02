@@ -434,6 +434,141 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 数据来源说明浮层 */
+.sourceHelpBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  justify-content: flex-end;
+  background: color-mix(in srgb, #000 42%, transparent);
+  padding: 16px;
+}
+
+.sourceHelpPanel {
+  width: min(520px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 16px 18px 20px;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-lg);
+  background: var(--bg-secondary);
+  box-shadow: var(--shadow-lg);
+  color: var(--text-primary);
+}
+
+.sourceHelpHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.sourceHelpHeader h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.sourceHelpClose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.sourceHelpClose:hover {
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+}
+
+.sourceHelpIntro {
+  margin: 0 0 14px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-tertiary);
+}
+
+.sourceHelpBlock {
+  padding: 12px 0;
+  border-top: 1px solid var(--border-secondary);
+}
+
+.sourceHelpBlock h4 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sourceHelpBlock > p {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.sourceHelpList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sourceHelpList li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sourceHelpLabel {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.sourceHelpList a {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 4px;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  line-height: 1.4;
+  color: var(--color-accent);
+  word-break: break-all;
+}
+
+.sourceHelpList a:hover {
+  text-decoration: underline;
+}
+
+.sourceHelpNote {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-tertiary);
+}
+
+.sourceHelpNote code {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--bg-tertiary);
+}
+
+.sourceHelpNote a {
+  font-size: inherit;
+  font-family: inherit;
+  word-break: break-all;
+}
+
 /* 响应式 */
 @media (max-width: 768px) {
   .controls {
