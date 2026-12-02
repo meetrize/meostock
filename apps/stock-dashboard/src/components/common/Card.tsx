@@ -7,7 +7,7 @@ import styles from './Card.module.css';
 
 interface CardProps {
   children: ReactNode;
-  title?: string;
+  title?: ReactNode;
   extra?: ReactNode;
   padding?: 'none' | 'sm' | 'md' | 'lg';
   className?: string;
@@ -31,7 +31,9 @@ export function Card({
     >
       {(title || extra) && (
         <div className={styles.header}>
-          {title && <h3 className={styles.title}>{title}</h3>}
+          {title != null && title !== '' && (
+            <div className={styles.title}>{title}</div>
+          )}
           {extra && <div className={styles.extra}>{extra}</div>}
         </div>
       )}

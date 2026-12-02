@@ -30,6 +30,8 @@ import {
   Columns3,
   Bell,
   LayoutGrid,
+  PanelLeft,
+  PanelLeftClose,
 } from 'lucide-react';
 import { Card, Button, Empty, useToast } from '@/components/common';
 import { usePolling, useWatchlistState } from '@/hooks';
@@ -43,6 +45,7 @@ import {
   type LimitReasonInfo,
   type LimitReasonMap,
 } from '@/services/limitReasonCache';
+import { noteLocalWrite } from '@/services/prefSync';
 import { getTableColumns, saveTableColumns } from '@/services/storage';
 import { watchlistActions, watchlistStore } from '@/services/watchlistStore';
 import { getStockConcepts, type StockConceptItem } from '@/services/sdk';
@@ -372,6 +375,26 @@ function LimitReasonCell({
   );
 }
 
+const GROUP_SIDEBAR_KEY = 'ui.watchlist.groupSidebarCollapsed';
+
+function getGroupSidebarCollapsed(): boolean {
+  try {
+    return localStorage.getItem(GROUP_SIDEBAR_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function persistGroupSidebarCollapsed(collapsed: boolean): void {
+  try {
+    const v = collapsed ? '1' : '0';
+    localStorage.setItem(GROUP_SIDEBAR_KEY, v);
+    noteLocalWrite(GROUP_SIDEBAR_KEY, v);
+  } catch {
+    /* ignore */
+  }
+}
+
 function ReasonCell({
   code,
   groupId,
@@ -451,6 +474,7 @@ export function Watchlist() {
   const { groups, alerts } = useWatchlistState();
 
   const [selectedGroupId, setSelectedGroupId] = useState(() => groups[0]?.id ?? 'default');
+  const [groupSidebarCollapsed, setGroupSidebarCollapsed] = useState(getGroupSidebarCollapsed);
   const [quotes, setQuotes] = useState<Map<string, FullQuote>>(new Map());
   const [editingGroup, setEditingGroup] = useState<string | null>(null);
   const [newGroupName, setNewGroupName] = useState('');
@@ -638,6 +662,14 @@ export function Watchlist() {
         setLimitReasonLoading(false);
       });
     return unsub;
+  }, []);
+
+  const toggleGroupSidebar = useCallback(() => {
+    setGroupSidebarCollapsed((prev) => {
+      const next = !prev;
+      persistGroupSidebarCollapsed(next);
+      return next;
+    });
   }, []);
 
   const handleCreateGroup = () => {
@@ -1001,8 +1033,14 @@ export function Watchlist() {
   const colVisible = (key: string) => visibleColumns.includes(key);
 
   return (
-    <div className={styles.watchlist}>
-      <div className={styles.sidebar}>
+    <div
+      className={`${styles.watchlist}${groupSidebarCollapsed ? ` ${styles.groupSidebarCollapsed}` : ''}`}
+    >
+      <aside
+        className={styles.sidebar}
+        aria-hidden={groupSidebarCollapsed}
+        aria-label="自选分组"
+      >
         <div className={styles.sidebarHeader}>
           <h3>分组</h3>
         </div>
@@ -1080,15 +1118,36 @@ export function Watchlist() {
               if (e.key === 'Enter') handleCreateGroup();
             }}
           />
-          <Button size="sm" icon={<Plus size={14} />} onClick={handleCreateGroup}>
-            添加
-          </Button>
+          <button
+            type="button"
+            className={styles.addGroupBtn}
+            onClick={handleCreateGroup}
+            disabled={!newGroupName.trim()}
+            title="添加分组"
+            aria-label="添加分组"
+          >
+            <Plus size={14} />
+          </button>
         </div>
-      </div>
+      </aside>
 
       <div className={styles.main}>
         <Card
-          title={activeGroup?.name || '自选股'}
+          title={
+            <div className={styles.mainTitle}>
+              <button
+                type="button"
+                className={styles.sidebarToggle}
+                onClick={toggleGroupSidebar}
+                title={groupSidebarCollapsed ? '展开分组面板' : '折叠分组面板'}
+                aria-label={groupSidebarCollapsed ? '展开分组面板' : '折叠分组面板'}
+                aria-pressed={!groupSidebarCollapsed}
+              >
+                {groupSidebarCollapsed ? <PanelLeft size={14} /> : <PanelLeftClose size={14} />}
+              </button>
+              <span className={styles.mainTitleText}>{activeGroup?.name || '自选股'}</span>
+            </div>
+          }
           padding="sm"
           extra={
             <div className={styles.mainActions}>

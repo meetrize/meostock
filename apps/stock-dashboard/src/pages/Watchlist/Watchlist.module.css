@@ -5,12 +5,18 @@
   grid-template-columns: 240px 1fr;
   gap: var(--spacing-xl);
   min-height: calc(100vh - var(--header-height) - var(--spacing-xl) * 2);
+  transition: grid-template-columns var(--transition-fast);
+}
+
+.watchlist.groupSidebarCollapsed {
+  grid-template-columns: 1fr;
 }
 
 /* 侧边栏 */
 .sidebar {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent 26%),
     linear-gradient(180deg, var(--bg-glass), var(--bg-secondary));
@@ -21,6 +27,10 @@
   backdrop-filter: blur(18px);
 }
 
+.groupSidebarCollapsed .sidebar {
+  display: none;
+}
+
 .sidebarHeader {
   padding: var(--spacing-md) var(--spacing-lg);
   border-bottom: 1px solid var(--border-primary);
@@ -28,9 +38,47 @@
 }
 
 .sidebarHeader h3 {
+  margin: 0;
   font-size: var(--font-size-sm);
   font-weight: 500;
   color: var(--text-secondary);
+}
+
+.mainTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mainTitleText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebarToggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  color: var(--text-tertiary);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+  transition:
+    color var(--transition-fast),
+    background var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+.sidebarToggle:hover {
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+  border-color: var(--border-secondary);
 }
 
 .groupList {
@@ -128,6 +176,7 @@
 
 .addGroup {
   display: flex;
+  align-items: center;
   gap: var(--spacing-sm);
   padding: var(--spacing-md);
   border-top: 1px solid var(--border-primary);
@@ -135,6 +184,7 @@
 
 .addGroupInput {
   flex: 1;
+  min-width: 0;
   padding: var(--spacing-sm);
   font-size: var(--font-size-sm);
   color: var(--text-primary);
@@ -145,6 +195,35 @@
 
 .addGroupInput:focus {
   border-color: var(--border-focus);
+}
+
+.addGroupBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-primary);
+  border-radius: 10px;
+  cursor: pointer;
+  transition:
+    color var(--transition-fast),
+    background var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+.addGroupBtn:hover:not(:disabled) {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+
+.addGroupBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 /* 主区域 */
