@@ -208,117 +208,103 @@
   color: var(--text-primary);
 }
 
-/* 成分股表格 */
-.stockTable {
-  display: flex;
-  flex-direction: column;
+/* 成分股表格（对齐行情页单行样式） */
+.tableWrap {
+  overflow-x: auto;
+  overflow-y: visible;
+  max-width: 100%;
+  border: 1px solid var(--border-secondary);
+  border-radius: var(--radius-md);
+  -webkit-overflow-scrolling: touch;
 }
 
-.tableHeader {
-  display: grid;
-  grid-template-columns: 50px 2fr 80px 80px 100px 80px 60px 60px;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-sm) 0;
-  border-bottom: 1px solid var(--border-primary);
+.quoteTable {
+  width: max-content;
+  min-width: 100%;
+  table-layout: auto;
+  border-collapse: collapse;
+  border-spacing: 0;
   font-size: var(--font-size-xs);
-  color: var(--text-tertiary);
 }
 
-.tableBody {
-  display: flex;
-  flex-direction: column;
-}
-
-.tableRow {
-  display: grid;
-  grid-template-columns: 50px 2fr 80px 80px 100px 80px 60px 60px;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-sm) 0;
-  border-bottom: 1px solid var(--border-secondary);
-  cursor: pointer;
-  transition: background var(--transition-fast);
-}
-
-.tableRow:hover {
+.quoteTable thead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   background: var(--bg-tertiary);
-  margin: 0 calc(-1 * var(--spacing-lg));
-  padding: var(--spacing-sm) var(--spacing-lg);
 }
 
-.colRank {
-  display: flex;
+.quoteTable th,
+.quoteTable td {
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--border-secondary);
+  white-space: nowrap;
+  line-height: 1.25;
+  width: 1%;
+}
+
+.quoteTable th {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.quoteTable th:hover {
+  color: var(--text-primary);
+}
+
+.quoteTable tbody tr {
+  cursor: pointer;
+}
+
+.quoteTable tbody tr:hover {
+  background: var(--bg-tertiary);
+}
+
+.thInner {
+  display: inline-flex;
   align-items: center;
+  gap: 1px;
 }
 
-.rankNum {
-  display: flex;
+.thIconMuted {
+  opacity: 0.35;
+}
+
+.left {
+  text-align: left;
+}
+
+.right {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+}
+
+.actionCol {
+  width: 32px;
+  min-width: 32px;
+  max-width: 32px;
+  padding-left: 4px !important;
+  padding-right: 2px !important;
+  text-align: center;
+}
+
+.addBtn {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 24px;
   height: 24px;
-  font-size: var(--font-size-xs);
-  font-weight: 500;
-  color: var(--text-tertiary);
-  background: var(--bg-tertiary);
-  border-radius: var(--radius-sm);
-}
-
-.rankNum.top3 {
-  background: var(--color-accent-bg);
-  color: var(--color-accent);
-}
-
-.colName {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.stockName {
-  font-size: var(--font-size-sm);
-  color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.stockCode {
-  font-size: var(--font-size-xs);
-  font-family: var(--font-mono);
-  color: var(--text-tertiary);
-}
-
-.colPrice,
-.colChangePercent,
-.colAmount,
-.colTurnover,
-.colPe {
-  display: flex;
-  align-items: center;
-  font-size: var(--font-size-sm);
-  font-family: var(--font-mono);
-}
-
-.colAction {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.addBtn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
   color: var(--text-tertiary);
   border-radius: var(--radius-sm);
-  opacity: 0;
+  opacity: 0.35;
   transition: all var(--transition-fast);
 }
 
-.tableRow:hover .addBtn {
+.quoteTable tbody tr:hover .addBtn {
   opacity: 1;
 }
 
@@ -356,17 +342,5 @@
 @media (max-width: 768px) {
   .flowSummary {
     grid-template-columns: 1fr;
-  }
-
-  .tableHeader,
-  .tableRow {
-    grid-template-columns: 40px 1fr 70px 70px;
-  }
-
-  .colAmount,
-  .colTurnover,
-  .colPe,
-  .colAction {
-    display: none;
   }
 }

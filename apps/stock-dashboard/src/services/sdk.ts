@@ -651,18 +651,36 @@ export async function getConceptConstituents(
   );
 }
 
+export type BoardDetailConstituent = {
+  rank: number;
+  code: string;
+  name: string;
+  price: number | null;
+  change?: number | null;
+  changePercent: number | null;
+  riseSpeed?: number | null;
+  amount?: number | null;
+  volume?: number | null;
+  turnoverRate?: number | null;
+  volumeRatio?: number | null;
+  amplitude?: number | null;
+  pe?: number | null;
+  pb?: number | null;
+  totalMarketCap?: number | null;
+  circulatingMarketCap?: number | null;
+  open?: number | null;
+  prevClose?: number | null;
+  high?: number | null;
+  low?: number | null;
+  changePercent5d?: number | null;
+  changePercent10d?: number | null;
+  changePercent20d?: number | null;
+  sources?: string[];
+};
+
 export type BoardDetailDb = {
   board: BoardListItem & { memberCount?: number; nameKey?: string; statsSource?: string };
-  items: Array<{
-    rank: number;
-    code: string;
-    name: string;
-    price: number | null;
-    changePercent: number | null;
-    amount?: number | null;
-    turnoverRate?: number | null;
-    pe?: number | null;
-  }>;
+  items: BoardDetailConstituent[];
 };
 
 /** 本库概念详情（同花顺成份聚合） */

@@ -1680,6 +1680,15 @@ def get_concept_constituents_from_db(
         kind_sql = "AND m.kind IN ('industry', 'region')"
     else:
         kind_sql = "AND m.kind = 'concept'"
+    def _f(row: Any, key: str) -> float | None:
+        v = row[key] if key in row.keys() else None
+        if v is None:
+            return None
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+
     with _lock:
         rows = conn.execute(
             f"""
@@ -1687,11 +1696,25 @@ def get_concept_constituents_from_db(
               m.code AS code,
               q.name AS name,
               q.price AS price,
+              q.change_amt AS change_amt,
               q.change_percent AS change_percent,
+              q.rise_speed AS rise_speed,
               q.amount AS amount,
+              q.volume AS volume,
               q.turnover_rate AS turnover_rate,
+              q.volume_ratio AS volume_ratio,
+              q.amplitude AS amplitude,
               q.pe AS pe,
+              q.pb AS pb,
               q.total_market_cap AS total_market_cap,
+              q.circulating_market_cap AS circulating_market_cap,
+              q.open AS open,
+              q.prev_close AS prev_close,
+              q.high AS high,
+              q.low AS low,
+              q.change_percent_5d AS change_percent_5d,
+              q.change_percent_10d AS change_percent_10d,
+              q.change_percent_20d AS change_percent_20d,
               m.sources_json AS sources_json
             FROM stock_board_map m
             LEFT JOIN quote_snapshot q
@@ -1714,24 +1737,26 @@ def get_concept_constituents_from_db(
                 "rank": i,
                 "code": str(r["code"]),
                 "name": str(r["name"] or r["code"]),
-                "price": float(r["price"]) if r["price"] is not None else None,
-                "changePercent": (
-                    float(r["change_percent"])
-                    if r["change_percent"] is not None
-                    else None
-                ),
-                "amount": float(r["amount"]) if r["amount"] is not None else None,
-                "turnoverRate": (
-                    float(r["turnover_rate"])
-                    if r["turnover_rate"] is not None
-                    else None
-                ),
-                "pe": float(r["pe"]) if r["pe"] is not None else None,
-                "totalMarketCap": (
-                    float(r["total_market_cap"])
-                    if r["total_market_cap"] is not None
-                    else None
-                ),
+                "price": _f(r, "price"),
+                "change": _f(r, "change_amt"),
+                "changePercent": _f(r, "change_percent"),
+                "riseSpeed": _f(r, "rise_speed"),
+                "amount": _f(r, "amount"),
+                "volume": _f(r, "volume"),
+                "turnoverRate": _f(r, "turnover_rate"),
+                "volumeRatio": _f(r, "volume_ratio"),
+                "amplitude": _f(r, "amplitude"),
+                "pe": _f(r, "pe"),
+                "pb": _f(r, "pb"),
+                "totalMarketCap": _f(r, "total_market_cap"),
+                "circulatingMarketCap": _f(r, "circulating_market_cap"),
+                "open": _f(r, "open"),
+                "prevClose": _f(r, "prev_close"),
+                "high": _f(r, "high"),
+                "low": _f(r, "low"),
+                "changePercent5d": _f(r, "change_percent_5d"),
+                "changePercent10d": _f(r, "change_percent_10d"),
+                "changePercent20d": _f(r, "change_percent_20d"),
                 "sources": sources,
             }
         )
