@@ -3,11 +3,21 @@ import { GripVertical, MoreVertical } from 'lucide-react';
 import { WidgetHeaderSlotContext } from './widgetHeaderSlotContext';
 import styles from './WidgetChrome.module.css';
 
+export type WidgetChromeMenuItem = {
+  id: string;
+  label: string;
+  href?: string;
+  onClick?: () => void;
+  danger?: boolean;
+};
+
 interface WidgetChromeProps {
   title: string;
   editing: boolean;
   children: ReactNode;
   onRemove?: () => void;
+  /** 额外菜单项（外链 / 自定义操作） */
+  menuItems?: WidgetChromeMenuItem[];
   /** 指数等矮面板：更紧凑的内边距，禁止竖向滚动 */
   compact?: boolean;
   /** 点击标题（非编辑态）；用于打开 K 线等 */
@@ -22,6 +32,7 @@ export function WidgetChrome({
   editing,
   children,
   onRemove,
+  menuItems,
   compact = false,
   onTitleClick,
   titleHint,
@@ -91,6 +102,34 @@ export function WidgetChrome({
           </button>
           {menuOpen && (
             <div className={styles.menu} role="menu">
+              {(menuItems || []).map((item) =>
+                item.href ? (
+                  <a
+                    key={item.id}
+                    role="menuitem"
+                    className={styles.menuItem}
+                    href={item.href}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    {item.label}
+                  </a>
+                ) : (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="menuitem"
+                    className={`${styles.menuItem} ${item.danger ? styles.menuItemDanger : ''}`}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      item.onClick?.();
+                    }}
+                  >
+                    {item.label}
+                  </button>
+                )
+              )}
               {onRemove ? (
                 <button
                   type="button"
@@ -103,9 +142,10 @@ export function WidgetChrome({
                 >
                   移除面板
                 </button>
-              ) : (
+              ) : null}
+              {!onRemove && !(menuItems && menuItems.length > 0) ? (
                 <div className={styles.menuEmpty}>暂无操作</div>
-              )}
+              ) : null}
             </div>
           )}
         </div>

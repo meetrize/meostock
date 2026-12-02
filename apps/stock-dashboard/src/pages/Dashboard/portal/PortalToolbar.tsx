@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Check,
+  Database,
   LayoutGrid,
   Plus,
   RefreshCw,
@@ -238,6 +240,31 @@ export function PortalToolbar({
                 </span>
               </button>
             )}
+
+            <div className={styles.menuDivider} />
+
+            <div className={styles.menuSectionLabel}>数据模块</div>
+            <Link
+              role="menuitem"
+              className={styles.menuItem}
+              to="/data"
+              onClick={() => setMenuOpen(false)}
+            >
+              <span className={styles.menuItemWithIcon}>
+                <Database size={14} />
+                全部数据展示
+              </span>
+              <span className={styles.menuHint}>美联储利率等</span>
+            </Link>
+            <Link
+              role="menuitem"
+              className={styles.menuItem}
+              to="/data/fed-rate-forecast"
+              onClick={() => setMenuOpen(false)}
+            >
+              <span>美联储利率预测</span>
+              <span className={styles.menuHint}>饼图</span>
+            </Link>
 
             <div className={styles.menuDivider} />
 

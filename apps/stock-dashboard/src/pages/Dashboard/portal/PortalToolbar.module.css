@@ -184,6 +184,7 @@
   color: var(--text-primary);
   font-size: var(--font-size-sm);
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
 }
 

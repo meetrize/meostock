@@ -7,6 +7,33 @@
   min-height: 0;
 }
 
+.dataEntry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 0 2px;
+}
+
+.dataEntryLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-primary);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-size: 12px;
+}
+
+.dataEntryLink:hover {
+  border-color: var(--accent, #3b82f6);
+  color: var(--accent, #3b82f6);
+}
+
 /* 覆盖 RGL 默认样式以贴合主题 */
 .dashboard :global(.react-grid-item.react-grid-placeholder) {
   background: var(--color-accent);

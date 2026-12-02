@@ -7,6 +7,7 @@ import {
   TreemapChart,
   RadarChart,
   GaugeChart,
+  PieChart,
 } from 'echarts/charts';
 import {
   GridComponent,
@@ -29,6 +30,7 @@ echarts.use([
   TreemapChart,
   RadarChart,
   GaugeChart,
+  PieChart,
   GridComponent,
   TooltipComponent,
   AxisPointerComponent,

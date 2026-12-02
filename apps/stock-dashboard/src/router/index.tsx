@@ -77,6 +77,12 @@ const AnnouncementImpact = lazy(() =>
 const IndustrialChain = lazy(() =>
   import('@/pages/IndustrialChain').then((mod) => ({ default: mod.IndustrialChain }))
 );
+const MarketDataHub = lazy(() =>
+  import('@/pages/MarketData').then((mod) => ({ default: mod.MarketDataHub }))
+);
+const FedRateForecastPage = lazy(() =>
+  import('@/pages/MarketData').then((mod) => ({ default: mod.FedRateForecastPage }))
+);
 
 function withSuspense(element: ReactNode) {
   return (
@@ -113,6 +119,14 @@ const browserRouter = createBrowserRouter(
         {
           index: true,
           element: <Dashboard />,
+        },
+        {
+          path: 'data',
+          element: withSuspense(<MarketDataHub />),
+        },
+        {
+          path: 'data/fed-rate-forecast',
+          element: withSuspense(<FedRateForecastPage />),
         },
         {
           path: 'quotes',

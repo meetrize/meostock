@@ -3,6 +3,8 @@
  */
 
 import { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
+import { Database } from 'lucide-react';
 import { Loading } from '@/components/common';
 import { DashboardDataContext } from './portal/dashboardDataContext';
 import { PortalCurvesContext } from './portal/portalCurvesContext';
@@ -53,6 +55,15 @@ export function Dashboard() {
       <PortalMarketsContext.Provider value={portalMarkets}>
         <PortalCurvesContext.Provider value={portalCurves}>
           <div className={styles.dashboard}>
+            <div className={styles.dataEntry}>
+              <Link className={styles.dataEntryLink} to="/data">
+                <Database size={14} />
+                数据模块
+              </Link>
+              <Link className={styles.dataEntryLink} to="/data/fed-rate-forecast">
+                美联储利率预测
+              </Link>
+            </div>
             <PortalToolbar
               editing={editing}
               mobile={mobile}

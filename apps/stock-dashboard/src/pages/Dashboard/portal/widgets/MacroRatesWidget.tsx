@@ -3,6 +3,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   fetchMacroRates,
   type MacroRateSeries,
@@ -116,6 +117,12 @@ export function MacroRatesWidget() {
           )}
         </div>
         <div className={styles.macroPolicyActions}>
+          <Link className={styles.macroLinkBtn} to="/data/fed-rate-forecast">
+            利率预测饼图
+          </Link>
+          <Link className={styles.macroLinkBtn} to="/data">
+            全部数据
+          </Link>
           {policy?.url && (
             <a
               className={styles.macroLinkBtn}

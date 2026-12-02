@@ -38,6 +38,7 @@ import {
   FileWarning,
   GitBranch,
   GripVertical,
+  Database,
 } from 'lucide-react';
 import { Logo } from '@/components/common';
 import {
@@ -61,6 +62,7 @@ interface NavItem {
 const DEFAULT_NAV_ITEMS: NavItem[] = [
   { path: '/', label: '总览', icon: <LayoutDashboard size={18} /> },
   { path: '/research', label: '研判', icon: <Microscope size={18} /> },
+  { path: '/data', label: '数据', icon: <Database size={18} /> },
   { path: '/announcement-impact', label: '公告异动', icon: <FileWarning size={18} /> },
   { path: '/industrial-chain', label: '产业链', icon: <GitBranch size={18} /> },
   { path: '/quotes', label: '行情', icon: <CandlestickChart size={18} /> },
