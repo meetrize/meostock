@@ -372,25 +372,33 @@ def fetch_funds_gnzjl_quotes(*, delay: float = 0.2, max_pages: int = 40) -> dict
     """翻页抓取概念资金流，直到某页无概念行。
 
     优先尝试 ajax URL（用户指定）；401/墙则回退同路径整页 HTML（实测可用）。
+    进度按真实页码 / 页头探测总页数更新，不用条数估算。
     """
     by_cid: dict[str, dict[str, Any]] = {}
     use_ajax: bool | None = None
     empty_streak = 0
+    total_pages = 0
+    _set_progress(
+        phase="funds",
+        done=0,
+        total=0,
+        message="探测同花顺概念资金流总页数…",
+    )
+
+    def _candidates(page: int) -> list[str]:
+        if use_ajax is True:
+            return [_FUNDS_PAGE_AJAX.format(page=page)]
+        if use_ajax is False:
+            return [_FUNDS_PAGE.format(page=page)]
+        return [
+            _FUNDS_PAGE_AJAX.format(page=page),
+            _FUNDS_PAGE.format(page=page),
+        ]
+
     for page in range(1, max(1, max_pages) + 1):
         html = ""
         fetched = False
-        # 首屏探测：ajax 通则全程 ajax；否则全程 plain
-        candidates: list[str] = []
-        if use_ajax is True:
-            candidates = [_FUNDS_PAGE_AJAX.format(page=page)]
-        elif use_ajax is False:
-            candidates = [_FUNDS_PAGE.format(page=page)]
-        else:
-            candidates = [
-                _FUNDS_PAGE_AJAX.format(page=page),
-                _FUNDS_PAGE.format(page=page),
-            ]
-        for url in candidates:
+        for url in _candidates(page):
             try:
                 html = _http_get(url, referer=_FUNDS_HOME, timeout=20.0)
             except Exception as e:  # noqa: BLE001
@@ -405,6 +413,19 @@ def fetch_funds_gnzjl_quotes(*, delay: float = 0.2, max_pages: int = 40) -> dict
             fetched = True
             if use_ajax is None:
                 use_ajax = "/ajax/1/" in url
+            if page == 1:
+                probed = _parse_page_total(html)
+                total_pages = min(max(probed, 1), max_pages) if probed > 0 else 0
+                _set_progress(
+                    phase="funds",
+                    done=0,
+                    total=total_pages,
+                    message=(
+                        f"资金流约 {total_pages} 页，开始拉取…"
+                        if total_pages > 0
+                        else "资金流页数未知，按翻页拉取…"
+                    ),
+                )
             if not rows:
                 empty_streak += 1
                 _log.info("ths funds page %s empty (stop)", page)
@@ -412,15 +433,28 @@ def fetch_funds_gnzjl_quotes(*, delay: float = 0.2, max_pages: int = 40) -> dict
             empty_streak = 0
             for row in rows:
                 by_cid[str(row["cid"])] = row
+            # 超出探测页数时上调；末页以短页为准收口
+            if total_pages <= 0:
+                total_pages = page
+            elif page > total_pages:
+                total_pages = page
             _set_progress(
                 phase="funds",
                 done=page,
-                total=max(page, len(by_cid) // 50 + 1),
+                total=max(total_pages, page),
                 ok_count=len(by_cid),
-                message=f"概念资金流第 {page} 页 · 已收录 {len(by_cid)}",
+                message=f"概念资金流第 {page}/{max(total_pages, page)} 页 · 已收录 {len(by_cid)}",
             )
             break
         if not fetched or empty_streak:
+            if page > 1 and total_pages > 0:
+                _set_progress(
+                    phase="funds",
+                    done=max(page - 1, 0),
+                    total=max(page - 1, total_pages),
+                    ok_count=len(by_cid),
+                    message=f"概念资金流翻页结束 · 共 {len(by_cid)} 条",
+                )
             break
         if delay > 0:
             time.sleep(delay)
@@ -619,7 +653,7 @@ def _enrich_catalog_quotes(
         phase="quotes",
         done=0,
         total=total,
-        message=f"刷新同花顺概念行情 0/{total}",
+        message=f"详情补缺 0/{total}（资金流未覆盖项）",
     )
 
     def _one(cid: str) -> tuple[str, dict[str, Any] | None]:
@@ -653,13 +687,14 @@ def _enrich_catalog_quotes(
                 ok += 1
             else:
                 failed += 1
-            if done % 20 == 0 or done == total:
+            if done % 10 == 0 or done == total:
                 _set_progress(
+                    phase="quotes",
                     done=done,
                     total=total,
                     ok_count=ok,
                     failed=failed,
-                    message=f"刷新同花顺概念行情 {done}/{total} · 成功 {ok}",
+                    message=f"详情补缺 {done}/{total} · 成功 {ok}",
                 )
     return {"ok": ok, "failed": failed, "total": total}
 
@@ -817,7 +852,7 @@ def run_ths_concept_catalog_sync(*, delay: float = 0.25) -> dict[str, Any]:
         phase="catalog",
         mode="catalog",
         done=0,
-        total=1,
+        total=0,
         ok_count=0,
         failed=0,
         tagged=0,
@@ -866,12 +901,6 @@ def run_ths_concept_catalog_sync(*, delay: float = 0.25) -> dict[str, Any]:
                 extra[k] = prev.get(k)
         row["extra"] = extra
 
-    _set_progress(
-        phase="funds",
-        done=0,
-        total=8,
-        message="翻页抓取同花顺概念资金流…",
-    )
     funds = fetch_funds_gnzjl_quotes(delay=max(0.12, min(delay, 0.35)))
     funds_stats = _apply_funds_quotes_to_catalog(catalog, funds)
 

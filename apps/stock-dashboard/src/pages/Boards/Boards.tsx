@@ -330,6 +330,15 @@ export function Boards() {
       if (total > 0) return `探${done}/${total}`;
       return '探测中';
     }
+    if (phase === 'catalog') return '目录中';
+    if (phase === 'quotes') {
+      if (total > 0) return `补${done}/${total}`;
+      return '补缺中';
+    }
+    if (phase === 'funds') {
+      if (total > 0) return `${done}/${total}`;
+      return '资金流';
+    }
     if (total > 0) return `${done}/${total}`;
     return '同步中';
   };
@@ -661,41 +670,48 @@ export function Boards() {
             <section className={styles.sourceHelpBlock}>
               <h4>3. 同步东财概念（目录）</h4>
               <p>
-                概念改用板块资金流 clist（涨跌幅、主力净流入、主力净流入最大股）；行业仍用原行情目录。
+                概念走板块资金流 clist（涨跌幅、主力净流入、主力净流入最大股）；行业仍用原行情目录。
               </p>
               <ul className={styles.sourceHelpList}>
                 <li>
-                  <span className={styles.sourceHelpLabel}>概念目录（资金流 clist）</span>
+                  <span className={styles.sourceHelpLabel}>网页来源</span>
                   <a
-                    href="https://push2.eastmoney.com/api/qt/clist/get?fid=f3&po=1&pz=50&pn=1&np=1&fltt=2&invt=2&ut=8dec03ba335b81bf4ebdf7b29ec27d15&fs=m:90+t:3&fields=f12,f14,f2,f3,f62,f184,f204,f205"
+                    href="https://data.eastmoney.com/bkzj/gn.html"
                     target="_blank"
                     rel="noreferrer"
                   >
-                    https://push2.eastmoney.com/api/qt/clist/get?…&fs=m:90+t:3
+                    https://data.eastmoney.com/bkzj/gn.html
                     <ExternalLink size={12} />
                   </a>
                   <span className={styles.sourceHelpNote}>
-                    对应{' '}
-                    <a
-                      href="https://data.eastmoney.com/bkzj/gn.html"
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      概念资金流
-                    </a>
-                    ：入库 <code>f3</code> 涨跌幅、<code>f62/f184</code> 主力净流入额/占比、
-                    <code>f204</code> 主力净流入最大股；不采超大单及以后字段。分页{' '}
-                    <code>pn</code>（约 12 页×50）。
+                    东财「概念资金流」页面；下方接口即该页列表数据。
                   </span>
                 </li>
                 <li>
-                  <span className={styles.sourceHelpLabel}>行业目录（clist）</span>
+                  <span className={styles.sourceHelpLabel}>概念目录接口（clist）</span>
                   <a
-                    href="https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=20&po=1&np=1&fltt=2&invt=2&fid=f3&fs=m:90+t:2+f:!50&fields=f12,f14,f3"
+                    href="https://push2.eastmoney.com/api/qt/clist/get?fid=f3&po=1&pz=50&pn=1&np=1&fltt=2&invt=2&ut=8dec03ba335b81bf4ebdf7b29ec27d15&fs=m:90+t:3&fields=f12,f14,f2,f3,f62,f184,f204,f205,f124,f1,f13"
                     target="_blank"
                     rel="noreferrer"
                   >
-                    https://push2.eastmoney.com/api/qt/clist/get?…&fs=m:90+t:2+f:!50
+                    https://push2.eastmoney.com/api/qt/clist/get?fid=f3&po=1&pz=50&pn=1&np=1&fltt=2&invt=2&ut=8dec03ba335b81bf4ebdf7b29ec27d15&fs=m:90+t:3&fields=f12,f14,f2,f3,f62,f184,f204,f205,f124,f1,f13
+                    <ExternalLink size={12} />
+                  </a>
+                  <span className={styles.sourceHelpNote}>
+                    实际抓取地址。入库 <code>f12/f14</code> 代码名称、<code>f3</code> 涨跌幅、
+                    <code>f62/f184</code> 主力净流入额/占比、<code>f204</code>{' '}
+                    主力净流入最大股；不采超大单及以后字段。第 2 页把 <code>pn=1</code> 换成{' '}
+                    <code>pn=2</code>，先探测 <code>data.total</code> 再翻到空页。
+                  </span>
+                </li>
+                <li>
+                  <span className={styles.sourceHelpLabel}>行业目录接口（clist）</span>
+                  <a
+                    href="https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=100&po=1&np=1&fltt=2&invt=2&fid=f3&ut=bd1d9ddb04089700cf9c27f6f7426281&fs=m:90+t:2+f:!50&fields=f12,f14,f2,f3,f4,f8,f20,f104,f105,f128,f136"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=100&po=1&np=1&fltt=2&invt=2&fid=f3&ut=bd1d9ddb04089700cf9c27f6f7426281&fs=m:90+t:2+f:!50&fields=f12,f14,f2,f3,f4,f8,f20,f104,f105,f128,f136
                     <ExternalLink size={12} />
                   </a>
                   <span className={styles.sourceHelpNote}>
