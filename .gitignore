@@ -31,3 +31,5 @@ data/cninfo_pdf_cache/
 # 系统杂项
 .DS_Store
 *.log
+web/static/dashboard/404.html
+web/static/dashboard/index.html
