@@ -140,6 +140,19 @@ SCAN_TEMPLATES: dict[str, dict[str, Any]] = {
             "fetch_kline": True,
         },
     },
+    "fundamental_model": {
+        "id": "fundamental_model",
+        "name": "基本面五层排序",
+        "description": "按 L1–L5 近似加权（L3/L5 真值；缺空间用中性分；透出闸门与 data_gap）",
+        "engine": "fundamental_model",
+        "params": {
+            "exclude_st": True,
+            "limit": 40,
+            "universe_size": 80,
+            "min_amount": 3.0e4,
+            "concurrency": 4,
+        },
+    },
 }
 
 
@@ -527,7 +540,11 @@ def run_scanner(
     params: dict[str, Any] | None = None,
     rule_param_overrides: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    from research.fundamental_scan import run_dividend_roe_scan, run_growth_trend_scan
+    from research.fundamental_scan import (
+        run_dividend_roe_scan,
+        run_fundamental_model_scan,
+        run_growth_trend_scan,
+    )
 
     tid = (template_id or "").strip() or "quality_value"
     # 允许直接传 strategy preset id
@@ -577,6 +594,8 @@ def run_scanner(
     engine = str(tmpl.get("engine") or "valuation")
     if engine == "tech_rules":
         return _run_tech_rules_scanner(tmpl, cfg)
+    if engine == "fundamental_model":
+        return run_fundamental_model_scan(cfg)
     if engine == "fundamental":
         if tid == "growth_trend" or tmpl.get("preset_id") == "growth_trend":
             return run_growth_trend_scan(cfg)

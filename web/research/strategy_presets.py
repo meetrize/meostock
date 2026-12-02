@@ -579,6 +579,43 @@ OFFICIAL_PRESETS: dict[str, dict[str, Any]] = {
             "require_tradability_flag": True,
         },
     },
+    "fundamental_model": {
+        "id": "fundamental_model",
+        "name": "基本面五层排序",
+        "horizon": "long",
+        "version": 1,
+        "risk_level": "medium",
+        "enabled_by_default": True,
+        "runnable": True,
+        "run_engine": "research_scanner",
+        "scanner_template_id": "fundamental_model",
+        "tags": ["五层", "质地", "长线", "闸门"],
+        "environment": {
+            "prefer": ["长线研究", "质地优先"],
+            "avoid": ["纯短线情绪"],
+        },
+        "gates": {},
+        "rules": {
+            "all": [
+                _block("quote.exclude_st", enabled=True),
+            ]
+        },
+        "copy": _copy(
+            headline="基本面五层模型排序",
+            one_liner="按 L1–L5 近似加权（L3/L5 用真财务与估值；缺空间层用中性分），并透出闸门与 data_gap。",
+            fit_when="需要可解释的长线质地排序，而非单一估值分位",
+            avoid_when="把中性 L1/L2 当成已验证赛道结论",
+            how_to_buy="先点进个股驾驶舱补齐行业空间工作纸，再谈仓位",
+            how_to_exit="闸门转红、L3/L5 同步恶化、或空间假设被证伪",
+            position_hint="观察池排序工具；不构成买卖建议",
+        ),
+        "result_columns": ["model_total", "L3", "L5", "gate", "data_gaps"],
+        "sort_default": {"field": "model_total", "order": "desc"},
+        "outputs": {
+            "allow_trade_card": True,
+            "require_tradability_flag": True,
+        },
+    },
 }
 
 

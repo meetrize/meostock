@@ -30,6 +30,53 @@ export function supportedChainIds(): string[] {
   return Object.keys(SEEDS);
 }
 
+export type ChainSymbolHit = {
+  chainId: string;
+  chainTitle: string;
+  entityId: string;
+  entityName: string;
+  segments: Array<{ id: string; name: string; column: number }>;
+  peerTag?: string;
+  revenueMix?: string;
+};
+
+/** 按股票代码反查本地产业链种子（驾驶舱竞争地位简图用） */
+export function findChainsForSymbol(symbol: string): ChainSymbolHit[] {
+  const raw = (symbol || '').trim().toUpperCase();
+  const dig = raw.replace(/\D/g, '').slice(-6);
+  if (!dig && !raw) return [];
+  const hits: ChainSymbolHit[] = [];
+  for (const [chainId, seed] of Object.entries(SEEDS)) {
+    const g = seed;
+    for (const ent of g.entities || []) {
+      const matched = (ent.symbols || []).some((s) => {
+        const u = String(s || '').toUpperCase();
+        if (u === raw) return true;
+        const d = u.replace(/\D/g, '').slice(-6);
+        return Boolean(dig) && d === dig;
+      });
+      if (!matched) continue;
+      const mems = (g.memberships || []).filter((m) => m.entityId === ent.id);
+      const segIds = mems.map((m) => m.segmentId);
+      const segments = (g.segments || [])
+        .filter((s) => segIds.includes(s.id))
+        .map((s) => ({ id: s.id, name: s.name, column: s.column }))
+        .sort((a, b) => a.column - b.column);
+      const peerTag = mems.find((m) => m.peerTag)?.peerTag;
+      hits.push({
+        chainId,
+        chainTitle: g.name || chainId,
+        entityId: ent.id,
+        entityName: ent.name,
+        segments,
+        peerTag,
+        revenueMix: ent.revenueMix,
+      });
+    }
+  }
+  return hits;
+}
+
 export function isEditableChain(chainId: string): boolean {
   return chainId in SEEDS;
 }

@@ -49,7 +49,7 @@ import {
   normalizeStockCode,
   yearsAgoYmd,
 } from '@/utils/format';
-import { ResearchScorecard } from './ResearchScorecard';
+import { FundamentalCockpit } from './fundamental/FundamentalCockpit';
 import { ResearchTimeline } from './ResearchTimeline';
 import styles from './StockDetail.module.css';
 
@@ -1159,7 +1159,7 @@ export function StockDetail() {
         </div>
       </Card>
 
-      <ResearchScorecard code={normalizedCode || quote.code} />
+      <FundamentalCockpit code={normalizedCode || quote.code} />
       <ResearchTimeline code={normalizedCode || quote.code} />
 
       <div className={styles.mainGrid}>

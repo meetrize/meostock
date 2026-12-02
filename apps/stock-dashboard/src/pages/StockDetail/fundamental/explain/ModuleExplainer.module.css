@@ -1,0 +1,106 @@
+.wrap {
+  margin-top: 6px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.blurb {
+  margin: 0;
+  flex: 1;
+  min-width: 12em;
+  font-size: var(--font-size-xs, 0.75rem);
+  color: var(--text-tertiary);
+  line-height: 1.45;
+}
+
+.blurbCompact {
+  margin: 4px 0 0;
+  font-size: var(--font-size-xs, 0.75rem);
+  color: var(--text-tertiary);
+  line-height: 1.4;
+}
+
+.actions {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.btn {
+  border: 1px solid var(--border-primary);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  border-radius: 4px;
+  padding: 1px 8px;
+  font-size: var(--font-size-xs, 0.75rem);
+  cursor: pointer;
+}
+
+.link {
+  font-size: var(--font-size-xs, 0.75rem);
+  color: var(--accent, #3b82f6);
+}
+
+.linkBtn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: var(--font-size-xs, 0.75rem);
+  color: var(--accent, #3b82f6);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.details {
+  margin: 6px 0 0;
+  padding-left: 1.2em;
+  font-size: var(--font-size-xs, 0.75rem);
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.sources {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-primary);
+}
+
+.sourcesTitle {
+  margin: 0 0 4px;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--text-tertiary);
+  letter-spacing: 0.02em;
+}
+
+.sourceList {
+  margin: 0;
+  padding-left: 1.1em;
+  font-size: 11px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.sourceLabel {
+  color: var(--text-primary);
+}
+
+.sourceNote {
+  color: var(--text-tertiary);
+}
+
+.sourceLink {
+  color: var(--accent, #3b82f6);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

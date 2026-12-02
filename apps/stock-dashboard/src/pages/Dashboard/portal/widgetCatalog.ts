@@ -389,8 +389,8 @@ export const WIDGET_CATALOG: Record<PortalWidgetType, WidgetCatalogEntry> = {
   },
   'research.radarWatchlist': {
     type: 'research.radarWatchlist',
-    name: '自选雷达',
-    description: '观察池列表（六维 Scorecard Phase 2）',
+    name: '自选五层排序',
+    description: '观察池按基本面五层 model_total 排序（L3/L5 真值）',
     group: 'research',
     lane: 'em-sina',
     defaultLayout: { w: 6, h: 8, minW: 3, minH: 4, maxW: FULL_W, maxH: TALL_H },

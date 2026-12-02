@@ -1,0 +1,255 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  padding-bottom: 24px;
+}
+
+.bodyGrid {
+  display: grid;
+  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  min-height: 0;
+}
+
+.bodyCompact {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+@media (max-width: 900px) {
+  .bodyGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--font-size-xl, 1.35rem);
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.subtitle {
+  margin: 6px 0 0;
+  max-width: 56em;
+  color: var(--text-tertiary);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.linkBtn {
+  font-size: var(--font-size-xs, 0.75rem);
+  color: var(--accent, #3b82f6);
+  text-decoration: none;
+  border: 1px solid var(--border-primary);
+  padding: 4px 10px;
+  border-radius: var(--radius-sm, 4px);
+  background: var(--bg-secondary);
+}
+
+.linkBtn:hover {
+  border-color: var(--accent, #3b82f6);
+}
+
+.toc {
+  position: sticky;
+  top: 12px;
+  max-height: calc(100vh - 100px);
+  overflow: auto;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-secondary);
+  padding: 10px 8px;
+}
+
+.tocCompact {
+  max-height: 160px;
+  overflow: auto;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-secondary);
+  padding: 8px 6px;
+  flex-shrink: 0;
+}
+
+.tocTitle {
+  margin: 0 8px 8px;
+  font-size: var(--font-size-xs);
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.tocItem {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs, 0.75rem);
+  line-height: 1.35;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.tocItem:hover,
+.tocItemActive {
+  background: var(--bg-tertiary, rgba(127, 127, 127, 0.12));
+  color: var(--text-primary);
+}
+
+.tocL1 {
+  font-weight: 650;
+}
+.tocL2 {
+  padding-left: 14px;
+}
+.tocL3 {
+  padding-left: 24px;
+  opacity: 0.9;
+}
+
+.main {
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-primary);
+  padding: 16px 18px 28px;
+  min-width: 0;
+}
+
+.err {
+  color: var(--danger, #ef4444);
+  font-size: var(--font-size-sm);
+}
+
+.meta {
+  margin: 0 0 12px;
+  font-size: var(--font-size-xs);
+  color: var(--text-tertiary);
+}
+
+.mdBody {
+  font-size: var(--font-size-sm);
+  line-height: 1.65;
+  color: var(--text-primary);
+}
+
+.h1 {
+  margin: 0.4em 0 0.5em;
+  font-size: 1.45rem;
+}
+.h2 {
+  margin: 1.4em 0 0.45em;
+  font-size: 1.15rem;
+  border-bottom: 1px solid var(--border-primary);
+  padding-bottom: 4px;
+}
+.h3 {
+  margin: 1.1em 0 0.35em;
+  font-size: 1.02rem;
+}
+
+.p {
+  margin: 0.55em 0;
+}
+
+.list {
+  margin: 0.4em 0 0.6em;
+  padding-left: 1.35em;
+}
+
+.quote {
+  margin: 0.7em 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent, #3b82f6);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+}
+
+.code {
+  margin: 0.7em 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-primary);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.inlineCode {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--bg-secondary);
+}
+
+.tableWrap {
+  overflow: auto;
+  margin: 0.7em 0;
+}
+
+.table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.8rem;
+}
+
+.table th,
+.table td {
+  border: 1px solid var(--border-primary);
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.table th {
+  background: var(--bg-secondary);
+}
+
+.hr {
+  border: none;
+  border-top: 1px solid var(--border-primary);
+  margin: 1.2em 0;
+}
+
+.mdLink {
+  color: var(--accent, #3b82f6);
+}
+
+.uiAnchor {
+  height: 0;
+  scroll-margin-top: 72px;
+}
+
+.uiAnchorActive {
+  outline: 2px solid var(--accent, #3b82f6);
+  outline-offset: 6px;
+  height: 8px;
+  margin: 8px 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent, #3b82f6) 25%, transparent);
+}

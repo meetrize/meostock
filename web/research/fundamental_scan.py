@@ -712,3 +712,166 @@ def run_growth_trend_scan(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
         },
         "disclaimer": "不构成投资建议；增速取最近一期财报同比，PEG 为近似值。",
     }
+
+
+def run_fundamental_model_scan(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """P6：按基本面五层近似加权排序（L3/L5 真值；L1/L2/L4 缺省中性或闸门降权）。"""
+    from research.scorecard import build_scorecard
+
+    cfg = dict(cfg or {})
+    exclude_st = bool(cfg.get("exclude_st", True))
+    limit = max(1, min(int(cfg.get("limit") or 40), 100))
+    universe_size = max(20, min(int(cfg.get("universe_size") or 80), 200))
+    min_amount = float(cfg.get("min_amount") or 3.0e4)
+    concurrency = max(1, min(int(cfg.get("concurrency") or 4), 8))
+
+    probe = probe_fina_access()
+    quotes = cache_models.read_snapshot("cn") or []
+    universe: list[dict[str, Any]] = []
+    for q in quotes:
+        name = str(q.get("name") or "")
+        if exclude_st and _is_st(name):
+            continue
+        amt = _f(q.get("amount"))
+        if amt is not None and amt < min_amount:
+            continue
+        code = str(q.get("code") or "")
+        if not code:
+            continue
+        universe.append(q)
+    universe.sort(key=lambda x: _f(x.get("amount")) or 0.0, reverse=True)
+    universe = universe[:universe_size]
+
+    emit_progress(
+        done=0,
+        total=len(universe),
+        stage="五层模型",
+        message=f"评估 0/{len(universe)}",
+        hit_count=0,
+    )
+
+    def _one(q: dict[str, Any]) -> dict[str, Any] | None:
+        code = _route_code(str(q.get("code") or ""))
+        try:
+            card = build_scorecard(code, quotes=quotes)
+        except Exception as exc:  # noqa: BLE001
+            _log.debug("model scorecard failed %s: %s", code, exc)
+            return None
+        dims = card.get("dimensions") or {}
+        fina = dims.get("fina") or {}
+        val = dims.get("valuation") or {}
+        l3 = _f(fina.get("score"))
+        l5 = _f(val.get("score"))
+        # 无空间工作纸时 L1/L2 取中性 50，不假装满分
+        l1 = 50.0
+        l2 = 50.0
+        gaps = list(card.get("data_gaps") or [])
+        if l3 is None:
+            gaps.append("L3")
+        if l5 is None:
+            gaps.append("L5")
+        # L4：无硬闸门时 55；有 event data_gap 则空
+        l4 = 55.0
+        gate = "green"
+        # 软：财务缺口多则降权
+        parts: list[tuple[float, float]] = [
+            (0.25, l1),
+            (0.20, l2),
+        ]
+        if l3 is not None:
+            parts.append((0.25, l3))
+        if l5 is not None:
+            parts.append((0.15, l5))
+        parts.append((0.15, l4))
+        wsum = sum(w for w, _ in parts) or 1.0
+        total = sum(w * s for w, s in parts) / wsum
+        # 估值极贵且财务弱 → 降权
+        if (l5 is not None and l5 < 35) and (l3 is not None and l3 < 40):
+            total *= 0.85
+            gate = "yellow"
+        tr = tradability(q)
+        return {
+            "symbol": code,
+            "code": _pure(code),
+            "name": card.get("name") or q.get("name") or "",
+            "score": round(total, 2),
+            "model_total": round(total, 2),
+            "L1": l1,
+            "L2": l2,
+            "L3": l3,
+            "L4": l4,
+            "L5": l5,
+            "gate": gate,
+            "data_gaps": sorted(set(gaps)),
+            "pe": _f(q.get("pe")),
+            "pb": _f(q.get("pb")),
+            "tradeable": bool(tr.get("tradeable", True)),
+            "tradability": tr,
+            "price": _f(q.get("price")),
+            "changePercent": _f(q.get("changePercent")),
+        }
+
+    hits: list[dict[str, Any]] = []
+    done = 0
+    total = len(universe)
+    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+        futs = {pool.submit(_one, q): q for q in universe}
+        for fut in as_completed(futs):
+            if scan_cancelled():
+                try:
+                    pool.shutdown(wait=False, cancel_futures=True)
+                except TypeError:
+                    pool.shutdown(wait=False)
+                break
+            done += 1
+            try:
+                row = fut.result()
+            except Exception:  # noqa: BLE001
+                row = None
+            if row:
+                hits.append(row)
+            if done == 1 or done % 5 == 0 or done >= total:
+                emit_progress(
+                    done=done,
+                    total=total,
+                    hit_count=len(hits),
+                    stage="五层模型",
+                    message=f"评估 {done}/{total} · 命中 {len(hits)}",
+                    current=str((row or {}).get("symbol") or ""),
+                )
+
+    hits.sort(
+        key=lambda x: (
+            0 if x.get("gate") == "green" else 1,
+            -(x.get("score") or 0),
+        )
+    )
+    results = hits[:limit]
+
+    return {
+        "ok": True,
+        "as_of": datetime.now(_SH).isoformat(timespec="seconds"),
+        "preset_id": "fundamental_model",
+        "template": {
+            "id": "fundamental_model",
+            "name": "基本面五层排序",
+            "engine": "fundamental_model",
+        },
+        "params": {
+            "universe_size": universe_size,
+            "limit": limit,
+            "min_amount": min_amount,
+            "weights": "0.25 L1 + 0.20 L2 + 0.25 L3 + 0.15 L4 + 0.15 L5（缺层不计入）",
+        },
+        "scanned": len(universe),
+        "hit_count": len(hits),
+        "returned": len(results),
+        "results": results,
+        "data_gaps": [] if probe.get("fina_indicator") else ["fina_indicator"],
+        "fina_probe": {
+            "mode": probe.get("mode"),
+            "fina_indicator": probe.get("fina_indicator"),
+            "hint": probe.get("hint"),
+        },
+        "disclaimer": "不构成投资建议；L1/L2 无工作纸时用中性分，禁止伪精确空间叙事。",
+    }

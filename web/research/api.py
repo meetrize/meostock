@@ -50,6 +50,18 @@ from research.strategy_templates import list_templates
 from research.themes import build_theme_leaders
 from research.thermometer import build_market_thermometer
 from research.timeline import build_timeline
+from research.docs_serve import load_doc
+from research.industry_space import compute_industry_space
+from research.value_funnel import compute_value_funnel
+from research.fundamental_profile import (
+    delete_profile as delete_fundamental_profile,
+    get_profile as get_fundamental_profile,
+    put_profile as put_fundamental_profile,
+)
+from research.batch_score import batch_score
+from research.industry_tables import list_industry_presets, resolve_by_names, resolve_for_symbol
+from research.peer_pool import peer_treemap
+from research.sample_worksheets import get_sample_worksheet, list_sample_symbols
 
 router = APIRouter(prefix="/api/research", tags=["research"])
 _log = logging.getLogger("research")
@@ -148,6 +160,160 @@ class ResolveCopyBody(BaseModel):
     param_overrides: dict[str, Any] | None = None
     copy_overrides: dict[str, Any] | None = None
     locked_fields: list[str] | None = None
+
+
+@router.get("/docs/{doc_id}")
+def research_doc(doc_id: str) -> JSONResponse:
+    """返回仓库 docs 白名单 markdown（纲领页单源）。"""
+    payload = load_doc(doc_id)
+    status = 200 if payload.get("ok") else 404
+    return JSONResponse(payload, status_code=status)
+
+
+class IndustrySpaceBody(BaseModel):
+    n0: float = 40000
+    n_t: float = 50000
+    p0: float = 0.08
+    p_t: float = 0.40
+    arpu0: float = 8
+    arpu_t: float = 12
+    r_link0: float = 1.0
+    r_link_t: float = 1.0
+    op_m0: float = -0.10
+    op_m_t: float = 0.15
+    years: int = 5
+    r: float = 0.12
+    g: float = 0.03
+    tax: float = 0.0
+    volume_t: float | None = None
+    attach_yuan: float | None = None
+    pen_t: float | None = None
+
+
+class ValueFunnelBody(BaseModel):
+    v0: float | None = None
+    v1: float | None = None
+    Q: float | None = None
+    S: float | None = None
+    C_err: float | None = None
+    N: float | None = None
+    p_pay: float | None = None
+    ARPU: float | None = None
+    r_link: float = 1.0
+    OP_m_link: float = 0.15
+    share: float = 0.1
+    company_op_m: float | None = None
+    pe_exit: float = 8
+    pe_base: float = 12
+    pe_lead: float = 18
+    prob_exit: float = 0.25
+    prob_base: float = 0.5
+    prob_lead: float = 0.25
+    n_capacity: float | None = None
+
+
+@router.post("/fundamental/industry-space")
+def research_industry_space(body: IndustrySpaceBody) -> JSONResponse:
+    try:
+        data = body.model_dump()
+        # 去掉未提供的交叉验证字段
+        if data.get("volume_t") is None:
+            data.pop("volume_t", None)
+            data.pop("attach_yuan", None)
+            data.pop("pen_t", None)
+        return JSONResponse(compute_industry_space(data))
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+
+
+@router.post("/fundamental/value-funnel")
+def research_value_funnel(body: ValueFunnelBody) -> JSONResponse:
+    data = {k: v for k, v in body.model_dump().items() if v is not None}
+    return JSONResponse(compute_value_funnel(data))
+
+
+class FundamentalProfilePutBody(BaseModel):
+    assumptions: dict[str, Any] | None = None
+    narrative: str | None = None
+    reset: bool = False
+    change_note: str | None = ""
+
+
+@router.get("/stock/{code}/fundamental-profile")
+def research_fundamental_profile_get(code: str) -> JSONResponse:
+    payload = get_fundamental_profile(code)
+    status = 200 if payload.get("ok") else 400
+    return JSONResponse(payload, status_code=status)
+
+
+@router.put("/stock/{code}/fundamental-profile")
+def research_fundamental_profile_put(code: str, body: FundamentalProfilePutBody) -> JSONResponse:
+    try:
+        payload = put_fundamental_profile(
+            code,
+            assumptions=body.assumptions,
+            narrative=body.narrative,
+            reset=body.reset,
+            change_note=body.change_note or "",
+        )
+        return JSONResponse(payload)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+
+
+@router.delete("/stock/{code}/fundamental-profile")
+def research_fundamental_profile_delete(code: str) -> JSONResponse:
+    return JSONResponse(delete_fundamental_profile(code))
+
+
+class BatchScoreBody(BaseModel):
+    codes: list[str] = Field(default_factory=list)
+    concurrency: int = 4
+    limit: int = 40
+
+
+@router.post("/fundamental/batch-score")
+def research_fundamental_batch_score(body: BatchScoreBody) -> JSONResponse:
+    return JSONResponse(
+        batch_score(body.codes or [], concurrency=body.concurrency, limit=body.limit)
+    )
+
+
+@router.get("/fundamental/industry-tables")
+def research_industry_tables() -> JSONResponse:
+    return JSONResponse({"ok": True, "presets": list_industry_presets()})
+
+
+class IndustryResolveBody(BaseModel):
+    names: list[str] = Field(default_factory=list)
+
+
+@router.post("/fundamental/industry-resolve")
+def research_industry_resolve(body: IndustryResolveBody) -> JSONResponse:
+    return JSONResponse(resolve_by_names(body.names or []))
+
+
+@router.get("/fundamental/industry-preset/{code}")
+def research_industry_preset(code: str) -> JSONResponse:
+    return JSONResponse(resolve_for_symbol(code))
+
+
+@router.get("/fundamental/peer-treemap/{code}")
+def research_peer_treemap(code: str, limit: int = 40) -> JSONResponse:
+    return JSONResponse(peer_treemap(code, limit=limit))
+
+
+@router.get("/fundamental/samples")
+def research_fundamental_samples() -> JSONResponse:
+    return JSONResponse({"ok": True, "samples": list_sample_symbols()})
+
+
+@router.get("/fundamental/samples/{code}")
+def research_fundamental_sample(code: str) -> JSONResponse:
+    row = get_sample_worksheet(code)
+    if not row:
+        return JSONResponse({"ok": False, "error": "no sample for symbol"}, status_code=404)
+    return JSONResponse(row)
 
 
 @router.get("/health")

@@ -72,11 +72,13 @@ type SortField =
   | 'turnoverRate'
   | 'totalMarketCap'
   | 'sinceAdded'
-  | 'addedAt';
+  | 'addedAt'
+  | 'fundScore';
 type SortOrder = 'asc' | 'desc';
 
 const SORT_OPTIONS: { field: SortField; label: string }[] = [
   { field: 'default', label: '默认' },
+  { field: 'fundScore', label: '五层质地分' },
   { field: 'changePercent', label: '涨幅' },
   { field: 'sinceAdded', label: '加入后涨幅' },
   { field: 'addedAt', label: '加入日期' },
@@ -97,6 +99,7 @@ const DEFAULT_COLUMNS: ColumnConfig[] = [
   { key: 'addedAt', label: '加入日期', visible: true },
   { key: 'reason', label: '加入理由', visible: true },
   { key: 'sinceAdded', label: '加入后涨幅', visible: true },
+  { key: 'fundScore', label: '五层分', visible: true },
 ];
 
 function createInitialColumns() {
@@ -481,6 +484,7 @@ export function Watchlist() {
 
   const [sortField, setSortField] = useState<SortField>('default');
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
+  const [fundScoreMap, setFundScoreMap] = useState<Record<string, number>>({});
 
   const [selectedStocks, setSelectedStocks] = useState<Set<string>>(new Set());
   const [showSelectMode, setShowSelectMode] = useState(false);
@@ -528,6 +532,44 @@ export function Watchlist() {
     });
     return Array.from(codes);
   }, [activeCodes]);
+
+  useEffect(() => {
+    if (!normalizedActiveCodes.length) {
+      setFundScoreMap({});
+      return;
+    }
+    let cancelled = false;
+    fetch('/api/research/fundamental/batch-score', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        codes: normalizedActiveCodes.slice(0, 40),
+        limit: 40,
+        concurrency: 4,
+      }),
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        const next: Record<string, number> = {};
+        for (const row of data?.results || []) {
+          if (!row?.ok || row.model_total == null) continue;
+          const sym = String(row.symbol || '');
+          const bare = sym.replace(/\.(SH|SZ|BJ)$/i, '');
+          const n = Number(row.model_total);
+          next[sym] = n;
+          next[bare] = n;
+          next[normalizeStockCode(bare)] = n;
+        }
+        setFundScoreMap(next);
+      })
+      .catch(() => {
+        if (!cancelled) setFundScoreMap({});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [normalizedActiveCodes.join('|')]);
 
   const groupAlerts = useMemo(
     () =>
@@ -1015,6 +1057,9 @@ export function Watchlist() {
       } else if (sortField === 'addedAt') {
         aVal = a.meta.addedAt || 0;
         bVal = b.meta.addedAt || 0;
+      } else if (sortField === 'fundScore') {
+        aVal = fundScoreMap[a.rowCode] ?? fundScoreMap[normalizeStockCode(a.rowCode)] ?? -Infinity;
+        bVal = fundScoreMap[b.rowCode] ?? fundScoreMap[normalizeStockCode(b.rowCode)] ?? -Infinity;
       } else {
         aVal = (a.quote[sortField as keyof FullQuote] as number) ?? 0;
         bVal = (b.quote[sortField as keyof FullQuote] as number) ?? 0;
@@ -1028,6 +1073,7 @@ export function Watchlist() {
     sortField,
     sortOrder,
     getMeta,
+    fundScoreMap,
   ]);
 
   const colVisible = (key: string) => visibleColumns.includes(key);
@@ -1342,6 +1388,9 @@ export function Watchlist() {
                           加入后涨幅
                         </th>
                       )}
+                      {colVisible('fundScore') && (
+                        <th className={`${styles.right} ${styles.colSinceAdded}`}>五层分</th>
+                      )}
                       <th className={styles.colAction} />
                     </tr>
                   </thead>
@@ -1474,6 +1523,18 @@ export function Watchlist() {
                               )}`}
                             >
                               {formatPercent(sinceAdded)}
+                            </td>
+                          )}
+                          {colVisible('fundScore') && (
+                            <td className={`${styles.right} ${styles.colSinceAdded}`}>
+                              {(() => {
+                                const score =
+                                  fundScoreMap[rowCode] ??
+                                  fundScoreMap[normalizeStockCode(rowCode)];
+                                return score != null && Number.isFinite(score)
+                                  ? score.toFixed(1)
+                                  : '--';
+                              })()}
                             </td>
                           )}
                           <td className={styles.colAction}>

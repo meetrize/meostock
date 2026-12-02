@@ -191,29 +191,87 @@ export function ResearchThemeLeadersWidget({ gridH }: { gridH: number }) {
   );
 }
 
+type BatchScoreRow = {
+  ok?: boolean;
+  symbol?: string;
+  name?: string;
+  model_total?: number;
+  L3?: number | null;
+  L5?: number | null;
+  gate?: string;
+};
+
 export function ResearchRadarWatchlistWidget() {
   const [codes, setCodes] = useState(() => selectAllCodes(watchlistStore.getSnapshot()));
+  const [rows, setRows] = useState<BatchScoreRow[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
   useEffect(() => {
     return watchlistStore.subscribe(() => {
       setCodes(selectAllCodes(watchlistStore.getSnapshot()));
     });
   }, []);
+
+  useEffect(() => {
+    if (!codes.length) {
+      setRows([]);
+      return;
+    }
+    let cancelled = false;
+    setBusy(true);
+    setErr(null);
+    fetch('/api/research/fundamental/batch-score', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ codes: codes.slice(0, 24), limit: 24, concurrency: 4 }),
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        setRows(Array.isArray(data?.results) ? data.results : []);
+        if (!data?.ok && data?.error) setErr(String(data.error));
+      })
+      .catch((e) => {
+        if (!cancelled) setErr(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (!cancelled) setBusy(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [codes.join('|')]);
+
+  const ranked = [...rows].sort((a, b) => (b.model_total ?? 0) - (a.model_total ?? 0));
+
   return (
     <div className={styles.listPanel}>
       <div className={styles.listHeaderRow}>
-        <strong>自选雷达</strong>
+        <strong>自选五层排序</strong>
         <Link to="/watchlist">观察池</Link>
       </div>
-      <p className={styles.listSub}>观察池（非持仓）；点开个股页可看六维 Scorecard</p>
+      <p className={styles.listSub}>
+        按 model_total 排序（L1/L2 中性；L3/L5 真值）· {busy ? '计算中…' : `${ranked.length} 只`}
+      </p>
       <ul className={styles.compactList}>
-        {codes.slice(0, 16).map((c) => (
-          <li key={c}>
-            <Link to={`/s/${c}`}>{c}</Link>
-            <span className={styles.pillMuted}>Scorecard</span>
+        {ranked.slice(0, 16).map((r) => (
+          <li key={r.symbol}>
+            <Link to={`/s/${String(r.symbol || '').replace(/\.(SH|SZ)$/i, '')}`}>
+              {r.symbol} {r.name || ''}
+            </Link>
+            <span className={styles.pillMuted}>
+              {r.model_total ?? '—'} · L3 {r.L3 ?? '—'} · L5 {r.L5 ?? '—'}
+              {r.gate && r.gate !== 'green' ? ` · ${r.gate}` : ''}
+            </span>
           </li>
         ))}
       </ul>
+      {err ? <div className={styles.statHint}>{err}</div> : null}
       {!codes.length ? <div className={styles.statHint}>观察池为空</div> : null}
+      <Link className={styles.inlineLink} to="/research/fundamental-guide">
+        模型纲领
+      </Link>
     </div>
   );
 }

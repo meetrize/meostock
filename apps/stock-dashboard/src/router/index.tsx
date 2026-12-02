@@ -65,6 +65,9 @@ const Agent = lazy(() => import('@/pages/Agent').then((mod) => ({ default: mod.A
 const Research = lazy(() =>
   import('@/pages/Research').then((mod) => ({ default: mod.Research }))
 );
+const FundamentalGuidePage = lazy(() =>
+  import('@/pages/FundamentalGuide').then((mod) => ({ default: mod.FundamentalGuidePage }))
+);
 const PatternBacktest = lazy(() =>
   import('@/pages/PatternBacktest').then((mod) => ({ default: mod.PatternBacktest }))
 );
@@ -210,6 +213,10 @@ const browserRouter = createBrowserRouter(
         {
           path: 'research',
           element: withSuspense(<Research />),
+        },
+        {
+          path: 'research/fundamental-guide',
+          element: withSuspense(<FundamentalGuidePage />),
         },
         {
           path: 'agent',

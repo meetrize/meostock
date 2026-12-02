@@ -3,7 +3,7 @@
  */
 
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   TrendingUp,
@@ -857,12 +857,16 @@ function LoadingOverlay({
 
 export function EndOfDayPicker() {
   const toast = useToast();
+  const [searchParams] = useSearchParams();
+  const urlPreset = searchParams.get('preset') || '';
   const [horizon, setHorizon] = useState<PresetHorizon>(() =>
-    getEodPickerState<PresetHorizon>('horizon', 'short')
+    urlPreset === 'fundamental_model' || urlPreset === 'dividend_roe' || urlPreset === 'growth_trend'
+      ? 'long'
+      : getEodPickerState<PresetHorizon>('horizon', 'short')
   );
   const [presets, setPresets] = useState<StrategyPreset[]>([]);
   const [activePresetId, setActivePresetId] = useState(() =>
-    getEodPickerState<string>('preset', DEFAULT_PRESET_ID)
+    urlPreset || getEodPickerState<string>('preset', DEFAULT_PRESET_ID)
   );
   const [activePreset, setActivePreset] = useState<StrategyPreset | null>(null);
   const [resolvedCopy, setResolvedCopy] = useState<StrategyCopy | null>(null);

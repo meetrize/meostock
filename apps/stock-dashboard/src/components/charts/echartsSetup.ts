@@ -5,6 +5,8 @@ import {
   CandlestickChart,
   ScatterChart,
   TreemapChart,
+  RadarChart,
+  GaugeChart,
 } from 'echarts/charts';
 import {
   GridComponent,
@@ -12,6 +14,8 @@ import {
   AxisPointerComponent,
   DataZoomComponent,
   GraphicComponent,
+  RadarComponent,
+  LegendComponent,
 } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 
@@ -23,11 +27,15 @@ echarts.use([
   CandlestickChart,
   ScatterChart,
   TreemapChart,
+  RadarChart,
+  GaugeChart,
   GridComponent,
   TooltipComponent,
   AxisPointerComponent,
   DataZoomComponent,
   GraphicComponent,
+  RadarComponent,
+  LegendComponent,
   CanvasRenderer,
 ]);
 

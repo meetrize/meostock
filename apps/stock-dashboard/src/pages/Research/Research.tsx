@@ -115,6 +115,18 @@ const LINKS: Array<{
     desc: '绑定大盘 Scope',
     meta: 'Scope',
   },
+  {
+    to: '/research/fundamental-guide',
+    title: '基本面纲领',
+    desc: '五层+漏斗+行业空间模型对照页',
+    meta: '模型',
+  },
+  {
+    to: '/eod-picker?preset=fundamental_model',
+    title: '五层模型扫描',
+    desc: 'L1–L5 加权排序（透出闸门与 data_gap）',
+    meta: '扫描',
+  },
 ];
 
 const STAGE_LABEL: Record<string, string> = {
