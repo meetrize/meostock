@@ -46,22 +46,118 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: var(--spacing-md);
+  padding: var(--spacing-md) var(--spacing-md) var(--spacing-md) 4px;
   overflow-y: auto;
 }
 
 .navGroup {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-xs);
+  gap: 4px;
 }
 
 .navItem {
   position: relative;
   display: flex;
   align-items: center;
+  gap: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+}
+
+.navDragging {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.navDragging .navItem {
+  /* 拖动中关闭过渡，避免重排时闪动 */
+  transition: none;
+}
+
+.navPlaceholder {
+  box-sizing: border-box;
+  height: 36px;
+  margin: 0;
+  border: 1px dashed color-mix(in srgb, var(--color-accent) 60%, var(--border-primary));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 18%, transparent);
+}
+
+.dragGhost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  pointer-events: none;
+  opacity: 0.85;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--bg-secondary) 90%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 45%, var(--border-primary));
+  box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(12px);
+  will-change: transform;
+  transform: translate(-9999px, -9999px);
+}
+
+.dragGhost .dragHandle {
+  opacity: 0.75 !important;
+  cursor: grabbing;
+}
+
+.dragGhost .navLink {
+  pointer-events: none;
+  background: transparent;
+}
+
+.dragHandle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 14px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  color: var(--text-muted);
+  background: transparent;
+  cursor: grab;
+  opacity: 0;
+  transition: opacity 0.12s ease, color var(--transition-fast), background var(--transition-fast);
+}
+
+.navItem:hover .dragHandle {
+  opacity: 0.9;
+}
+
+.navDragging .dragHandle {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+.dragHandle:hover {
+  color: var(--text-secondary);
+  background: var(--bg-tertiary);
+}
+
+.dragHandle:active {
+  cursor: grabbing;
+}
+
+.navLink {
+  position: relative;
+  display: flex;
+  align-items: center;
   gap: var(--spacing-sm);
-  padding: var(--spacing-sm) var(--spacing-md);
+  flex: 1;
+  min-width: 0;
+  padding: var(--spacing-sm) var(--spacing-md) var(--spacing-sm) 6px;
   border-radius: var(--radius-md);
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
@@ -69,15 +165,31 @@
     color var(--transition-fast),
     background var(--transition-fast);
   cursor: pointer;
+  text-decoration: none;
+  border: none;
+  background: transparent;
+  text-align: left;
 }
 
-.navItem:hover {
+.navItem:hover .navLink,
+.navLink:hover {
   color: var(--text-primary);
   background: var(--bg-tertiary);
 }
 
-.navItem.active {
+.navLink.active {
   color: var(--text-primary);
+}
+
+/* 底部「设置」等无拖动手柄的整行项 */
+.navGroup > a.navItem {
+  gap: var(--spacing-sm);
+  padding: var(--spacing-sm) var(--spacing-md) var(--spacing-sm) 14px;
+}
+
+.navGroup > a.navItem:hover {
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
 }
 
 .activeIndicator {
@@ -138,6 +250,8 @@
   border: none;
   background: transparent;
   text-align: left;
+  padding: var(--spacing-sm) var(--spacing-md) var(--spacing-sm) 14px;
+  gap: var(--spacing-sm);
 }
 
 .chevron {
