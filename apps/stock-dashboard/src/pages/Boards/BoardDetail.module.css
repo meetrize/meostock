@@ -19,12 +19,18 @@
 /* 头部 */
 .header {
   display: flex;
-  align-items: center;
-  gap: var(--spacing-lg);
+  flex-direction: column;
+  gap: var(--spacing-md);
   padding: var(--spacing-lg);
   background: var(--bg-secondary);
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-lg);
+}
+
+.headerTop {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-lg);
 }
 
 .backBtn {
@@ -37,6 +43,7 @@
   background: var(--bg-tertiary);
   border-radius: var(--radius-md);
   transition: all var(--transition-fast);
+  flex-shrink: 0;
 }
 
 .backBtn:hover {
@@ -46,13 +53,33 @@
 
 .boardHeader {
   flex: 1;
+  min-width: 0;
+}
+
+.boardTitleRow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+  min-width: 0;
 }
 
 .boardName {
+  margin: 0;
   font-size: var(--font-size-xl);
   font-weight: 600;
   color: var(--text-primary);
-  margin-bottom: var(--spacing-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.platecode {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary);
 }
 
 .boardType {
@@ -67,28 +94,48 @@
   font-size: var(--font-size-2xl);
   font-weight: 600;
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
 }
 
 .boardMeta {
   display: flex;
-  gap: var(--spacing-xl);
+  flex-wrap: wrap;
+  gap: var(--spacing-lg) var(--spacing-xl);
+}
+
+.metricsPanel {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 10px 12px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-secondary);
+}
+
+.headerThs .metricsPanel {
+  border-top-color: color-mix(in srgb, #f59e0b 28%, var(--border-secondary));
 }
 
 .metaItem {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 
 .metaLabel {
-  font-size: var(--font-size-xs);
+  font-size: 11px;
   color: var(--text-tertiary);
 }
 
-.metaItem span:last-child {
+.metaItem > span:last-child {
   font-size: var(--font-size-sm);
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 内容区 */
@@ -180,8 +227,6 @@
 .tableBody {
   display: flex;
   flex-direction: column;
-  max-height: 500px;
-  overflow-y: auto;
 }
 
 .tableRow {
@@ -294,13 +339,13 @@
 
 /* 响应式 */
 @media (max-width: 1024px) {
-  .header {
+  .headerTop {
     flex-wrap: wrap;
   }
 
-  .boardMeta {
+  .boardChange {
     width: 100%;
-    margin-top: var(--spacing-sm);
+    padding-left: 48px;
   }
 
   .flowSummary {

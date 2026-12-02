@@ -497,6 +497,7 @@ export type BoardListItem = {
   outflow?: number | null;
   industryIndex?: number | null;
   memberCount?: number | null;
+  thsCompanyCount?: number | null;
   quoteSource?: string | null;
   statsSource?: string | null;
 };

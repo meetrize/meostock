@@ -52,6 +52,34 @@ const KLINE_PERIODS = [
   { key: 'monthly', label: '月K' },
 ];
 
+function fmtIndex(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v)) return '--';
+  return Number(v).toLocaleString('zh-CN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function fmtYi(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v)) return '--';
+  const n = Number(v);
+  const body = Math.abs(n).toFixed(2);
+  if (n > 0) return `+${body}`;
+  if (n < 0) return `-${body}`;
+  return body;
+}
+
+function hasThsFundsFields(info: BoardListItem | null | undefined): boolean {
+  if (!info) return false;
+  return (
+    info.industryIndex != null ||
+    info.inflow != null ||
+    info.outflow != null ||
+    info.zjjlr != null ||
+    String(info.quoteSource || '').startsWith('ths_')
+  );
+}
+
 export function BoardDetail() {
   const { type, code } = useParams<{ type: 'industry' | 'concept'; code: string }>();
   const navigate = useNavigate();
@@ -82,13 +110,12 @@ export function BoardDetail() {
   const isDbBoard = isThsBoard || /^BK\d+/i.test(decodedCode);
   const [dbBoardInfo, setDbBoardInfo] = useState<BoardListItem | null>(null);
 
-  const boardInfo = useMemo(() => {
+  const boardInfo = useMemo((): BoardListItem | null => {
     if (!decodedCode) return null;
     if (dbBoardInfo) return dbBoardInfo;
     const list = isIndustry ? industryList : conceptList;
-    return (
-      list.find((item) => item.code === decodedCode || item.code === code) ?? null
-    );
+    const hit = list.find((item) => item.code === decodedCode || item.code === code);
+    return (hit as BoardListItem | undefined) ?? null;
   }, [code, decodedCode, conceptList, industryList, isIndustry, dbBoardInfo]);
 
   // 加载成分股
@@ -376,47 +403,143 @@ export function BoardDetail() {
     <div className={styles.detail}>
       {/* 头部 */}
       <motion.header
-        className={styles.header}
+        className={`${styles.header} ${hasThsFundsFields(boardInfo) ? styles.headerThs : ''}`}
         initial={{ opacity: 0, y: -20 }}
         animate={{ opacity: 1, y: 0 }}
       >
-        <button className={styles.backBtn} onClick={() => navigate(-1)}>
-          <ArrowLeft size={20} />
-        </button>
+        <div className={styles.headerTop}>
+          <button className={styles.backBtn} onClick={() => navigate(-1)}>
+            <ArrowLeft size={20} />
+          </button>
 
-        <div className={styles.boardHeader}>
-          <h1 className={styles.boardName}>{boardInfo.name}</h1>
-          <span className={styles.boardType}>
-            {isThsBoard
-              ? '同花顺概念（本库聚合）'
-              : isIndustry
-                ? '行业板块'
-                : '概念板块'}
-          </span>
-        </div>
-
-        <div className={`${styles.boardChange} ${getChangeColorClass(boardInfo.changePercent)}`}>
-          {formatPercent(boardInfo.changePercent)}
-        </div>
-
-        <div className={styles.boardMeta}>
-          <div className={styles.metaItem}>
-            <span className={styles.metaLabel}>总市值</span>
-            <span>{formatMarketCap(boardInfo.totalMarketCap)}</span>
-          </div>
-          <div className={styles.metaItem}>
-            <span className={styles.metaLabel}>换手率</span>
-            <span>{formatTurnover(boardInfo.turnoverRate)}</span>
-          </div>
-          <div className={styles.metaItem}>
-            <span className={styles.metaLabel}>涨/跌</span>
-            <span>
-              <span className="text-rise">{boardInfo.riseCount}</span>
-              {' / '}
-              <span className="text-fall">{boardInfo.fallCount}</span>
+          <div className={styles.boardHeader}>
+            <div className={styles.boardTitleRow}>
+              <h1 className={styles.boardName}>{boardInfo.name}</h1>
+              {boardInfo.platecode ? (
+                <span className={styles.platecode}>{boardInfo.platecode}</span>
+              ) : null}
+            </div>
+            <span className={styles.boardType}>
+              {isThsBoard
+                ? hasThsFundsFields(boardInfo)
+                  ? '同花顺概念（涨跌幅/资金同步 · 成份/涨跌家数本库）'
+                  : '同花顺概念（本库）'
+                : isIndustry
+                  ? '行业板块'
+                  : '概念板块'}
             </span>
           </div>
+
+          <div className={`${styles.boardChange} ${getChangeColorClass(boardInfo.changePercent)}`}>
+            {formatPercent(boardInfo.changePercent)}
+          </div>
         </div>
+
+        {hasThsFundsFields(boardInfo) ? (
+          <div className={styles.metricsPanel}>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>行业指数</span>
+              <span>{fmtIndex(boardInfo.industryIndex ?? boardInfo.price)}</span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>涨跌幅</span>
+              <span className={getChangeColorClass(boardInfo.changePercent)}>
+                {formatPercent(boardInfo.changePercent)}
+              </span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>流入资金(亿)</span>
+              <span>
+                {boardInfo.inflow != null && Number.isFinite(boardInfo.inflow)
+                  ? Number(boardInfo.inflow).toFixed(2)
+                  : '--'}
+              </span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>流出资金(亿)</span>
+              <span>
+                {boardInfo.outflow != null && Number.isFinite(boardInfo.outflow)
+                  ? Number(boardInfo.outflow).toFixed(2)
+                  : '--'}
+              </span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>净额(亿)</span>
+              <span className={getChangeColorClass(boardInfo.zjjlr)}>
+                {fmtYi(boardInfo.zjjlr)}
+              </span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>同花顺家数</span>
+              <span>
+                {boardInfo.thsCompanyCount ?? '--'}
+              </span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>成份股</span>
+              <span>{boardInfo.memberCount ?? constituents.length}</span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>涨/跌</span>
+              <span>
+                <span className="text-rise">{boardInfo.riseCount ?? '--'}</span>
+                {' / '}
+                <span className="text-fall">{boardInfo.fallCount ?? '--'}</span>
+              </span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>领涨股</span>
+              <span>
+                {boardInfo.leadingStock || '--'}{' '}
+                <span className={getChangeColorClass(boardInfo.leadingStockChangePercent)}>
+                  {formatPercent(boardInfo.leadingStockChangePercent)}
+                </span>
+              </span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>总市值</span>
+              <span>{formatMarketCap(boardInfo.totalMarketCap)}</span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>换手率</span>
+              <span>{formatTurnover(boardInfo.turnoverRate)}</span>
+            </div>
+          </div>
+        ) : (
+          <div className={styles.boardMeta}>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>总市值</span>
+              <span>{formatMarketCap(boardInfo.totalMarketCap)}</span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>换手率</span>
+              <span>{formatTurnover(boardInfo.turnoverRate)}</span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>成份股</span>
+              <span>{boardInfo.memberCount ?? constituents.length}</span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>涨/跌</span>
+              <span>
+                <span className="text-rise">{boardInfo.riseCount ?? '--'}</span>
+                {' / '}
+                <span className="text-fall">{boardInfo.fallCount ?? '--'}</span>
+              </span>
+            </div>
+            {boardInfo.leadingStock ? (
+              <div className={styles.metaItem}>
+                <span className={styles.metaLabel}>领涨股</span>
+                <span>
+                  {boardInfo.leadingStock}{' '}
+                  <span className={getChangeColorClass(boardInfo.leadingStockChangePercent)}>
+                    {formatPercent(boardInfo.leadingStockChangePercent)}
+                  </span>
+                </span>
+              </div>
+            ) : null}
+          </div>
+        )}
       </motion.header>
 
       <div className={styles.content}>
@@ -533,7 +656,7 @@ export function BoardDetail() {
               <span className={styles.colAction}>操作</span>
             </div>
             <div className={styles.tableBody}>
-              {constituents.slice(0, 50).map((stock) => (
+              {constituents.map((stock) => (
                 <div
                   key={stock.code}
                   className={styles.tableRow}
