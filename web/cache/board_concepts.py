@@ -272,7 +272,13 @@ def fetch_em_board_catalog(board_type: str) -> list[dict[str, Any]]:
 
 
 def fetch_ths_concept_catalog() -> list[dict[str, Any]]:
-    """同花顺概念目录。"""
+    """同花顺概念目录（委托 scheduler 实现：字母表∪gnSection）。"""
+    try:
+        from scheduler.ths_concept_sync import fetch_concept_catalog
+
+        return fetch_concept_catalog(delay=0.2)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("ths catalog via scheduler failed, fallback home scrape: %s", e)
     url = "https://q.10jqka.com.cn/gn/"
     raw = _http_get_bytes(
         url,
@@ -298,7 +304,7 @@ def fetch_ths_concept_catalog() -> list[dict[str, Any]]:
                 "code": f"ths:{cid}",
                 "name": name,
                 "name_key": concept_name_key(name),
-                "extra": {},
+                "extra": {"ths_id": cid},
             }
         )
     return rows
@@ -700,20 +706,43 @@ def get_catalog_from_db(
                 extra = {}
             if not isinstance(extra, dict):
                 extra = {}
+            chg = extra.get("changePercent")
+            if chg is None:
+                chg = extra.get("199112")
+            price = extra.get("price")
+            if price is None:
+                price = extra.get("industryIndex")
+            member_count = extra.get("memberCount")
+            if member_count is None:
+                member_count = extra.get("companyCount")
             items.append(
                 {
                     "rank": i,
                     "code": str(r["code"]),
                     "name": str(r["name"]),
-                    "price": extra.get("price"),
+                    "price": price,
                     "change": extra.get("change"),
-                    "changePercent": extra.get("changePercent"),
+                    "changePercent": chg,
                     "totalMarketCap": extra.get("totalMarketCap"),
                     "turnoverRate": extra.get("turnoverRate"),
                     "riseCount": extra.get("riseCount"),
                     "fallCount": extra.get("fallCount"),
                     "leadingStock": extra.get("leadingStock"),
                     "leadingStockChangePercent": extra.get("leadingStockChangePercent"),
+                    "platecode": extra.get("platecode"),
+                    "zjjlr": extra.get("zjjlr"),
+                    "inflow": extra.get("inflow"),
+                    "outflow": extra.get("outflow"),
+                    "industryIndex": extra.get("industryIndex"),
+                    "memberCount": member_count,
+                    "zfl": extra.get("zfl"),
+                    "quoteSource": extra.get("quote_source"),
+                    "statsSource": (
+                        "ths_official"
+                        if str(extra.get("quote_source") or "").startswith("ths_")
+                        and chg is not None
+                        else None
+                    ),
                     "source": str(r["source"]),
                     "sources": [str(r["source"])],
                     "kind": str(r["kind"]),
@@ -1344,17 +1373,42 @@ def enrich_board_items_from_db(
     kind: str = "concept",
     only_missing: bool = True,
 ) -> list[dict[str, Any]]:
-    """把本库聚合行情填到板块列表项（按 name_key 对齐）。"""
+    """把本库聚合行情填到板块列表项（按 name_key 对齐）。
+
+    同花顺：涨跌幅/资金/领涨股以同步字段为准；
+    成份股数量、涨跌家数始终用库内成份实际统计覆盖。
+    """
     if not items:
         return items
     stats = aggregate_concept_stats_from_db(source=source, kind=kind)
     if not stats:
+        # 仍按已有涨跌幅排序（同步字段）
+        items.sort(
+            key=lambda x: (
+                x.get("changePercent") is not None,
+                x.get("changePercent") if x.get("changePercent") is not None else -1e18,
+            ),
+            reverse=True,
+        )
+        for i, row in enumerate(items, start=1):
+            row["rank"] = i
         return items
+    ths_mode = str(source or "").lower() == "ths"
     for item in items:
         key = concept_name_key(str(item.get("name") or ""))
         st = stats.get(key)
         if not st:
+            if ths_mode and item.get("changePercent") is not None:
+                item["statsSource"] = item.get("statsSource") or "ths_official"
             continue
+        quote_src = str(item.get("quoteSource") or "")
+        official = quote_src.startswith("ths_") or (
+            ths_mode and item.get("changePercent") is not None
+        )
+        # 同步来的「公司家数」另存，卡片成份数改用库内统计
+        if item.get("memberCount") is not None and item.get("thsCompanyCount") is None:
+            if official or quote_src.startswith("ths_"):
+                item["thsCompanyCount"] = item.get("memberCount")
         for field in (
             "changePercent",
             "riseCount",
@@ -1364,13 +1418,33 @@ def enrich_board_items_from_db(
             "leadingStock",
             "leadingStockChangePercent",
         ):
+            # 同花顺涨跌幅：只展示同步值，禁止成份聚合回填
+            if ths_mode and field == "changePercent":
+                continue
+            # 涨跌家数：始终用库内个股涨跌实况
+            if field in ("riseCount", "fallCount"):
+                if st.get(field) is not None:
+                    item[field] = st.get(field)
+                continue
+            if official and field in (
+                "leadingStock",
+                "leadingStockChangePercent",
+            ):
+                if item.get(field) is not None:
+                    continue
             if only_missing and item.get(field) is not None:
                 continue
             if st.get(field) is not None:
                 item[field] = st.get(field)
-        item["memberCount"] = st.get("memberCount")
-        item["statsSource"] = st.get("statsSource")
-    # 有聚合涨跌时按涨跌幅重排
+        # 成份股数量：始终用库内实际成份数
+        if st.get("memberCount") is not None:
+            item["memberCount"] = st.get("memberCount")
+        item["statsSource"] = (
+            "ths_official"
+            if official and item.get("changePercent") is not None
+            else st.get("statsSource")
+        )
+    # 按涨跌幅重排（同步字段优先已在 item 上）
     items.sort(
         key=lambda x: (
             x.get("changePercent") is not None,
@@ -1407,12 +1481,13 @@ def get_concept_board_from_db(
     board_code = raw
     name_key = ""
     resolved_source = src if src not in ("auto", "all") else None
+    catalog_extra: dict[str, Any] = {}
     with _lock:
         if raw.startswith("ths:") or (raw.isdigit() and kind == "concept"):
             cid = raw.replace("ths:", "")
             row = conn.execute(
                 f"""
-                SELECT code, name, name_key, source FROM board_catalog
+                SELECT code, name, name_key, source, extra_json FROM board_catalog
                 WHERE source = 'ths' AND {kind_sql}
                   AND (code = ? OR code = ?)
                 LIMIT 1
@@ -1424,10 +1499,16 @@ def get_concept_board_from_db(
                 name = str(row["name"])
                 name_key = str(row["name_key"])
                 resolved_source = "ths"
+                try:
+                    catalog_extra = json.loads(row["extra_json"] or "{}")
+                except json.JSONDecodeError:
+                    catalog_extra = {}
+                if not isinstance(catalog_extra, dict):
+                    catalog_extra = {}
         elif raw.upper().startswith("BK"):
             row = conn.execute(
                 f"""
-                SELECT code, name, name_key, source FROM board_catalog
+                SELECT code, name, name_key, source, extra_json FROM board_catalog
                 WHERE source = 'eastmoney' AND {kind_sql} AND code = ?
                 LIMIT 1
                 """,
@@ -1436,7 +1517,7 @@ def get_concept_board_from_db(
             if not row:
                 row = conn.execute(
                     f"""
-                    SELECT code, name, name_key, source FROM board_catalog
+                    SELECT code, name, name_key, source, extra_json FROM board_catalog
                     WHERE source = 'eastmoney' AND {kind_sql} AND upper(code) = ?
                     LIMIT 1
                     """,
@@ -1447,6 +1528,12 @@ def get_concept_board_from_db(
                 name = str(row["name"])
                 name_key = str(row["name_key"])
                 resolved_source = "eastmoney"
+                try:
+                    catalog_extra = json.loads(row["extra_json"] or "{}")
+                except json.JSONDecodeError:
+                    catalog_extra = {}
+                if not isinstance(catalog_extra, dict):
+                    catalog_extra = {}
         if not name_key:
             name_key = concept_name_key(raw)
             order_sql = (
@@ -1457,7 +1544,7 @@ def get_concept_board_from_db(
             if src in ("eastmoney", "ths"):
                 row = conn.execute(
                     f"""
-                    SELECT code, name, name_key, source FROM board_catalog
+                    SELECT code, name, name_key, source, extra_json FROM board_catalog
                     WHERE {kind_sql} AND name_key = ? AND source = ?
                     LIMIT 1
                     """,
@@ -1466,7 +1553,7 @@ def get_concept_board_from_db(
             else:
                 row = conn.execute(
                     f"""
-                    SELECT code, name, name_key, source FROM board_catalog
+                    SELECT code, name, name_key, source, extra_json FROM board_catalog
                     WHERE {kind_sql} AND name_key = ?
                     ORDER BY {order_sql}
                     LIMIT 1
@@ -1478,6 +1565,12 @@ def get_concept_board_from_db(
                 name = str(row["name"])
                 name_key = str(row["name_key"])
                 resolved_source = str(row["source"] or resolved_source or "eastmoney")
+                try:
+                    catalog_extra = json.loads(row["extra_json"] or "{}")
+                except json.JSONDecodeError:
+                    catalog_extra = {}
+                if not isinstance(catalog_extra, dict):
+                    catalog_extra = {}
     if not name_key:
         return None
     stats_source = resolved_source or ("ths" if raw.startswith("ths:") else "eastmoney")
@@ -1487,23 +1580,77 @@ def get_concept_board_from_db(
         aggregate_concept_stats_from_db(source=stats_source, kind=kind).get(name_key)
         or {}
     )
+    # 同花顺官方同步字段（资金流/详情/gnSection）优先；涨跌幅不再回退成份聚合
+    official_chg = catalog_extra.get("changePercent")
+    if official_chg is None:
+        official_chg = catalog_extra.get("199112")
+    official_rise = catalog_extra.get("riseCount")
+    official_fall = catalog_extra.get("fallCount")
+    official_zjjlr = catalog_extra.get("zjjlr")
+    official_leader = catalog_extra.get("leadingStock")
+    official_leader_chg = catalog_extra.get("leadingStockChangePercent")
+    official_members = catalog_extra.get("memberCount")
+    if official_members is None:
+        official_members = catalog_extra.get("companyCount")
+    industry_index = catalog_extra.get("industryIndex")
+    if industry_index is None:
+        industry_index = catalog_extra.get("price")
+    quote_src = str(catalog_extra.get("quote_source") or "")
+    ths_board = stats_source == "ths" or board_code.startswith("ths:")
+    has_official = quote_src.startswith("ths_") or official_chg is not None
+    if ths_board:
+        change_percent = official_chg  # 缺同步值则显示空，不用成份聚合
+        leading = official_leader
+        leading_chg = official_leader_chg
+    else:
+        change_percent = (
+            official_chg if official_chg is not None else stats.get("changePercent")
+        )
+        leading = official_leader or stats.get("leadingStock")
+        leading_chg = (
+            official_leader_chg
+            if official_leader_chg is not None
+            else stats.get("leadingStockChangePercent")
+        )
+    # 成份数 / 涨跌家数：一律用库内成份实况
+    members = stats.get("memberCount")
+    if members is None:
+        members = official_members
+    rise_count = stats.get("riseCount")
+    if rise_count is None:
+        rise_count = official_rise
+    fall_count = stats.get("fallCount")
+    if fall_count is None:
+        fall_count = official_fall
     return {
         "rank": 0,
         "code": board_code,
         "name": name or stats.get("name") or raw,
-        "price": None,
+        "price": industry_index,
         "change": None,
-        "changePercent": stats.get("changePercent"),
+        "changePercent": change_percent,
         "totalMarketCap": stats.get("totalMarketCap"),
         "turnoverRate": stats.get("turnoverRate"),
-        "riseCount": stats.get("riseCount"),
-        "fallCount": stats.get("fallCount"),
-        "leadingStock": stats.get("leadingStock"),
-        "leadingStockChangePercent": stats.get("leadingStockChangePercent"),
-        "memberCount": stats.get("memberCount"),
+        "riseCount": rise_count,
+        "fallCount": fall_count,
+        "leadingStock": leading,
+        "leadingStockChangePercent": leading_chg,
+        "memberCount": members,
+        "thsCompanyCount": official_members if ths_board else None,
+        "platecode": catalog_extra.get("platecode"),
+        "zjjlr": official_zjjlr,
+        "inflow": catalog_extra.get("inflow"),
+        "outflow": catalog_extra.get("outflow"),
+        "industryIndex": industry_index,
+        "zfl": catalog_extra.get("zfl"),
+        "quoteSource": catalog_extra.get("quote_source"),
         "source": stats_source,
         "sources": [stats_source],
-        "statsSource": stats.get("statsSource") or "db_aggregate",
+        "statsSource": (
+            "ths_official"
+            if has_official and official_chg is not None
+            else (stats.get("statsSource") or "db_aggregate")
+        ),
         "nameKey": name_key,
         "kind": kind_filter[0],
     }

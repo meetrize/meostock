@@ -19,10 +19,12 @@ _HANDLERS: dict[str, JobHandler] = {}
 DEFAULT_JOBS: list[dict[str, Any]] = [
     {
         "id": "ths_concept_sync",
-        "name": "同花顺概念同步",
+        "name": "同花顺概念目录同步",
         "job_type": "ths_concept_sync",
-        "enabled": 0,
-        "interval_minutes": 360,
+        "enabled": 1,
+        "interval_minutes": 1440,
+        # 每天 11:00 抓取概念目录（字母表 + gnSection）
+        "align_next_11am": True,
     },
     {
         "id": "em_board_sync",
@@ -175,6 +177,13 @@ def _default_next_run(job: dict[str, Any], now: float) -> float:
             return next_230am_ts(now)
         except Exception:  # noqa: BLE001
             pass
+    if job.get("align_next_11am"):
+        try:
+            from scheduler.finance_calendar_sync import next_local_hour_ts
+
+            return next_local_hour_ts(11, now)
+        except Exception:  # noqa: BLE001
+            pass
     if job.get("align_zt_eod") or job.get("id") == "zt_pool_eod_snapshot":
         try:
             from zt_history.schedule import next_slot_ts
@@ -217,6 +226,7 @@ def ensure_default_jobs() -> None:
                     job.get("align_next_2am")
                     or job.get("align_next_3am")
                     or job.get("align_next_230am")
+                    or job.get("align_next_11am")
                 ):
                     want_interval = int(job.get("interval_minutes") or 1440)
                     want_next = _default_next_run(job, now)
@@ -231,11 +241,30 @@ def ensure_default_jobs() -> None:
                             want_hour, want_min = 2, 30
                         elif job.get("align_next_3am"):
                             want_hour, want_min = 3, 0
+                        elif job.get("align_next_11am"):
+                            want_hour, want_min = 11, 0
                         else:
                             want_hour, want_min = 2, 0
                         if local.tm_hour != want_hour or local.tm_min != want_min:
                             need_fix = True
-                    if need_fix:
+                    # 同花顺概念：确保开启 + 改名
+                    if job.get("align_next_11am"):
+                        conn.execute(
+                            """
+                            UPDATE scheduled_job
+                            SET name = ?, enabled = 1, interval_minutes = ?,
+                                next_run_at = ?, updated_at = ?
+                            WHERE id = ?
+                            """,
+                            (
+                                job.get("name") or row["id"],
+                                want_interval,
+                                want_next if need_fix else (cur_next or want_next),
+                                now,
+                                job["id"],
+                            ),
+                        )
+                    elif need_fix:
                         conn.execute(
                             """
                             UPDATE scheduled_job
@@ -437,6 +466,13 @@ def _next_run_after_finish(job_id: str, now: float, interval_minutes: int) -> fl
             from scheduler.finance_calendar_sync import next_230am_ts
 
             return next_230am_ts(now)
+        except Exception:  # noqa: BLE001
+            pass
+    if meta.get("align_next_11am") or job_id == "ths_concept_sync":
+        try:
+            from scheduler.finance_calendar_sync import next_local_hour_ts
+
+            return next_local_hour_ts(11, now)
         except Exception:  # noqa: BLE001
             pass
     if job_id == "zt_pool_eod_snapshot":

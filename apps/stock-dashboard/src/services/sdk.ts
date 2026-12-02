@@ -491,6 +491,14 @@ export type BoardListItem = {
   leadingStockChangePercent: number | null;
   source?: BoardDataSource | string;
   sources?: string[];
+  platecode?: string | null;
+  zjjlr?: number | null;
+  inflow?: number | null;
+  outflow?: number | null;
+  industryIndex?: number | null;
+  memberCount?: number | null;
+  quoteSource?: string | null;
+  statsSource?: string | null;
 };
 
 export type StockConceptSource = 'eastmoney' | 'ths' | string;
@@ -558,8 +566,12 @@ export async function getIndustryList(source: BoardDataSource = 'eastmoney') {
 /**
  * 获取概念板块列表（source: eastmoney | ths | all）
  */
-export async function getConceptList(source: BoardDataSource = 'eastmoney') {
+export async function getConceptList(
+  source: BoardDataSource = 'eastmoney',
+  options?: { force?: boolean }
+) {
   const key = getCacheKey('getConceptList', source);
+  if (options?.force) cache.delete(key);
   return withCache(key, DEFAULT_TTL.boardList, () => loadBoardList('concept', source));
 }
 
@@ -1115,9 +1127,53 @@ export type BoardConceptSyncProgress = {
   message?: string;
   synced_at?: number | null;
   last_error?: string | null;
+  new_count?: number;
+  new_concepts?: Array<{ code?: string; name?: string; platecode?: string }>;
+  catalog_count?: number;
 };
 
-/** 启动板块/概念全量入库同步 */
+export type ThsConceptNewNotice = {
+  ok?: boolean;
+  count: number;
+  items: Array<{ code?: string; name?: string; platecode?: string; changePercent?: number }>;
+  at?: number;
+};
+
+/** 手动同步同花顺概念目录（默认仅目录，快） */
+export async function startThsConceptSync(
+  catalogOnly = true
+): Promise<BoardConceptSyncProgress & { started?: boolean; reason?: string }> {
+  const res = await fetch(
+    `/api/scheduler/ths-concept/sync?catalog_only=${catalogOnly ? 1 : 0}`,
+    { method: 'POST' }
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || `ths sync ${res.status}`);
+  return data as BoardConceptSyncProgress & { started?: boolean; reason?: string };
+}
+
+export async function getThsConceptSyncProgress(): Promise<BoardConceptSyncProgress> {
+  const res = await fetch('/api/scheduler/ths-concept/progress');
+  const data = await res.json().catch(() => ({}));
+  return (data || {}) as BoardConceptSyncProgress;
+}
+
+export async function getThsConceptNewNotice(): Promise<ThsConceptNewNotice> {
+  const res = await fetch('/api/scheduler/ths-concept/new');
+  const data = await res.json().catch(() => ({}));
+  return {
+    ok: Boolean(data?.ok),
+    count: Number(data?.count || 0),
+    items: Array.isArray(data?.items) ? data.items : [],
+    at: data?.at,
+  };
+}
+
+export async function dismissThsConceptNewNotice(): Promise<void> {
+  await fetch('/api/scheduler/ths-concept/new/dismiss', { method: 'POST' });
+}
+
+/** 启动板块/概念全量入库同步（旧合并入口，保留兼容） */
 export async function startBoardConceptsSync(force = false): Promise<BoardConceptSyncProgress> {
   const res = await fetch(
     `/api/cache/board-concepts/sync?force=${force ? 1 : 0}`,
@@ -1130,6 +1186,22 @@ export async function startBoardConceptsSync(force = false): Promise<BoardConcep
 
 export async function getBoardConceptsSyncProgress(): Promise<BoardConceptSyncProgress> {
   const res = await fetch('/api/cache/board-concepts/sync/progress');
+  const data = await res.json().catch(() => ({}));
+  return (data || {}) as BoardConceptSyncProgress;
+}
+
+/** 启动东财概念/行业目录 + 个股板块全量对齐 */
+export async function startEmBoardSync(): Promise<
+  BoardConceptSyncProgress & { started?: boolean; reason?: string }
+> {
+  const res = await fetch('/api/scheduler/em-board/sync', { method: 'POST' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || `em sync ${res.status}`);
+  return data as BoardConceptSyncProgress & { started?: boolean; reason?: string };
+}
+
+export async function getEmBoardSyncProgress(): Promise<BoardConceptSyncProgress> {
+  const res = await fetch('/api/scheduler/em-board/progress');
   const data = await res.json().catch(() => ({}));
   return (data || {}) as BoardConceptSyncProgress;
 }

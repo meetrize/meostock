@@ -12,8 +12,12 @@ from cache.db import init_db
 from scheduler import jobs as jobs_mod
 from scheduler import runner as runner_mod
 from scheduler.em_board_sync import get_progress as em_progress
+from scheduler.em_board_sync import start_em_board_sync
 from scheduler.finance_calendar_sync import get_progress as cal_progress
+from scheduler.ths_concept_sync import dismiss_new_concept_notice
 from scheduler.ths_concept_sync import get_progress as ths_progress
+from scheduler.ths_concept_sync import load_new_concept_notice
+from scheduler.ths_concept_sync import start_ths_concept_sync
 
 try:
     from cninfo.sync import get_progress as cninfo_progress
@@ -102,9 +106,47 @@ def ths_concept_progress() -> JSONResponse:
     return JSONResponse({"ok": True, **ths_progress()})
 
 
+@router.post("/ths-concept/sync")
+def ths_concept_sync_start(
+    catalog_only: int = Query(1, description="1=仅概念目录；0=目录+个股全量"),
+) -> JSONResponse:
+    """手动触发同花顺概念同步（默认仅目录，适合板块页按钮）。"""
+    init_db()
+    result = start_ths_concept_sync(catalog_only=bool(catalog_only))
+    return JSONResponse(result)
+
+
+@router.get("/ths-concept/new")
+def ths_concept_new() -> JSONResponse:
+    notice = load_new_concept_notice()
+    if not notice:
+        return JSONResponse({"ok": True, "count": 0, "items": []})
+    return JSONResponse(
+        {
+            "ok": True,
+            "count": int(notice.get("count") or 0),
+            "items": notice.get("items") or [],
+            "at": notice.get("at"),
+        }
+    )
+
+
+@router.post("/ths-concept/new/dismiss")
+def ths_concept_new_dismiss() -> JSONResponse:
+    return JSONResponse(dismiss_new_concept_notice())
+
+
 @router.get("/em-board/progress")
 def em_board_progress() -> JSONResponse:
     return JSONResponse({"ok": True, **em_progress()})
+
+
+@router.post("/em-board/sync")
+def em_board_sync_start() -> JSONResponse:
+    """手动触发东财行业/概念目录 + 个股板块全量对齐。"""
+    init_db()
+    result = start_em_board_sync()
+    return JSONResponse(result)
 
 
 @router.get("/finance-calendar/progress")

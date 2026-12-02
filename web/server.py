@@ -1428,6 +1428,12 @@ def board_list(
             except Exception:  # noqa: BLE001
                 pass
         if items:
+            official_n = sum(
+                1
+                for it in items
+                if str(it.get("quoteSource") or "").startswith("ths_")
+                and it.get("changePercent") is not None
+            )
             return JSONResponse(
                 {
                     "ok": True,
@@ -1435,7 +1441,9 @@ def board_list(
                     "items": items,
                     "source": "db:ths" if ths_from_db else "ths+db",
                     "fromDb": bool(ths_from_db),
-                    "statsSource": "db_aggregate",
+                    "statsSource": (
+                        "ths_official" if official_n >= max(1, len(items) // 2) else "db_aggregate"
+                    ),
                 }
             )
         return JSONResponse(

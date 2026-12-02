@@ -25,8 +25,8 @@ _running_job_id: str | None = None
 
 def _register_handlers() -> None:
     def ths_handler() -> dict[str, Any]:
-        # 阻塞执行，便于写回完整结果
-        return run_ths_concept_sync(delay=0.05, workers=6)
+        # 每日 11:00 / 手动：仅目录（字母表+gnSection）；个股全量对齐另走手动全量
+        return run_ths_concept_sync(delay=0.2, workers=6, catalog_only=True)
 
     def em_handler() -> dict[str, Any]:
         return run_em_board_sync(delay=0.05, workers=6)

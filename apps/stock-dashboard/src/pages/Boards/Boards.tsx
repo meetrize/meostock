@@ -1,21 +1,27 @@
 /**
- * 板块页面：支持东财 / 同花顺 / 合并显示
+ * 板块页面：概念默认优先同花顺；支持手动/定时同步同花顺概念目录
  */
 
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Building2, Lightbulb, Search, RefreshCw, Database } from 'lucide-react';
+import { Building2, Lightbulb, Search, RefreshCw, Database, Sparkles, X } from 'lucide-react';
 import { Card, Tabs, Loading, Empty, useToast } from '@/components/common';
 import {
   getConceptList,
   getIndustryList,
-  startBoardConceptsSync,
   getBoardConceptsSyncProgress,
   getBoardConceptsStats,
+  startThsConceptSync,
+  getThsConceptSyncProgress,
+  getThsConceptNewNotice,
+  dismissThsConceptNewNotice,
+  startEmBoardSync,
+  getEmBoardSyncProgress,
   type BoardConceptSyncProgress,
   type BoardDataSource,
   type BoardListItem,
+  type ThsConceptNewNotice,
 } from '@/services/sdk';
 import {
   formatPercent,
@@ -31,9 +37,9 @@ const BOARD_TYPES = [
 ];
 
 const PLATFORM_TABS: { key: BoardDataSource; label: string }[] = [
-  { key: 'all', label: '合并全部' },
-  { key: 'eastmoney', label: '东方财富' },
   { key: 'ths', label: '同花顺' },
+  { key: 'eastmoney', label: '东方财富' },
+  { key: 'all', label: '合并全部' },
 ];
 
 function sourceBadgeClass(sources?: string[]): string {
@@ -48,17 +54,45 @@ function sourceBadgeClass(sources?: string[]): string {
 function sourceBadgeText(sources?: string[]): string {
   const set = new Set((sources || []).map((s) => String(s).toLowerCase()));
   const parts: string[] = [];
-  if (set.has('eastmoney')) parts.push('东财');
   if (set.has('ths')) parts.push('同花顺');
+  if (set.has('eastmoney')) parts.push('东财');
   if (set.has('sina')) parts.push('新浪');
   return parts.join('+') || '未知';
+}
+
+function fmtIndex(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v)) return '--';
+  return Number(v).toLocaleString('zh-CN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function fmtYi(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v)) return '--';
+  const n = Number(v);
+  const body = Math.abs(n).toFixed(2);
+  if (n > 0) return `+${body}`;
+  if (n < 0) return `-${body}`;
+  return body;
+}
+
+function hasThsFundsFields(item: BoardListItem): boolean {
+  return (
+    item.industryIndex != null ||
+    item.inflow != null ||
+    item.outflow != null ||
+    item.zjjlr != null ||
+    (item.memberCount != null && String(item.quoteSource || '').startsWith('ths_'))
+  );
 }
 
 export function Boards() {
   const navigate = useNavigate();
   const toast = useToast();
   const [boardType, setBoardType] = useState<'industry' | 'concept'>('concept');
-  const [platform, setPlatform] = useState<BoardDataSource>('all');
+  // 概念默认优先同花顺
+  const [platform, setPlatform] = useState<BoardDataSource>('ths');
   const [searchKeyword, setSearchKeyword] = useState('');
   const [items, setItems] = useState<BoardListItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -66,6 +100,7 @@ export function Boards() {
   const [syncing, setSyncing] = useState(false);
   const [syncProgress, setSyncProgress] = useState<BoardConceptSyncProgress | null>(null);
   const [statsText, setStatsText] = useState('');
+  const [newNotice, setNewNotice] = useState<ThsConceptNewNotice | null>(null);
 
   const refreshStats = useCallback(async () => {
     try {
@@ -80,7 +115,16 @@ export function Boards() {
     }
   }, []);
 
-  const load = useCallback(async () => {
+  const refreshNewNotice = useCallback(async () => {
+    try {
+      const n = await getThsConceptNewNotice();
+      setNewNotice(n.count > 0 ? n : null);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const load = useCallback(async (force = false) => {
     setLoading(true);
     setError('');
     try {
@@ -94,32 +138,54 @@ export function Boards() {
       const list =
         boardType === 'industry'
           ? await getIndustryList(source === 'all' ? 'eastmoney' : source)
-          : await getConceptList(source);
+          : await getConceptList(source, { force });
       setItems(list as BoardListItem[]);
       void refreshStats();
+      void refreshNewNotice();
     } catch (e) {
       setItems([]);
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
-  }, [boardType, platform, refreshStats]);
+  }, [boardType, platform, refreshStats, refreshNewNotice]);
 
   useEffect(() => {
-    void load();
+    void load(false);
   }, [load]);
 
   useEffect(() => {
     void refreshStats();
+    void refreshNewNotice();
     let cancelled = false;
+    let wasActive = false;
     const tick = async () => {
       try {
-        const p = await getBoardConceptsSyncProgress();
+        const [thsP, emP, boardP] = await Promise.all([
+          getThsConceptSyncProgress(),
+          getEmBoardSyncProgress(),
+          getBoardConceptsSyncProgress(),
+        ]);
         if (cancelled) return;
-        setSyncProgress(p);
-        setSyncing(Boolean(p.active));
-        if (p.active === false && p.phase === 'done') {
-          void load();
+        const active = Boolean(thsP.active || emP.active || boardP.active);
+        setSyncing(active);
+        setSyncProgress(
+          thsP.active ? thsP : emP.active ? emP : boardP.active ? boardP : thsP
+        );
+        if (
+          wasActive &&
+          !active &&
+          (thsP.phase === 'done' || emP.phase === 'done' || boardP.phase === 'done')
+        ) {
+          void load(true);
+          void refreshNewNotice();
+        }
+        wasActive = active;
+        if ((thsP.new_count || 0) > 0) {
+          setNewNotice({
+            count: thsP.new_count || 0,
+            items: thsP.new_concepts || [],
+          });
         }
       } catch {
         /* ignore */
@@ -131,40 +197,144 @@ export function Boards() {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [load, refreshStats]);
+  }, [load, refreshStats, refreshNewNotice]);
 
-  const handleSyncAll = async () => {
+  const handleThsSync = async () => {
     if (syncing) return;
     try {
       setSyncing(true);
-      const p = await startBoardConceptsSync(true);
+      setPlatform('ths');
+      const p = await startThsConceptSync(true);
       setSyncProgress(p);
-      toast.success('已开始全量同步板块/概念入库');
+      if (p.reason === 'already_running') {
+        toast.info('同花顺概念同步已在进行中');
+      } else {
+        toast.success('已开始同步同花顺概念目录');
+      }
     } catch (e) {
       setSyncing(false);
       toast.error(e instanceof Error ? e.message : String(e));
     }
   };
 
+  const handleThsStocksSync = async () => {
+    if (syncing) return;
+    try {
+      setSyncing(true);
+      setPlatform('ths');
+      const p = await startThsConceptSync(false);
+      setSyncProgress(p);
+      if (p.reason === 'already_running') {
+        toast.info('同花顺概念个股同步已在进行中');
+      } else {
+        toast.success('已开始同步同花顺概念个股（目录+全库对齐）');
+      }
+    } catch (e) {
+      setSyncing(false);
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleEmStocksSync = async () => {
+    if (syncing) return;
+    try {
+      setSyncing(true);
+      setPlatform('eastmoney');
+      const p = await startEmBoardSync();
+      setSyncProgress(p);
+      if (p.reason === 'already_running') {
+        toast.info('东财概念个股同步已在进行中');
+      } else {
+        toast.success('已开始同步东方财富概念个股（目录+全库对齐）');
+      }
+    } catch (e) {
+      setSyncing(false);
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleDismissNew = async () => {
+    try {
+      await dismissThsConceptNewNotice();
+      setNewNotice(null);
+    } catch {
+      setNewNotice(null);
+    }
+  };
+
+  const newCodeSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const it of newNotice?.items || []) {
+      if (it.code) set.add(String(it.code));
+      if (it.name) set.add(String(it.name));
+    }
+    return set;
+  }, [newNotice]);
+
   const filteredData = useMemo(() => {
-    if (!searchKeyword.trim()) return items;
-    const keyword = searchKeyword.toLowerCase();
-    return items.filter(
-      (item) =>
-        item.name.toLowerCase().includes(keyword) ||
-        item.leadingStock?.toLowerCase().includes(keyword)
-    );
-  }, [items, searchKeyword]);
+    let list = items;
+    if (searchKeyword.trim()) {
+      const keyword = searchKeyword.toLowerCase();
+      list = list.filter(
+        (item) =>
+          item.name.toLowerCase().includes(keyword) ||
+          item.leadingStock?.toLowerCase().includes(keyword)
+      );
+    }
+    // 合并视图：同花顺相关排前；新增概念置顶
+    if (boardType === 'concept') {
+      list = [...list].sort((a, b) => {
+        const aNew = newCodeSet.has(a.code) || newCodeSet.has(a.name) ? 0 : 1;
+        const bNew = newCodeSet.has(b.code) || newCodeSet.has(b.name) ? 0 : 1;
+        if (aNew !== bNew) return aNew - bNew;
+        if (platform === 'all') {
+          const score = (it: BoardListItem) => {
+            const src = new Set(
+              (it.sources?.length ? it.sources : [it.source || '']).map((s) =>
+                String(s).toLowerCase()
+              )
+            );
+            if (src.has('ths') && src.has('eastmoney')) return 0;
+            if (src.has('ths')) return 1;
+            return 2;
+          };
+          const d = score(a) - score(b);
+          if (d !== 0) return d;
+        }
+        return 0;
+      });
+    }
+    return list;
+  }, [items, searchKeyword, platform, boardType, newCodeSet]);
 
   const handleBoardClick = (item: BoardListItem) => {
     const code = String(item.code || '');
     if (!code) return;
-    // 同花顺：进入本库聚合详情页；东财：原详情页
     navigate(`/boards/${boardType}/${encodeURIComponent(code)}`);
   };
 
   return (
     <div className={styles.boards}>
+      {newNotice && newNotice.count > 0 ? (
+        <div className={styles.newBanner} role="status">
+          <Sparkles size={16} />
+          <div className={styles.newBannerBody}>
+            <strong>发现 {newNotice.count} 个新同花顺概念</strong>
+            <span className={styles.newBannerList}>
+              {(newNotice.items || [])
+                .slice(0, 8)
+                .map((it) => it.name || it.code)
+                .filter(Boolean)
+                .join('、')}
+              {newNotice.count > 8 ? '…' : ''}
+            </span>
+          </div>
+          <button type="button" className={styles.newBannerClose} onClick={() => void handleDismissNew()}>
+            <X size={14} />
+          </button>
+        </div>
+      ) : null}
+
       <div className={styles.controls}>
         <Tabs
           items={BOARD_TYPES}
@@ -197,18 +367,38 @@ export function Boards() {
         <div className={styles.syncActions}>
           <button
             type="button"
-            className={styles.syncBtn}
-            onClick={() => void handleSyncAll()}
+            className={`${styles.syncBtn} ${styles.syncBtnPrimary}`}
+            onClick={() => void handleThsSync()}
             disabled={syncing}
-            title="全量拉取东财+同花顺并入库（分板块/概念）"
+            title="抓取同花顺概念目录 + 资金流行情（字母表 / gnSection / gnzjl），每天 11:00 自动同步"
           >
-            {syncing ? <RefreshCw size={14} className={styles.spin} /> : <Database size={14} />}
-            {syncing ? '同步中…' : '全量入库'}
+            {syncing ? <RefreshCw size={14} className={styles.spin} /> : <RefreshCw size={14} />}
+            {syncing ? '同步中…' : '同步同花顺概念'}
+          </button>
+          <button
+            type="button"
+            className={styles.syncBtn}
+            onClick={() => void handleThsStocksSync()}
+            disabled={syncing}
+            title="同花顺：概念目录 + 全库个股概念严格对齐（较慢）"
+          >
+            <Database size={14} />
+            同步同花顺概念个股
+          </button>
+          <button
+            type="button"
+            className={styles.syncBtn}
+            onClick={() => void handleEmStocksSync()}
+            disabled={syncing}
+            title="东财：行业/概念目录 + 全库个股板块严格对齐（较慢）"
+          >
+            <Database size={14} />
+            同步东财概念个股
           </button>
           <span className={styles.platformHint}>
             {syncing && syncProgress
               ? `${syncProgress.message || ''} ${syncProgress.done ?? 0}/${syncProgress.total ?? 0}`
-              : statsText || '蓝=东财 · 橙=同花顺 · 紫=双源'}
+              : statsText || '默认同花顺 · 蓝=东财 · 橙=同花顺 · 紫=双源 · 每日 11:00 自动同步'}
           </span>
         </div>
       </div>
@@ -229,59 +419,132 @@ export function Boards() {
                   ? [String(item.source)]
                   : ['eastmoney'];
               const thsOnly = sources.length === 1 && sources[0] === 'ths';
+              const isNew =
+                newCodeSet.has(item.code) || newCodeSet.has(item.name);
               return (
                 <motion.div
                   key={`${item.code}-${item.name}`}
-                  className={`${styles.boardCard} ${sourceBadgeClass(sources)}`}
+                  className={`${styles.boardCard} ${sourceBadgeClass(sources)} ${isNew ? styles.boardCardNew : ''}`}
                   initial={{ opacity: 0, scale: 0.95 }}
                   animate={{ opacity: 1, scale: 1 }}
                   transition={{ delay: Math.min(index, 20) * 0.02 }}
                   onClick={() => handleBoardClick(item)}
                   title={
                     thsOnly
-                      ? '同花顺概念（行情由本库成份股聚合）'
+                      ? '同花顺概念（涨跌幅/资金来自同花顺同步）'
                       : undefined
                   }
                 >
                   <div className={styles.boardHeader}>
                     <span className={styles.boardRank}>{item.rank}</span>
-                    <h4 className={styles.boardName}>{item.name}</h4>
+                    <div className={styles.boardTitleBlock}>
+                      <h4 className={styles.boardName}>{item.name}</h4>
+                      {item.platecode ? (
+                        <span className={styles.platecode}>{item.platecode}</span>
+                      ) : null}
+                    </div>
+                    {isNew ? <span className={styles.newBadge}>新</span> : null}
                     <span className={styles.sourceBadge}>{sourceBadgeText(sources)}</span>
                   </div>
 
-                  <div
-                    className={`${styles.boardChange} ${getChangeColorClass(item.changePercent)}`}
-                  >
-                    {formatPercent(item.changePercent)}
-                  </div>
+                  {hasThsFundsFields(item) ? (
+                    <>
+                      <div className={styles.compactHero}>
+                        <div className={styles.compactHeroIndex}>
+                          <span className={styles.compactLabel}>指数</span>
+                          <span className={styles.compactIndexVal}>
+                            {fmtIndex(item.industryIndex ?? item.price)}
+                          </span>
+                        </div>
+                        <div
+                          className={`${styles.compactHeroChg} ${getChangeColorClass(item.changePercent)}`}
+                        >
+                          {formatPercent(item.changePercent)}
+                        </div>
+                      </div>
 
-                  <div className={styles.boardMeta}>
-                    <div className={styles.metaItem}>
-                      <span className={styles.metaLabel}>总市值</span>
-                      <span className={styles.metaValue}>
-                        {formatMarketCap(item.totalMarketCap)}
-                      </span>
-                    </div>
-                    <div className={styles.metaItem}>
-                      <span className={styles.metaLabel}>换手率</span>
-                      <span className={styles.metaValue}>
-                        {formatTurnover(item.turnoverRate)}
-                      </span>
-                    </div>
-                  </div>
+                      <div className={styles.fundsGrid}>
+                        <div className={styles.fundsCell}>
+                          <span className={styles.compactLabel}>流入</span>
+                          <span className={styles.fundsVal}>
+                            {item.inflow != null && Number.isFinite(item.inflow)
+                              ? Number(item.inflow).toFixed(2)
+                              : '--'}
+                          </span>
+                        </div>
+                        <div className={styles.fundsCell}>
+                          <span className={styles.compactLabel}>流出</span>
+                          <span className={styles.fundsVal}>
+                            {item.outflow != null && Number.isFinite(item.outflow)
+                              ? Number(item.outflow).toFixed(2)
+                              : '--'}
+                          </span>
+                        </div>
+                        <div className={styles.fundsCell}>
+                          <span className={styles.compactLabel}>净额</span>
+                          <span
+                            className={`${styles.fundsVal} ${getChangeColorClass(item.zjjlr)}`}
+                          >
+                            {fmtYi(item.zjjlr)}
+                          </span>
+                        </div>
+                      </div>
 
-                  <div className={styles.boardStats}>
-                    <span className="text-rise">{item.riseCount ?? '--'} 涨</span>
-                    <span className="text-fall">{item.fallCount ?? '--'} 跌</span>
-                  </div>
+                      <div className={styles.boardStats}>
+                        <span className={styles.companyCount}>
+                          {item.memberCount != null ? `${item.memberCount}成份` : '--成份'}
+                        </span>
+                        <span className="text-rise">{item.riseCount ?? '--'}涨</span>
+                        <span className="text-fall">{item.fallCount ?? '--'}跌</span>
+                      </div>
 
-                  <div className={styles.boardLeader}>
-                    <span className={styles.leaderLabel}>领涨</span>
-                    <span className={styles.leaderName}>{item.leadingStock || '--'}</span>
-                    <span className={getChangeColorClass(item.leadingStockChangePercent)}>
-                      {formatPercent(item.leadingStockChangePercent)}
-                    </span>
-                  </div>
+                      <div className={styles.compactFooter}>
+                        <span className={styles.leaderLabel}>领涨</span>
+                        <span className={styles.leaderName}>{item.leadingStock || '--'}</span>
+                        <span
+                          className={`${styles.leaderChg} ${getChangeColorClass(item.leadingStockChangePercent)}`}
+                        >
+                          {formatPercent(item.leadingStockChangePercent)}
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div
+                        className={`${styles.boardChange} ${getChangeColorClass(item.changePercent)}`}
+                      >
+                        {formatPercent(item.changePercent)}
+                      </div>
+
+                      <div className={styles.boardMeta}>
+                        <div className={styles.metaItem}>
+                          <span className={styles.metaLabel}>总市值</span>
+                          <span className={styles.metaValue}>
+                            {formatMarketCap(item.totalMarketCap)}
+                          </span>
+                        </div>
+                        <div className={styles.metaItem}>
+                          <span className={styles.metaLabel}>换手率</span>
+                          <span className={styles.metaValue}>
+                            {formatTurnover(item.turnoverRate)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className={styles.boardStats}>
+                        <span className="text-rise">{item.riseCount ?? '--'} 涨</span>
+                        <span className="text-fall">{item.fallCount ?? '--'} 跌</span>
+                      </div>
+
+                      <div className={styles.boardLeader}>
+                        <span className={styles.leaderLabel}>领涨</span>
+                        <span className={styles.leaderName}>{item.leadingStock || '--'}</span>
+                        <span className={getChangeColorClass(item.leadingStockChangePercent)}>
+                          {formatPercent(item.leadingStockChangePercent)}
+                        </span>
+                      </div>
+                    </>
+                  )}
                 </motion.div>
               );
             })}
