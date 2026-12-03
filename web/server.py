@@ -2975,13 +2975,132 @@ def _trim_xgb_stock_message(msg: dict[str, Any], target: str) -> dict[str, Any]:
     }
 
 
+def _yahoo_to_chart_symbol(yahoo: str) -> str:
+    """603206.SS → sh603206（feedgen chart_symbol）。"""
+    up = (yahoo or "").strip().upper()
+    m = re.fullmatch(r"(\d{6})\.(SS|SZ|BJ)", up)
+    if not m:
+        return ""
+    prefix = {"SS": "sh", "SZ": "sz", "BJ": "bj"}[m.group(2)]
+    return f"{prefix}{m.group(1)}"
+
+
+def _parse_iso_unix(raw: Any) -> int:
+    """ISO8601 / 常见时间串 → Unix 秒；失败返回 0。"""
+    s = str(raw or "").strip()
+    if not s:
+        return 0
+    if re.fullmatch(r"\d{10,13}", s):
+        n = int(s)
+        return n // 1000 if n >= 1_000_000_000_000 else n
+    try:
+        from datetime import datetime
+
+        text = s.replace("Z", "+00:00")
+        dt = datetime.fromisoformat(text)
+        return int(dt.timestamp())
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def _feedgen_article_to_xgb_message(article: dict[str, Any], yahoo: str) -> dict[str, Any]:
+    """把 feedgen 文章映射成 SideNews 使用的选股宝消息裁剪结构。"""
+    title = str(article.get("title") or article.get("title_zh") or "").strip()
+    summary = str(
+        article.get("description")
+        or article.get("description_zh")
+        or ""
+    ).strip()
+    source = str(article.get("feed_title") or article.get("author") or "feedgen").strip()
+    href = str(article.get("url") or article.get("reader_url") or "").strip()
+    reader = str(article.get("reader_url") or "").strip()
+    # 标题含「异动」归入 Style=1，便于侧栏「异动」筛选；其余按栏目
+    style = 1 if "异动" in title else 2
+    created = _parse_iso_unix(article.get("pub_date") or article.get("created_at"))
+    return _trim_xgb_stock_message(
+        {
+            "Id": str(article.get("id") or ""),
+            "Title": title,
+            "Summary": summary,
+            "Source": source,
+            "Style": style,
+            "Labels": [style] if style else None,
+            "CreatedAt": created,
+            "UpdatedAt": created,
+            "Url": reader or href,
+            "ShareUrl": href or reader,
+            "ShareUrl2": href,
+            "OriginalUrl": href,
+            "IsPremium": False,
+            "LikeCount": 0,
+            "FromSubject": {},
+            "RelatedStocks": [{"Name": "", "Symbol": yahoo}],
+            "Stocks": [{"Name": "", "Symbol": yahoo}],
+        },
+        yahoo,
+    )
+
+
+def _feedgen_stock_messages_fallback(
+    *,
+    symbol: str,
+    yahoo: str,
+    limit: int,
+    mark: str | None,
+) -> dict[str, Any] | None:
+    """选股宝消息流失效时，用 feedgen 按标的资讯顶上。失败返回 None。"""
+    chart = _yahoo_to_chart_symbol(yahoo)
+    if not chart:
+        return None
+    try:
+        from news.api import FEEDGEN_SERVICE_TOKEN, _proxy_get
+    except Exception:  # noqa: BLE001
+        return None
+    if not FEEDGEN_SERVICE_TOKEN:
+        return None
+    status, data = _proxy_get(
+        "/api/finance/articles-by-instrument",
+        {
+            "chart_symbol": chart,
+            "cursor": (mark or "").strip(),
+            "limit": str(limit),
+            "from": "",
+            "to": "",
+        },
+    )
+    if status >= 400 or not isinstance(data, dict):
+        return None
+    articles = data.get("articles")
+    if not isinstance(articles, list):
+        articles = []
+    messages = [
+        _feedgen_article_to_xgb_message(a, yahoo)
+        for a in articles
+        if isinstance(a, dict)
+    ]
+    next_cursor = data.get("next_cursor")
+    return {
+        "ok": True,
+        "source": "feedgen",
+        "fallback_from": "xuangubao",
+        "symbol": symbol,
+        "yahoo_symbol": yahoo,
+        "messages": messages,
+        "next_mark": "" if next_cursor is None else str(next_cursor),
+        "total": len(messages),
+    }
+
+
 @app.get("/api/xgb/stocks/messages")
 def xgb_stocks_messages(
     symbol: str = Query(..., description="如 sz300508 / 300508 / 300508.SZ"),
     limit: int = Query(20, ge=1, le=50),
     mark: str | None = Query(None, description="上一页 NextMark，翻页用"),
 ) -> JSONResponse:
-    """代理选股宝个股消息流（资讯/公告/异动）。"""
+    """代理选股宝个股消息流（资讯/公告/异动）。
+
+    上游偶发空 body（HTTP 200 + Content-Length: 0）时，回退 feedgen 按标的资讯。
+    """
     yahoo = _xgb_yahoo_symbol(symbol)
     if not yahoo:
         return JSONResponse(
@@ -2997,6 +3116,7 @@ def xgb_stocks_messages(
     if mark is not None and str(mark).strip() != "":
         params["Mark"] = str(mark).strip()
     url = f"{XUANGUBAO_STOCK_MESSAGES}?{urllib.parse.urlencode(params)}"
+    xgb_error = ""
     try:
         raw = _http_get_text(
             url,
@@ -3007,34 +3127,48 @@ def xgb_stocks_messages(
                 "Referer": "https://xuangubao.cn/",
             },
         )
+        if not (raw or "").strip():
+            raise ValueError("选股宝消息流返回空响应")
         payload = json.loads(raw)
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, ValueError) as e:
+        xgb_error = str(e) or e.__class__.__name__
+        payload = None
+    if isinstance(payload, dict):
+        messages_raw = payload.get("Messages")
+        if not isinstance(messages_raw, list):
+            messages_raw = []
+        messages = [
+            _trim_xgb_stock_message(m, yahoo) for m in messages_raw if isinstance(m, dict)
+        ]
+        next_mark = payload.get("NextMark")
         return JSONResponse(
-            {"ok": False, "error": str(e), "symbol": symbol, "yahoo_symbol": yahoo},
-            status_code=502,
+            {
+                "ok": True,
+                "source": "xuangubao",
+                "symbol": symbol,
+                "yahoo_symbol": yahoo,
+                "messages": messages,
+                "next_mark": "" if next_mark is None else str(next_mark),
+                "total": len(messages),
+            }
         )
-    if not isinstance(payload, dict):
-        return JSONResponse(
-            {"ok": False, "error": "unexpected upstream payload", "yahoo_symbol": yahoo},
-            status_code=502,
-        )
-    messages_raw = payload.get("Messages")
-    if not isinstance(messages_raw, list):
-        messages_raw = []
-    messages = [
-        _trim_xgb_stock_message(m, yahoo) for m in messages_raw if isinstance(m, dict)
-    ]
-    next_mark = payload.get("NextMark")
+
+    fallback = _feedgen_stock_messages_fallback(
+        symbol=symbol, yahoo=yahoo, limit=limit, mark=mark
+    )
+    if fallback is not None:
+        return JSONResponse(fallback)
+
     return JSONResponse(
         {
-            "ok": True,
-            "source": "xuangubao",
+            "ok": False,
+            "error": xgb_error or "选股宝消息流不可用，且 feedgen 回退失败",
+            "error_code": "upstream_empty",
             "symbol": symbol,
             "yahoo_symbol": yahoo,
-            "messages": messages,
-            "next_mark": "" if next_mark is None else str(next_mark),
-            "total": len(messages),
-        }
+            "hint": "可改看侧栏「公告」「问答」，或检查 FEEDGEN_SERVICE_TOKEN / feedgen 服务",
+        },
+        status_code=502,
     )
 
 
