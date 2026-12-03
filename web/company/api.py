@@ -29,9 +29,11 @@ _BROWSER_UA = (
 _NAME_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _CTRL_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _BASIC_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_BID_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _NAME_TTL = 24 * 3600
 _CTRL_TTL = 6 * 3600
 _BASIC_TTL = 6 * 3600
+_BID_TTL = 30 * 60
 
 
 def _em_code(symbol: str) -> str | None:
@@ -347,6 +349,72 @@ def fetch_basic_info(
     return out
 
 
+def fetch_bid_notices(
+    *,
+    company_name: str | None = None,
+    symbol: str | None = None,
+    page: int = 1,
+    size: int = 10,
+) -> dict[str, Any]:
+    """按企业全称（或代码）查风鸟招投标公告。"""
+    name, profile, err = _resolve_company_name(company_name=company_name, symbol=symbol)
+    if err:
+        return err
+
+    page_n = max(1, int(page or 1))
+    size_n = max(1, min(100, int(size or 10)))
+    cache_key = f"{name}|{page_n}|{size_n}"
+    now = time.time()
+    hit = _BID_CACHE.get(cache_key)
+    if hit and hit[0] > now:
+        cached = {**hit[1], "cached": True}
+        cached["profile"] = _profile_brief(profile, name)
+        return cached
+
+    url = f"{SPIDER_RELAY_BASE_URL}/api/v1/riskbird/bid-notices"
+    status, data = _http_json(
+        url,
+        method="POST",
+        body={"company_name": name, "page": page_n, "size": size_n},
+        timeout=SPIDER_RELAY_TIMEOUT,
+    )
+    if status >= 400 or not isinstance(data, dict):
+        err_msg = (
+            data.get("error")
+            or data.get("detail")
+            or f"风鸟招投标公告查询失败 HTTP {status}"
+        )
+        if isinstance(err_msg, list):
+            err_msg = json.dumps(err_msg, ensure_ascii=False)
+        return {
+            "ok": False,
+            "error": str(err_msg),
+            "company_name": name,
+            "page": page_n,
+            "size": size_n,
+            "total": 0,
+            "items": [],
+            "spider_relay": SPIDER_RELAY_BASE_URL,
+            "profile": _profile_brief(profile, name),
+        }
+
+    items = data.get("items") if isinstance(data.get("items"), list) else []
+    out = {
+        "ok": True,
+        "source": "riskbird",
+        "profile": _profile_brief(profile, name),
+        "company_name": str(data.get("company_name") or name),
+        "order_no": str(data.get("order_no") or ""),
+        "page": int(data.get("page") or page_n),
+        "size": int(data.get("size") or size_n),
+        "total": int(data.get("total") or len(items)),
+        "items": items,
+        "cached": bool(data.get("cached")),
+    }
+    _BID_CACHE[cache_key] = (now + _BID_TTL, {**out})
+    return out
+
+
 @router.get("/profile")
 def company_profile(
     code: str = Query(..., description="如 sz000158 / 000158.SZ / 000158"),
@@ -372,6 +440,29 @@ def basic_info_by_name(payload: dict[str, Any]) -> JSONResponse:
     """按企业全称直查风鸟工商信息。"""
     name = str((payload or {}).get("company_name") or "").strip()
     data = fetch_basic_info(company_name=name)
+    status = 200 if data.get("ok") else (400 if data.get("error_code") == "bad_request" else 502)
+    return JSONResponse(data, status_code=status)
+
+
+@router.get("/bid-notices")
+def bid_notices_by_code(
+    code: str = Query(..., description="如 sz000158；服务端先解析全称再查风鸟招投标"),
+    page: int = Query(1, ge=1, description="页码，从 1 起"),
+    size: int = Query(10, ge=1, le=100, description="每页条数，最大 100"),
+) -> JSONResponse:
+    """按股票代码查招投标公告（东财全称 + 风鸟 bid-notices）。"""
+    data = fetch_bid_notices(symbol=code, page=page, size=size)
+    status = 200 if data.get("ok") else (400 if data.get("error_code") == "bad_request" else 502)
+    return JSONResponse(data, status_code=status)
+
+
+@router.post("/bid-notices")
+def bid_notices_by_name(payload: dict[str, Any]) -> JSONResponse:
+    """按企业全称直查风鸟招投标公告。"""
+    name = str((payload or {}).get("company_name") or "").strip()
+    page = int((payload or {}).get("page") or 1)
+    size = int((payload or {}).get("size") or 10)
+    data = fetch_bid_notices(company_name=name, page=page, size=size)
     status = 200 if data.get("ok") else (400 if data.get("error_code") == "bad_request" else 502)
     return JSONResponse(data, status_code=status)
 

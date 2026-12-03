@@ -1500,6 +1500,79 @@ export async function getCompanyBasicInfoByCode(code: string): Promise<CompanyBa
   return { ...data, ok: true };
 }
 
+export type BidNoticeItem = {
+  index: number;
+  title?: string | null;
+  role_type?: string | null;
+  tenderee?: string | null;
+  tenderee_id?: string | null;
+  notice_type?: string | null;
+  project_budget?: string | null;
+  region?: string | null;
+  publish_date?: string | null;
+  notice_id?: string | null;
+};
+
+export type BidNoticesResult = {
+  ok: boolean;
+  company_name?: string;
+  order_no?: string;
+  page?: number;
+  size?: number;
+  total?: number;
+  items: BidNoticeItem[];
+  cached?: boolean;
+  source?: string;
+  error?: string;
+  profile?: ActualControllersResult['profile'];
+};
+
+/**
+ * 按股票代码查风鸟招投标公告
+ */
+export async function getBidNoticesByCode(
+  code: string,
+  options?: { page?: number; size?: number }
+): Promise<BidNoticesResult> {
+  const sym = String(code || '').trim();
+  if (!sym) {
+    return { ok: false, items: [], error: '缺少代码' };
+  }
+  const page = options?.page ?? 1;
+  const size = options?.size ?? 10;
+  const qs = new URLSearchParams({
+    code: sym,
+    page: String(page),
+    size: String(size),
+  });
+  const res = await fetch(`/api/company/bid-notices?${qs}`);
+  const data = (await res.json().catch(() => ({}))) as Partial<BidNoticesResult>;
+  if (!res.ok || !data?.ok) {
+    return {
+      ok: false,
+      items: [],
+      company_name: data.company_name,
+      page,
+      size,
+      total: 0,
+      profile: data.profile ?? null,
+      error: data.error || `bid-notices ${res.status}`,
+    };
+  }
+  return {
+    ok: true,
+    company_name: data.company_name,
+    order_no: data.order_no,
+    page: Number(data.page) || page,
+    size: Number(data.size) || size,
+    total: Number(data.total) || 0,
+    items: Array.isArray(data.items) ? data.items : [],
+    cached: Boolean(data.cached),
+    source: data.source,
+    profile: data.profile ?? null,
+  };
+}
+
 // ========== 其他 API ==========
 
 /**
