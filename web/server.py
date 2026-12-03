@@ -125,6 +125,16 @@ except Exception as _news_exc:  # noqa: BLE001
 
     logging.getLogger("uvicorn.error").warning("news proxy disabled: %s", _news_exc)
 
+# 上市公司全称 + 风鸟实际控制人
+try:
+    from company.api import router as _company_router
+
+    app.include_router(_company_router)
+except Exception as _company_exc:  # noqa: BLE001
+    import logging
+
+    logging.getLogger("uvicorn.error").warning("company api disabled: %s", _company_exc)
+
 # K 线侧栏 DeepSeek 代理
 try:
     from ai.api import router as _ai_router

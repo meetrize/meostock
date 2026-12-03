@@ -1370,6 +1370,77 @@ export async function getZtStockPanel(
   };
 }
 
+// ========== 上市公司 / 实际控制人 ==========
+
+export type ActualControllerItem = {
+  type?: number | null;
+  controller_name?: string | null;
+  controller_id?: string | null;
+  benefit_type?: string | null;
+  benefit_ratio?: string | null;
+  vote_ratio?: string | null;
+  ent_status?: string | null;
+  ent_status_risk_level?: string | null;
+  risk_tags?: string[];
+  controlled_company_count?: number | null;
+  benefit_kind?: number | null;
+  controller_type_code?: string | null;
+};
+
+export type ActualControllersResult = {
+  ok: boolean;
+  company_name?: string;
+  order_no?: string;
+  total?: number;
+  items: ActualControllerItem[];
+  cached?: boolean;
+  source?: string;
+  error?: string;
+  profile?: {
+    company_name?: string;
+    short_name?: string;
+    em_code?: string;
+    legal_person?: string | null;
+    chairman?: string | null;
+    industry?: string | null;
+  } | null;
+};
+
+/**
+ * 按股票代码查上市公司全称 + 风鸟实际控制人（服务端聚合）
+ */
+export async function getActualControllersByCode(
+  code: string
+): Promise<ActualControllersResult> {
+  const sym = String(code || '').trim();
+  if (!sym) {
+    return { ok: false, items: [], error: '缺少代码' };
+  }
+  const res = await fetch(
+    `/api/company/actual-controllers?code=${encodeURIComponent(sym)}`
+  );
+  const data = (await res.json().catch(() => ({}))) as Partial<ActualControllersResult>;
+  if (!res.ok || !data?.ok) {
+    return {
+      ok: false,
+      items: [],
+      company_name: data.company_name,
+      profile: data.profile ?? null,
+      error: data.error || `actual-controllers ${res.status}`,
+    };
+  }
+  return {
+    ok: true,
+    company_name: data.company_name,
+    order_no: data.order_no,
+    total: Number(data.total) || 0,
+    items: Array.isArray(data.items) ? data.items : [],
+    cached: Boolean(data.cached),
+    source: data.source,
+    profile: data.profile ?? null,
+  };
+}
+
 // ========== 其他 API ==========
 
 /**

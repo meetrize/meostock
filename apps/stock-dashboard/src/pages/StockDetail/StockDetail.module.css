@@ -114,9 +114,14 @@
   gap: var(--spacing-sm);
 }
 
-.conceptRow {
+.conceptRow,
+.companyPanel {
   min-width: 0;
   padding-left: 40px;
+}
+
+.companyPanel:empty {
+  display: none;
 }
 
 /* 密排行情条（并入 Hero，非独立 Card） */
@@ -562,7 +567,8 @@
     flex-wrap: wrap;
   }
 
-  .conceptRow {
+  .conceptRow,
+  .companyPanel {
     padding-left: 0;
   }
 

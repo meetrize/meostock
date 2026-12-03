@@ -62,6 +62,7 @@ import {
   normalizeStockCode,
   yearsAgoYmd,
 } from '@/utils/format';
+import { ActualControllersStrip } from './ActualControllersStrip';
 import { FundamentalCockpit } from './fundamental/FundamentalCockpit';
 import { ResearchTimeline } from './ResearchTimeline';
 import { ZtHistoryPanel } from './ZtHistoryPanel';
@@ -1224,6 +1225,10 @@ export function StockDetail() {
             />
           </div>
         ) : null}
+
+        <div className={styles.companyPanel}>
+          <ActualControllersStrip code={normalizedCode || quote.code} />
+        </div>
 
         <div className={styles.quoteStrip}>
           <div className={styles.quoteItem}>
