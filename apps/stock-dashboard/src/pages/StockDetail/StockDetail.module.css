@@ -3,7 +3,7 @@
 .detail {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-xl);
+  gap: var(--spacing-md);
 }
 
 .notFound {
@@ -16,23 +16,30 @@
   color: var(--text-secondary);
 }
 
-/* 头部 */
+/* 头部 Hero：名称价 + 概念 + 密排行情 */
 .header {
   display: flex;
-  align-items: center;
-  gap: var(--spacing-lg);
-  padding: var(--spacing-lg);
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-md) var(--spacing-lg);
   background: var(--bg-secondary);
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-lg);
+}
+
+.headerTop {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
 }
 
 .backBtn {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
   color: var(--text-secondary);
   background: var(--bg-tertiary);
   border-radius: var(--radius-md);
@@ -46,19 +53,21 @@
 
 .stockHeader {
   flex: 1;
+  min-width: 0;
 }
 
 .stockTitle {
   display: flex;
   align-items: baseline;
   gap: var(--spacing-sm);
-  margin-bottom: var(--spacing-xs);
+  margin-bottom: 2px;
 }
 
 .stockName {
-  font-size: var(--font-size-xl);
+  font-size: var(--font-size-lg);
   font-weight: 600;
   color: var(--text-primary);
+  margin: 0;
 }
 
 .klineLink {
@@ -82,11 +91,11 @@
 .priceSection {
   display: flex;
   align-items: baseline;
-  gap: var(--spacing-md);
+  gap: var(--spacing-sm);
 }
 
 .price {
-  font-size: var(--font-size-2xl);
+  font-size: var(--font-size-xl);
   font-weight: 600;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -95,56 +104,82 @@
 .changeInfo {
   display: flex;
   gap: var(--spacing-sm);
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-sm);
   font-family: var(--font-mono);
 }
 
 .actions {
   display: flex;
+  flex-shrink: 0;
   gap: var(--spacing-sm);
 }
 
-/* 行情网格 */
-.quoteGrid {
+.conceptRow {
+  min-width: 0;
+  padding-left: 40px;
+}
+
+/* 密排行情条（并入 Hero，非独立 Card） */
+.quoteStrip {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
-  gap: var(--spacing-md);
+  gap: var(--spacing-xs) var(--spacing-sm);
+  padding-top: var(--spacing-xs);
+  border-top: 1px solid var(--border-secondary);
 }
 
 .quoteItem {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
+  min-width: 0;
 }
 
 .quoteLabel {
-  font-size: var(--font-size-xs);
+  font-size: 11px;
   color: var(--text-tertiary);
+  line-height: 1.2;
 }
 
 .quoteValue {
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-xs);
   font-family: var(--font-mono);
   color: var(--text-primary);
+  line-height: 1.3;
 }
 
 /* 主网格 */
 .mainGrid {
   display: grid;
-  grid-template-columns: 1fr 320px;
-  gap: var(--spacing-xl);
+  grid-template-columns: 1fr 340px;
+  gap: var(--spacing-md);
 }
 
 .chartSection {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-xl);
+  gap: var(--spacing-md);
 }
 
 .sideSection {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-xl);
+  gap: var(--spacing-md);
+  min-width: 0;
+}
+
+.sideTabs {
+  margin-bottom: var(--spacing-sm);
+  overflow-x: auto;
+}
+
+.sidePanelBody {
+  min-height: 180px;
+}
+
+.sideScroll {
+  max-height: 440px;
+  overflow-y: auto;
 }
 
 /* 图表容器 */
@@ -275,7 +310,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--spacing-sm);
-  margin-top: var(--spacing-md);
+  margin-top: var(--spacing-sm);
 }
 
 .historySectionHeader {
@@ -516,29 +551,22 @@
   .mainGrid {
     grid-template-columns: 1fr;
   }
-
-  .sideSection {
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-
-  .sideSection > * {
-    flex: 1;
-    min-width: 280px;
-  }
 }
 
 @media (max-width: 768px) {
-  .quoteGrid {
+  .quoteStrip {
     grid-template-columns: repeat(3, 1fr);
   }
 
-  .header {
+  .headerTop {
     flex-wrap: wrap;
+  }
+
+  .conceptRow {
+    padding-left: 0;
   }
 
   .actions {
     width: 100%;
-    margin-top: var(--spacing-sm);
   }
 }

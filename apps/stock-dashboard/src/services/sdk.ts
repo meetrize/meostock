@@ -1283,6 +1283,93 @@ export async function startBoardConceptsBjSync(): Promise<BoardConceptSyncProgre
   return data as BoardConceptSyncProgress & { codes?: number };
 }
 
+// ========== 涨跌停历史 ==========
+
+export type ZtHistoryPool = 'limit_up' | 'limit_down' | string;
+
+export type ZtStockHistoryItem = {
+  trade_date?: string | null;
+  pool?: ZtHistoryPool | null;
+  symbol?: string | null;
+  code?: string | null;
+  name?: string | null;
+  price?: number | null;
+  change_percent?: number | null;
+  limit_up_days?: number | null;
+  limit_down_days?: number | null;
+  break_times?: number | null;
+  first_limit_ts?: number | null;
+  last_limit_ts?: number | null;
+  stock_reason?: string | null;
+  plate_id?: string | null;
+  plate_name?: string | null;
+  plate_reason?: string | null;
+  source?: string | null;
+};
+
+export type ZtStockPanelTheme = {
+  trade_date?: string | null;
+  pool?: ZtHistoryPool | null;
+  plate_id?: string | null;
+  plate_name?: string | null;
+  plate_reason?: string | null;
+  stock_count?: number | null;
+  limit_up_count?: number | null;
+  core_avg_pcp?: number | null;
+  stocks?: Array<Record<string, unknown>>;
+};
+
+export type ZtStockPanel = {
+  ok: boolean;
+  code?: string;
+  name?: string;
+  total: number;
+  items: ZtStockHistoryItem[];
+  themes: ZtStockPanelTheme[];
+  theme_count: number;
+  live_today: boolean;
+  error?: string;
+};
+
+/**
+ * 个股涨跌停履历 + 关联题材（K 线侧栏同源）
+ */
+export async function getZtStockPanel(
+  code: string,
+  options?: { limit?: number; themeLimit?: number }
+): Promise<ZtStockPanel> {
+  const limit = options?.limit ?? 90;
+  const themeLimit = options?.themeLimit ?? 8;
+  const params = new URLSearchParams({
+    code: String(code || '').trim(),
+    limit: String(limit),
+    theme_limit: String(themeLimit),
+  });
+  const res = await fetch(`/api/zt/history/stock-panel?${params}`);
+  const data = (await res.json().catch(() => ({}))) as Partial<ZtStockPanel>;
+  if (!res.ok || !data?.ok) {
+    return {
+      ok: false,
+      total: 0,
+      items: [],
+      themes: [],
+      theme_count: 0,
+      live_today: false,
+      error: data?.error || `zt stock-panel ${res.status}`,
+    };
+  }
+  return {
+    ok: true,
+    code: data.code,
+    name: data.name,
+    total: Number(data.total) || (Array.isArray(data.items) ? data.items.length : 0),
+    items: Array.isArray(data.items) ? data.items : [],
+    themes: Array.isArray(data.themes) ? data.themes : [],
+    theme_count: Number(data.theme_count) || 0,
+    live_today: Boolean(data.live_today),
+  };
+}
+
 // ========== 其他 API ==========
 
 /**

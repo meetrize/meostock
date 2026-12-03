@@ -2,7 +2,15 @@
  * 个股详情页
  */
 
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowLeft, Star, StarOff, Bell, Trash2 } from 'lucide-react';
@@ -17,6 +25,7 @@ import type {
 import { LazyEChart } from '@/components/charts/LazyEChart';
 import { getChartColors, type ChartColors } from '@/components/charts/chartTheme';
 import { Button, Card, Loading, Tabs, useToast } from '@/components/common';
+import { ConceptTagsCell } from '@/components/quotes/ConceptLimitCells';
 import { useAppSettings } from '@/contexts';
 import { useAlertRules, useIsInWatchlist, usePolling, useTheme } from '@/hooks';
 import { getKlineWithIndicatorsPreferCache } from '@/services/klineCache';
@@ -28,7 +37,11 @@ import {
   getMinuteKline,
   getNorthboundIndividual,
   getPanelLargeOrder,
+  getStockConcepts,
   getTodayTimeline,
+  getZtStockPanel,
+  type StockConceptItem,
+  type ZtStockHistoryItem,
 } from '@/services/sdk';
 import { watchlistActions } from '@/services/watchlistStore';
 import type { AlertType, KlinePeriod } from '@/types';
@@ -51,7 +64,10 @@ import {
 } from '@/utils/format';
 import { FundamentalCockpit } from './fundamental/FundamentalCockpit';
 import { ResearchTimeline } from './ResearchTimeline';
+import { ZtHistoryPanel } from './ZtHistoryPanel';
 import styles from './StockDetail.module.css';
+
+type SideTabKey = 'orderbook' | 'fund' | 'large' | 'north' | 'zt' | 'dividend' | 'alert';
 
 type IndividualFundFlowRows = Awaited<ReturnType<typeof getIndividualFundFlow>>;
 type NorthboundIndividualRows = Awaited<ReturnType<typeof getNorthboundIndividual>>;
@@ -752,6 +768,13 @@ export function StockDetail() {
     useState<NorthboundIndividualRows>([]);
   const [dividends, setDividends] = useState<DividendDetail[]>([]);
   const alerts = useAlertRules(normalizedCode);
+  const [conceptItems, setConceptItems] = useState<StockConceptItem[]>([]);
+  const [ztItems, setZtItems] = useState<ZtStockHistoryItem[]>([]);
+  const [ztTotal, setZtTotal] = useState(0);
+  const [ztLiveToday, setZtLiveToday] = useState(false);
+  const [ztLoading, setZtLoading] = useState(false);
+  const [ztError, setZtError] = useState<string | null>(null);
+  const [sideTab, setSideTab] = useState<SideTabKey>('orderbook');
 
   const [loading, setLoading] = useState(true);
   const isInWatchlist = useIsInWatchlist();
@@ -763,6 +786,11 @@ export function StockDetail() {
     useState<OscillatorIndicatorKey>('macd');
   const [alertType, setAlertType] = useState<AlertType>('price_gte');
   const [alertValue, setAlertValue] = useState('');
+
+  const code6 = useMemo(
+    () => normalizedCode.replace(/^(sh|sz|bj)/i, '').replace(/\.(SS|SZ|BJ)$/i, ''),
+    [normalizedCode]
+  );
 
   const detailRefreshInterval = getRefreshInterval('detail');
   const fundRefreshInterval = Math.max(detailRefreshInterval * 6, 30000);
@@ -912,15 +940,66 @@ export function StockDetail() {
     }
   }, [normalizedCode]);
 
+  const fetchConcepts = useCallback(async () => {
+    if (!code6) {
+      setConceptItems([]);
+      return;
+    }
+    try {
+      const map = await getStockConcepts([code6]);
+      setConceptItems(map[code6] || []);
+    } catch (error) {
+      console.error('Fetch concepts error:', error);
+      setConceptItems([]);
+    }
+  }, [code6]);
+
+  const fetchZtHistory = useCallback(async () => {
+    if (!code6) {
+      setZtItems([]);
+      setZtTotal(0);
+      setZtLiveToday(false);
+      setZtError(null);
+      return;
+    }
+    setZtLoading(true);
+    setZtError(null);
+    try {
+      const data = await getZtStockPanel(code6, { limit: 90, themeLimit: 4 });
+      if (!data.ok) {
+        setZtItems([]);
+        setZtTotal(0);
+        setZtLiveToday(false);
+        setZtError(data.error || '加载失败');
+        return;
+      }
+      setZtItems(data.items);
+      setZtTotal(data.total);
+      setZtLiveToday(data.live_today);
+      setZtError(null);
+    } catch (error) {
+      console.error('Fetch zt history error:', error);
+      setZtItems([]);
+      setZtTotal(0);
+      setZtLiveToday(false);
+      setZtError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setZtLoading(false);
+    }
+  }, [code6]);
+
   // 整载只跑一次（换股由路由 key 重挂载触发）；周期/指标变化走下面的专属增量 effect。
   // 首屏只等行情+K线（本机缓存秒开）；分时/资金/分红后挂，不挡全屏 loading。
   const loadInitial = useEffectEvent(async () => {
     setLoading(true);
+    setSideTab('orderbook');
     await Promise.all([fetchQuote(), fetchKline()]);
     setLoading(false);
     void fetchTimeline();
     void fetchFundData();
     void fetchDividendData();
+    void fetchConcepts();
+    void fetchZtHistory();
   });
 
   useEffect(() => {
@@ -1008,6 +1087,35 @@ export function StockDetail() {
   );
 
   const latestNorthboundHolding = northboundHoldings.at(-1) ?? null;
+  const hasZtHistory = ztTotal > 0;
+
+  const sideTabItems = useMemo(() => {
+    const items: Array<{ key: SideTabKey; label: string }> = [
+      { key: 'orderbook', label: '五档' },
+      { key: 'fund', label: '资金' },
+      { key: 'large', label: '大单' },
+      { key: 'north', label: '北向' },
+    ];
+    if (hasZtHistory) {
+      items.push({ key: 'zt', label: '涨跌停' });
+    }
+    items.push({ key: 'dividend', label: '分红' }, { key: 'alert', label: '告警' });
+    return items;
+  }, [hasZtHistory]);
+
+  useEffect(() => {
+    if (sideTab === 'zt' && !hasZtHistory && !ztLoading) {
+      setSideTab('orderbook');
+    }
+  }, [hasZtHistory, sideTab, ztLoading]);
+
+  const handleConceptTagClick = useCallback(
+    (_name: string, e: ReactMouseEvent) => {
+      e.stopPropagation();
+      navigate('/quotes');
+    },
+    [navigate]
+  );
 
   const timelineChartOption = useMemo(
     () =>
@@ -1053,61 +1161,71 @@ export function StockDetail() {
         initial={{ opacity: 0, y: -20 }}
         animate={{ opacity: 1, y: 0 }}
       >
-        <button className={styles.backBtn} onClick={() => navigate(-1)}>
-          <ArrowLeft size={20} />
-        </button>
+        <div className={styles.headerTop}>
+          <button className={styles.backBtn} onClick={() => navigate(-1)}>
+            <ArrowLeft size={20} />
+          </button>
 
-        <div className={styles.stockHeader}>
-          <div className={styles.stockTitle}>
-            <h1 className={styles.stockName}>
+          <div className={styles.stockHeader}>
+            <div className={styles.stockTitle}>
+              <h1 className={styles.stockName}>
+                <a
+                  className={styles.klineLink}
+                  href={`/?symbol=${encodeURIComponent(normalizedCode || quote.code)}&period=1d`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="在 K 线图中打开"
+                >
+                  {quote.name}
+                </a>
+              </h1>
               <a
-                className={styles.klineLink}
+                className={`${styles.stockCode} ${styles.klineLink}`}
                 href={`/?symbol=${encodeURIComponent(normalizedCode || quote.code)}&period=1d`}
                 target="_blank"
                 rel="noopener noreferrer"
                 title="在 K 线图中打开"
               >
-                {quote.name}
+                {normalizedCode || quote.code}
               </a>
-            </h1>
-            <a
-              className={`${styles.stockCode} ${styles.klineLink}`}
-              href={`/?symbol=${encodeURIComponent(normalizedCode || quote.code)}&period=1d`}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="在 K 线图中打开"
-            >
-              {normalizedCode || quote.code}
-            </a>
-          </div>
-          <div className={styles.priceSection}>
-            <span className={`${styles.price} ${getChangeColorClass(quote.changePercent)}`}>
-              {formatPrice(quote.price)}
-            </span>
-            <div className={styles.changeInfo}>
-              <span className={getChangeColorClass(quote.changePercent)}>
-                {formatChange(quote.change)}
+            </div>
+            <div className={styles.priceSection}>
+              <span className={`${styles.price} ${getChangeColorClass(quote.changePercent)}`}>
+                {formatPrice(quote.price)}
               </span>
-              <span className={getChangeColorClass(quote.changePercent)}>
-                {formatPercent(quote.changePercent)}
-              </span>
+              <div className={styles.changeInfo}>
+                <span className={getChangeColorClass(quote.changePercent)}>
+                  {formatChange(quote.change)}
+                </span>
+                <span className={getChangeColorClass(quote.changePercent)}>
+                  {formatPercent(quote.changePercent)}
+                </span>
+              </div>
             </div>
           </div>
+
+          <div className={styles.actions}>
+            <Button
+              variant={inWatchlist ? 'primary' : 'secondary'}
+              icon={inWatchlist ? <Star size={16} /> : <StarOff size={16} />}
+              onClick={handleToggleWatchlist}
+            >
+              {inWatchlist ? '已自选' : '加自选'}
+            </Button>
+          </div>
         </div>
 
-        <div className={styles.actions}>
-          <Button
-            variant={inWatchlist ? 'primary' : 'secondary'}
-            icon={inWatchlist ? <Star size={16} /> : <StarOff size={16} />}
-            onClick={handleToggleWatchlist}
-          >
-            {inWatchlist ? '已自选' : '加自选'}
-          </Button>
-        </div>
-      </motion.header>
+        {conceptItems.length > 0 ? (
+          <div className={styles.conceptRow}>
+            <ConceptTagsCell
+              items={conceptItems}
+              activeFilters={[]}
+              onTagClick={handleConceptTagClick}
+            />
+          </div>
+        ) : null}
 
-      <Card padding="md">
-        <div className={styles.quoteGrid}>
+        <div className={styles.quoteStrip}>
           <div className={styles.quoteItem}>
             <span className={styles.quoteLabel}>今开</span>
             <span className={styles.quoteValue}>{formatPrice(quote.open)}</span>
@@ -1157,7 +1275,7 @@ export function StockDetail() {
             <span className={styles.quoteValue}>{formatMarketCap(quote.circulatingMarketCap)}</span>
           </div>
         </div>
-      </Card>
+      </motion.header>
 
       <FundamentalCockpit code={normalizedCode || quote.code} />
       <ResearchTimeline code={normalizedCode || quote.code} />
@@ -1230,251 +1348,308 @@ export function StockDetail() {
         </div>
 
         <div className={styles.sideSection}>
-          <Card title="五档盘口">
-            <div className={styles.orderBook}>
-              <div className={styles.askSide}>
-                {[...Array(5)].map((_, index) => {
-                  const ask = quote.ask?.[4 - index];
-                  return (
-                    <div key={`ask-${index}`} className={styles.orderRow}>
-                      <span className={styles.orderLabel}>卖{5 - index}</span>
-                      <span className={`${styles.orderPrice} text-fall`}>
-                        {formatPrice(ask?.price)}
-                      </span>
-                      <span className={styles.orderVolume}>{ask?.volume ?? '--'}</span>
-                    </div>
-                  );
-                })}
-              </div>
-              <div className={styles.bidSide}>
-                {quote.bid?.slice(0, 5).map((bid, index) => (
-                  <div key={`bid-${index}`} className={styles.orderRow}>
-                    <span className={styles.orderLabel}>买{index + 1}</span>
-                    <span className={`${styles.orderPrice} text-rise`}>
-                      {formatPrice(bid?.price)}
-                    </span>
-                    <span className={styles.orderVolume}>{bid?.volume ?? '--'}</span>
-                  </div>
-                ))}
-              </div>
+          <Card className={styles.sideCard} padding="sm">
+            <div className={styles.sideTabs}>
+              <Tabs
+                items={sideTabItems}
+                activeKey={sideTab}
+                onChange={(key) => setSideTab(key as SideTabKey)}
+                size="sm"
+              />
             </div>
-          </Card>
-
-          {fundFlow && (
-            <Card title="个股资金流">
-              <div className={styles.fundFlow}>
-                <div className={styles.fundItem}>
-                  <span className={styles.fundLabel}>主力净流入</span>
-                  <span className={`${styles.fundValue} ${getChangeColorClass(fundFlow.mainNet)}`}>
-                    {formatAmount(fundFlow.mainNet)}
-                  </span>
-                </div>
-                <div className={styles.fundItem}>
-                  <span className={styles.fundLabel}>主力净占比</span>
-                  <span
-                    className={`${styles.fundValue} ${getChangeColorClass(
-                      fundFlow.mainNetRatio
-                    )}`}
-                  >
-                    {formatPercent(fundFlow.mainNetRatio)}
-                  </span>
-                </div>
-                <div className={styles.fundItem}>
-                  <span className={styles.fundLabel}>散户净流入</span>
-                  <span className={`${styles.fundValue} ${getChangeColorClass(fundFlow.retailNet)}`}>
-                    {formatAmount(fundFlow.retailNet)}
-                  </span>
-                </div>
-              </div>
-
-              {individualFundFlowHistory.length > 0 && (
-                <div className={styles.historySection}>
-                  <div className={styles.historySectionHeader}>近 8 日主力资金</div>
-                  <div className={styles.historyList}>
-                    {[...individualFundFlowHistory].reverse().map((item) => (
-                      <div key={item.date} className={styles.historyRow}>
-                        <span className={styles.historyDate}>{formatMaybeDate(item.date)}</span>
-                        <div className={styles.historyValueGroup}>
-                          <span
-                            className={`${styles.historyPrimary} ${getChangeColorClass(
-                              item.mainNetInflow
-                            )}`}
-                          >
-                            {formatYuanAmount(item.mainNetInflow)}
+            <div className={styles.sidePanelBody}>
+              {sideTab === 'orderbook' && (
+                <div className={styles.orderBook}>
+                  <div className={styles.askSide}>
+                    {[...Array(5)].map((_, index) => {
+                      const ask = quote.ask?.[4 - index];
+                      return (
+                        <div key={`ask-${index}`} className={styles.orderRow}>
+                          <span className={styles.orderLabel}>卖{5 - index}</span>
+                          <span className={`${styles.orderPrice} text-fall`}>
+                            {formatPrice(ask?.price)}
                           </span>
-                          <span className={styles.historyMeta}>
-                            {formatPercent(item.mainNetInflowPercent)}
-                          </span>
+                          <span className={styles.orderVolume}>{ask?.volume ?? '--'}</span>
                         </div>
+                      );
+                    })}
+                  </div>
+                  <div className={styles.bidSide}>
+                    {quote.bid?.slice(0, 5).map((bid, index) => (
+                      <div key={`bid-${index}`} className={styles.orderRow}>
+                        <span className={styles.orderLabel}>买{index + 1}</span>
+                        <span className={`${styles.orderPrice} text-rise`}>
+                          {formatPrice(bid?.price)}
+                        </span>
+                        <span className={styles.orderVolume}>{bid?.volume ?? '--'}</span>
                       </div>
                     ))}
                   </div>
                 </div>
               )}
-            </Card>
-          )}
 
-          {largeOrder && (
-            <Card title="大单结构">
-              <div className={styles.largeOrder}>
-                <div className={styles.orderBar}>
-                  <div className={styles.buyLarge} style={{ width: `${largeOrder.buyLargeRatio}%` }} />
-                  <div className={styles.buySmall} style={{ width: `${largeOrder.buySmallRatio}%` }} />
-                  <div className={styles.sellSmall} style={{ width: `${largeOrder.sellSmallRatio}%` }} />
-                  <div className={styles.sellLarge} style={{ width: `${largeOrder.sellLargeRatio}%` }} />
-                </div>
-                <div className={styles.orderLegend}>
-                  <span className={styles.legendItem}>
-                    <i className={styles.buyLargeDot} />
-                    大买 {largeOrder.buyLargeRatio.toFixed(1)}%
-                  </span>
-                  <span className={styles.legendItem}>
-                    <i className={styles.buySmallDot} />
-                    小买 {largeOrder.buySmallRatio.toFixed(1)}%
-                  </span>
-                  <span className={styles.legendItem}>
-                    <i className={styles.sellSmallDot} />
-                    小卖 {largeOrder.sellSmallRatio.toFixed(1)}%
-                  </span>
-                  <span className={styles.legendItem}>
-                    <i className={styles.sellLargeDot} />
-                    大卖 {largeOrder.sellLargeRatio.toFixed(1)}%
-                  </span>
-                </div>
-              </div>
-            </Card>
-          )}
-
-          <Card title="北向持仓">
-            {latestNorthboundHolding ? (
-              <div className={styles.historySection}>
-                <div className={styles.historyList}>
-                  <div className={styles.historyRow}>
-                    <span className={styles.historyDate}>最新持仓市值</span>
-                    <div className={styles.historyValueGroup}>
-                      <span className={styles.historyPrimary}>
-                        {formatYuanAmount(latestNorthboundHolding.holdMarketValue)}
-                      </span>
-                      <span className={styles.historyMeta}>
-                        {formatMaybeDate(latestNorthboundHolding.date)}
-                      </span>
-                    </div>
-                  </div>
-                  <div className={styles.historyRow}>
-                    <span className={styles.historyDate}>持股 / 流通占比</span>
-                    <div className={styles.historyValueGroup}>
-                      <span className={styles.historyPrimary}>
-                        {formatCompactNumber(latestNorthboundHolding.holdShares)} 股
-                      </span>
-                      <span className={styles.historyMeta}>
-                        {formatPercent(latestNorthboundHolding.holdRatioFloat, false)}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className={styles.historySectionHeader}>近 8 日持仓变化</div>
-                <div className={styles.historyList}>
-                  {[...northboundHoldings].reverse().map((item) => (
-                    <div key={item.date} className={styles.historyRow}>
-                      <span className={styles.historyDate}>{formatMaybeDate(item.date)}</span>
-                      <div className={styles.historyValueGroup}>
-                        <span className={styles.historyPrimary}>
-                          {formatYuanAmount(item.holdMarketValue)}
-                        </span>
+              {sideTab === 'fund' &&
+                (fundFlow ? (
+                  <div className={styles.sideScroll}>
+                    <div className={styles.fundFlow}>
+                      <div className={styles.fundItem}>
+                        <span className={styles.fundLabel}>主力净流入</span>
                         <span
-                          className={`${styles.historyMeta} ${getChangeColorClass(
-                            item.changePercent
+                          className={`${styles.fundValue} ${getChangeColorClass(fundFlow.mainNet)}`}
+                        >
+                          {formatAmount(fundFlow.mainNet)}
+                        </span>
+                      </div>
+                      <div className={styles.fundItem}>
+                        <span className={styles.fundLabel}>主力净占比</span>
+                        <span
+                          className={`${styles.fundValue} ${getChangeColorClass(
+                            fundFlow.mainNetRatio
                           )}`}
                         >
-                          {formatPercent(item.changePercent)}
+                          {formatPercent(fundFlow.mainNetRatio)}
+                        </span>
+                      </div>
+                      <div className={styles.fundItem}>
+                        <span className={styles.fundLabel}>散户净流入</span>
+                        <span
+                          className={`${styles.fundValue} ${getChangeColorClass(
+                            fundFlow.retailNet
+                          )}`}
+                        >
+                          {formatAmount(fundFlow.retailNet)}
                         </span>
                       </div>
                     </div>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div className={styles.dividendEmpty}>当前股票暂无北向持仓样本</div>
-            )}
-          </Card>
 
-          <Card title="分红 / 除权">
-            {dividends.length === 0 ? (
-              <div className={styles.dividendEmpty}>暂无可展示的分红数据</div>
-            ) : (
-              <div className={styles.dividendList}>
-                {dividends.map((item, index) => (
-                  <div key={`${item.reportDate ?? 'unknown'}-${index}`} className={styles.dividendItem}>
-                    <div className={styles.dividendHeader}>
-                      <span className={styles.dividendReport}>{formatMaybeDate(item.reportDate)}</span>
-                      <span className={styles.dividendProgress}>{item.assignProgress || '待披露'}</span>
-                    </div>
-                    <div className={styles.dividendDesc}>{item.dividendDesc || '暂无派息说明'}</div>
-                    <div className={styles.dividendMeta}>
-                      <span>股息率 {formatYield(item.dividendYield)}</span>
-                      <span>除权 {formatMaybeDate(item.exDividendDate)}</span>
-                    </div>
-                    <div className={styles.dividendMeta}>
-                      <span>公告 {formatMaybeDate(item.noticeDate)}</span>
-                      <span>发放 {formatMaybeDate(item.payDate)}</span>
-                    </div>
+                    {individualFundFlowHistory.length > 0 && (
+                      <div className={styles.historySection}>
+                        <div className={styles.historySectionHeader}>近 8 日主力资金</div>
+                        <div className={styles.historyList}>
+                          {[...individualFundFlowHistory].reverse().map((item) => (
+                            <div key={item.date} className={styles.historyRow}>
+                              <span className={styles.historyDate}>
+                                {formatMaybeDate(item.date)}
+                              </span>
+                              <div className={styles.historyValueGroup}>
+                                <span
+                                  className={`${styles.historyPrimary} ${getChangeColorClass(
+                                    item.mainNetInflow
+                                  )}`}
+                                >
+                                  {formatYuanAmount(item.mainNetInflow)}
+                                </span>
+                                <span className={styles.historyMeta}>
+                                  {formatPercent(item.mainNetInflowPercent)}
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
+                ) : (
+                  <div className={styles.dividendEmpty}>暂无资金流数据</div>
                 ))}
-              </div>
-            )}
-          </Card>
 
-          <Card title="本地告警">
-            <div className={styles.alertEditor}>
-              <div className={styles.alertInputs}>
-                <select
-                  className={styles.alertSelect}
-                  value={alertType}
-                  onChange={(event) => setAlertType(event.target.value as AlertType)}
-                >
-                  {ALERT_TYPE_OPTIONS.map((item) => (
-                    <option key={item.key} value={item.key}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  className={styles.alertInput}
-                  value={alertValue}
-                  onChange={(event) => setAlertValue(event.target.value)}
-                  type="number"
-                  step="0.01"
-                />
-              </div>
-              <Button variant="secondary" icon={<Bell size={14} />} onClick={handleAddAlert}>
-                新增告警
-              </Button>
-            </div>
-
-            {alerts.length === 0 ? (
-              <div className={styles.dividendEmpty}>当前股票暂无本地告警</div>
-            ) : (
-              <div className={styles.alertList}>
-                {alerts.map((rule) => (
-                  <div key={rule.id} className={styles.alertItem}>
-                    <div className={styles.alertInfo}>
-                      <span className={styles.alertLabel}>
-                        {ALERT_TYPE_OPTIONS.find((item) => item.key === rule.type)?.label}
-                        {rule.value}
+              {sideTab === 'large' &&
+                (largeOrder ? (
+                  <div className={styles.largeOrder}>
+                    <div className={styles.orderBar}>
+                      <div
+                        className={styles.buyLarge}
+                        style={{ width: `${largeOrder.buyLargeRatio}%` }}
+                      />
+                      <div
+                        className={styles.buySmall}
+                        style={{ width: `${largeOrder.buySmallRatio}%` }}
+                      />
+                      <div
+                        className={styles.sellSmall}
+                        style={{ width: `${largeOrder.sellSmallRatio}%` }}
+                      />
+                      <div
+                        className={styles.sellLarge}
+                        style={{ width: `${largeOrder.sellLargeRatio}%` }}
+                      />
+                    </div>
+                    <div className={styles.orderLegend}>
+                      <span className={styles.legendItem}>
+                        <i className={styles.buyLargeDot} />
+                        大买 {largeOrder.buyLargeRatio.toFixed(1)}%
                       </span>
-                      <span className={styles.alertMeta}>冷却 {rule.cooldownSec}s</span>
+                      <span className={styles.legendItem}>
+                        <i className={styles.buySmallDot} />
+                        小买 {largeOrder.buySmallRatio.toFixed(1)}%
+                      </span>
+                      <span className={styles.legendItem}>
+                        <i className={styles.sellSmallDot} />
+                        小卖 {largeOrder.sellSmallRatio.toFixed(1)}%
+                      </span>
+                      <span className={styles.legendItem}>
+                        <i className={styles.sellLargeDot} />
+                        大卖 {largeOrder.sellLargeRatio.toFixed(1)}%
+                      </span>
                     </div>
-                    <button
-                      className={styles.alertDelete}
-                      onClick={() => handleDeleteAlert(rule.id)}
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                  </div>
+                ) : (
+                  <div className={styles.dividendEmpty}>暂无大单结构数据</div>
+                ))}
+
+              {sideTab === 'north' &&
+                (latestNorthboundHolding ? (
+                  <div className={`${styles.historySection} ${styles.sideScroll}`}>
+                    <div className={styles.historyList}>
+                      <div className={styles.historyRow}>
+                        <span className={styles.historyDate}>最新持仓市值</span>
+                        <div className={styles.historyValueGroup}>
+                          <span className={styles.historyPrimary}>
+                            {formatYuanAmount(latestNorthboundHolding.holdMarketValue)}
+                          </span>
+                          <span className={styles.historyMeta}>
+                            {formatMaybeDate(latestNorthboundHolding.date)}
+                          </span>
+                        </div>
+                      </div>
+                      <div className={styles.historyRow}>
+                        <span className={styles.historyDate}>持股 / 流通占比</span>
+                        <div className={styles.historyValueGroup}>
+                          <span className={styles.historyPrimary}>
+                            {formatCompactNumber(latestNorthboundHolding.holdShares)} 股
+                          </span>
+                          <span className={styles.historyMeta}>
+                            {formatPercent(latestNorthboundHolding.holdRatioFloat, false)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className={styles.historySectionHeader}>近 8 日持仓变化</div>
+                    <div className={styles.historyList}>
+                      {[...northboundHoldings].reverse().map((item) => (
+                        <div key={item.date} className={styles.historyRow}>
+                          <span className={styles.historyDate}>{formatMaybeDate(item.date)}</span>
+                          <div className={styles.historyValueGroup}>
+                            <span className={styles.historyPrimary}>
+                              {formatYuanAmount(item.holdMarketValue)}
+                            </span>
+                            <span
+                              className={`${styles.historyMeta} ${getChangeColorClass(
+                                item.changePercent
+                              )}`}
+                            >
+                              {formatPercent(item.changePercent)}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className={styles.dividendEmpty}>当前股票暂无北向持仓样本</div>
+                ))}
+
+              {sideTab === 'zt' && (
+                <ZtHistoryPanel
+                  code={code6}
+                  symbol={normalizedCode || quote.code}
+                  items={ztItems}
+                  total={ztTotal}
+                  liveToday={ztLiveToday}
+                  loading={ztLoading}
+                  error={ztError}
+                />
+              )}
+
+              {sideTab === 'dividend' &&
+                (dividends.length === 0 ? (
+                  <div className={styles.dividendEmpty}>暂无可展示的分红数据</div>
+                ) : (
+                  <div className={`${styles.dividendList} ${styles.sideScroll}`}>
+                    {dividends.map((item, index) => (
+                      <div
+                        key={`${item.reportDate ?? 'unknown'}-${index}`}
+                        className={styles.dividendItem}
+                      >
+                        <div className={styles.dividendHeader}>
+                          <span className={styles.dividendReport}>
+                            {formatMaybeDate(item.reportDate)}
+                          </span>
+                          <span className={styles.dividendProgress}>
+                            {item.assignProgress || '待披露'}
+                          </span>
+                        </div>
+                        <div className={styles.dividendDesc}>
+                          {item.dividendDesc || '暂无派息说明'}
+                        </div>
+                        <div className={styles.dividendMeta}>
+                          <span>股息率 {formatYield(item.dividendYield)}</span>
+                          <span>除权 {formatMaybeDate(item.exDividendDate)}</span>
+                        </div>
+                        <div className={styles.dividendMeta}>
+                          <span>公告 {formatMaybeDate(item.noticeDate)}</span>
+                          <span>发放 {formatMaybeDate(item.payDate)}</span>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 ))}
-              </div>
-            )}
+
+              {sideTab === 'alert' && (
+                <>
+                  <div className={styles.alertEditor}>
+                    <div className={styles.alertInputs}>
+                      <select
+                        className={styles.alertSelect}
+                        value={alertType}
+                        onChange={(event) => setAlertType(event.target.value as AlertType)}
+                      >
+                        {ALERT_TYPE_OPTIONS.map((item) => (
+                          <option key={item.key} value={item.key}>
+                            {item.label}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        className={styles.alertInput}
+                        value={alertValue}
+                        onChange={(event) => setAlertValue(event.target.value)}
+                        type="number"
+                        step="0.01"
+                      />
+                    </div>
+                    <Button variant="secondary" icon={<Bell size={14} />} onClick={handleAddAlert}>
+                      新增告警
+                    </Button>
+                  </div>
+
+                  {alerts.length === 0 ? (
+                    <div className={styles.dividendEmpty}>当前股票暂无本地告警</div>
+                  ) : (
+                    <div className={styles.alertList}>
+                      {alerts.map((rule) => (
+                        <div key={rule.id} className={styles.alertItem}>
+                          <div className={styles.alertInfo}>
+                            <span className={styles.alertLabel}>
+                              {ALERT_TYPE_OPTIONS.find((item) => item.key === rule.type)?.label}
+                              {rule.value}
+                            </span>
+                            <span className={styles.alertMeta}>冷却 {rule.cooldownSec}s</span>
+                          </div>
+                          <button
+                            className={styles.alertDelete}
+                            onClick={() => handleDeleteAlert(rule.id)}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
           </Card>
         </div>
       </div>
