@@ -1,14 +1,58 @@
 /**
- * 个股 Hero：上市公司全称 + 实际控制人（紧凑）
+ * 个股 Hero：上市公司全称 + 工商信息（全字段）+ 实际控制人
  */
 
 import { useEffect, useMemo, useState } from 'react';
 import {
   getActualControllersByCode,
+  getCompanyBasicInfoByCode,
   type ActualControllerItem,
   type ActualControllersResult,
+  type CompanyBasicInfo,
 } from '@/services/sdk';
 import styles from './ActualControllersStrip.module.css';
+
+/** 工商字段展示顺序与中文标签（先全部展示） */
+const BASIC_INFO_FIELDS: Array<{ key: keyof CompanyBasicInfo | string; label: string }> = [
+  { key: 'ent_name', label: '企业名称' },
+  { key: 'english_name', label: '英文名' },
+  { key: 'history_name', label: '曾用名' },
+  { key: 'ent_status', label: '经营状态' },
+  { key: 'legal_person', label: '法定代表人' },
+  { key: 'legal_person_type', label: '代表人类型' },
+  { key: 'establish_date', label: '成立日期' },
+  { key: 'approval_date', label: '核准日期' },
+  { key: 'registered_capital', label: '注册资本' },
+  { key: 'registered_capital_amount', label: '注册资本数值' },
+  { key: 'paid_in_capital', label: '实缴资本' },
+  { key: 'insured_count', label: '参保人数' },
+  { key: 'insured_year', label: '参保年份' },
+  { key: 'annual_report_employee_count', label: '年报从业人数' },
+  { key: 'ent_type', label: '企业类型' },
+  { key: 'industry_name', label: '所属行业' },
+  { key: 'region_name', label: '所属地区' },
+  { key: 'address', label: '注册地址' },
+  { key: 'mailing_address', label: '通信地址' },
+  { key: 'register_org', label: '登记机关' },
+  { key: 'credit_code', label: '统一社会信用代码' },
+  { key: 'tax_id', label: '纳税人识别号' },
+  { key: 'org_code', label: '组织机构代码' },
+  { key: 'reg_no', label: '工商注册号' },
+  { key: 'ent_id', label: '企业 ID' },
+  { key: 'order_no', label: '风鸟 orderNo' },
+  { key: 'intro', label: '企业简介' },
+  { key: 'business_scope', label: '经营范围' },
+  { key: 'cached', label: '缓存命中' },
+];
+
+const SKIP_EXTRA_KEYS = new Set([
+  'ok',
+  'error',
+  'source',
+  'profile',
+  'company_name',
+  ...BASIC_INFO_FIELDS.map((f) => f.key),
+]);
 
 function dedupeControllers(items: ActualControllerItem[]): ActualControllerItem[] {
   const seen = new Set<string>();
@@ -30,29 +74,42 @@ function riskLevelClass(level: string | null | undefined): string {
   return '';
 }
 
+function formatBasicValue(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '';
+  if (typeof value === 'boolean') return value ? '是' : '否';
+  if (typeof value === 'number') return String(value);
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value);
+}
+
 export function ActualControllersStrip({ code }: { code: string }) {
-  const [data, setData] = useState<ActualControllersResult | null>(null);
+  const [ctrl, setCtrl] = useState<ActualControllersResult | null>(null);
+  const [basic, setBasic] = useState<CompanyBasicInfo | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     if (!code) {
-      setData(null);
+      setCtrl(null);
+      setBasic(null);
       return;
     }
     setLoading(true);
-    void getActualControllersByCode(code)
-      .then((res) => {
-        if (!cancelled) setData(res);
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setData({
-            ok: false,
-            items: [],
-            error: err instanceof Error ? err.message : String(err),
-          });
-        }
+    void Promise.all([
+      getCompanyBasicInfoByCode(code).catch((err) => ({
+        ok: false as const,
+        error: err instanceof Error ? err.message : String(err),
+      })),
+      getActualControllersByCode(code).catch((err) => ({
+        ok: false as const,
+        items: [] as ActualControllerItem[],
+        error: err instanceof Error ? err.message : String(err),
+      })),
+    ])
+      .then(([basicRes, ctrlRes]) => {
+        if (cancelled) return;
+        setBasic(basicRes);
+        setCtrl(ctrlRes);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -63,28 +120,54 @@ export function ActualControllersStrip({ code }: { code: string }) {
   }, [code]);
 
   const companyName =
-    data?.profile?.company_name || data?.company_name || '';
+    basic?.profile?.company_name ||
+    basic?.company_name ||
+    basic?.ent_name ||
+    ctrl?.profile?.company_name ||
+    ctrl?.company_name ||
+    '';
+
   const controllers = useMemo(
-    () => dedupeControllers(data?.items || []).slice(0, 4),
-    [data?.items]
+    () => dedupeControllers(ctrl?.items || []).slice(0, 4),
+    [ctrl?.items]
   );
 
-  if (loading && !data) {
+  const basicRows = useMemo(() => {
+    if (!basic?.ok) return [];
+    const rows: Array<{ key: string; label: string; value: string; wide?: boolean }> = [];
+    for (const field of BASIC_INFO_FIELDS) {
+      const raw = basic[field.key as keyof CompanyBasicInfo];
+      const value = formatBasicValue(raw);
+      if (!value) continue;
+      rows.push({
+        key: String(field.key),
+        label: field.label,
+        value,
+        wide: field.key === 'business_scope' || field.key === 'intro' || field.key === 'address' || field.key === 'mailing_address' || field.key === 'industry_name',
+      });
+    }
+    // 兜底：上游新增字段也展示
+    for (const [key, raw] of Object.entries(basic)) {
+      if (SKIP_EXTRA_KEYS.has(key)) continue;
+      const value = formatBasicValue(raw);
+      if (!value) continue;
+      rows.push({ key, label: key, value });
+    }
+    return rows;
+  }, [basic]);
+
+  if (loading && !basic && !ctrl) {
     return (
       <div className={styles.strip}>
-        <div className={styles.muted}>加载上市公司与实控人…</div>
+        <div className={styles.muted}>加载上市公司工商信息与实控人…</div>
       </div>
     );
   }
 
-  if (!companyName && !controllers.length) {
-    if (data && !data.ok) {
-      return (
-        <div className={styles.strip}>
-          <div className={styles.muted}>实控人暂不可用</div>
-        </div>
-      );
-    }
+  const hasAnything =
+    Boolean(companyName) || basicRows.length > 0 || controllers.length > 0 || Boolean(basic?.error) || Boolean(ctrl?.error);
+
+  if (!hasAnything) {
     return null;
   }
 
@@ -97,12 +180,38 @@ export function ActualControllersStrip({ code }: { code: string }) {
         </div>
       ) : null}
 
+      <div className={styles.section}>
+        <div className={styles.sectionHeader}>
+          <span className={styles.label}>工商信息</span>
+          {basic?.cached ? <span className={styles.muted}>缓存</span> : null}
+        </div>
+        {basicRows.length > 0 ? (
+          <dl className={styles.basicGrid}>
+            {basicRows.map((row) => (
+              <div
+                key={row.key}
+                className={`${styles.basicItem} ${row.wide ? styles.basicWide : ''}`}
+              >
+                <dt className={styles.basicLabel}>{row.label}</dt>
+                <dd className={styles.basicValue} title={row.value}>
+                  {row.value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <div className={styles.muted}>
+            {basic && !basic.ok ? basic.error || '工商信息暂不可用' : '暂无工商信息'}
+          </div>
+        )}
+      </div>
+
       {controllers.length > 0 ? (
         <div className={styles.ctrlBlock}>
           <div className={styles.ctrlHeader}>
             <span className={styles.label}>实际控制人</span>
-            {data?.total && data.total > controllers.length ? (
-              <span className={styles.muted}>等 {data.total} 方</span>
+            {ctrl?.total && ctrl.total > controllers.length ? (
+              <span className={styles.muted}>等 {ctrl.total} 方</span>
             ) : null}
           </div>
           <ul className={styles.ctrlList}>
@@ -145,8 +254,10 @@ export function ActualControllersStrip({ code }: { code: string }) {
             })}
           </ul>
         </div>
-      ) : data?.ok ? (
+      ) : ctrl?.ok ? (
         <div className={styles.muted}>暂无实际控制人数据</div>
+      ) : ctrl && !ctrl.ok ? (
+        <div className={styles.muted}>{ctrl.error || '实控人暂不可用'}</div>
       ) : null}
     </div>
   );

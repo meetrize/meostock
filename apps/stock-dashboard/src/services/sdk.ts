@@ -1441,6 +1441,65 @@ export async function getActualControllersByCode(
   };
 }
 
+/** 风鸟工商信息（basic-info）字段，先全量透传展示 */
+export type CompanyBasicInfo = {
+  ok: boolean;
+  company_name?: string;
+  order_no?: string;
+  ent_id?: string | null;
+  ent_name?: string | null;
+  credit_code?: string | null;
+  reg_no?: string | null;
+  legal_person?: string | null;
+  legal_person_type?: string | null;
+  ent_status?: string | null;
+  establish_date?: string | null;
+  registered_capital?: string | null;
+  registered_capital_amount?: string | null;
+  paid_in_capital?: string | null;
+  insured_count?: number | null;
+  insured_year?: string | null;
+  annual_report_employee_count?: string | null;
+  business_scope?: string | null;
+  ent_type?: string | null;
+  region_name?: string | null;
+  industry_name?: string | null;
+  register_org?: string | null;
+  address?: string | null;
+  mailing_address?: string | null;
+  approval_date?: string | null;
+  tax_id?: string | null;
+  org_code?: string | null;
+  english_name?: string | null;
+  history_name?: string | null;
+  intro?: string | null;
+  cached?: boolean;
+  source?: string;
+  error?: string;
+  profile?: ActualControllersResult['profile'];
+  [key: string]: unknown;
+};
+
+/**
+ * 按股票代码查风鸟工商信息（服务端解析全称后调 spider-relay）
+ */
+export async function getCompanyBasicInfoByCode(code: string): Promise<CompanyBasicInfo> {
+  const sym = String(code || '').trim();
+  if (!sym) {
+    return { ok: false, error: '缺少代码' };
+  }
+  const res = await fetch(`/api/company/basic-info?code=${encodeURIComponent(sym)}`);
+  const data = (await res.json().catch(() => ({}))) as CompanyBasicInfo;
+  if (!res.ok || !data?.ok) {
+    return {
+      ...data,
+      ok: false,
+      error: data.error || `basic-info ${res.status}`,
+    };
+  }
+  return { ...data, ok: true };
+}
+
 // ========== 其他 API ==========
 
 /**

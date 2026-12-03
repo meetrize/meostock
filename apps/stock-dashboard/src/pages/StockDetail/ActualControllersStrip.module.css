@@ -1,17 +1,67 @@
 .strip {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   padding: 6px 0 2px;
   min-width: 0;
 }
 
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sectionHeader,
 .companyRow,
 .ctrlHeader {
   display: flex;
   align-items: baseline;
   gap: 8px;
   min-width: 0;
+}
+
+.basicGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+  margin: 0;
+  min-width: 0;
+}
+
+.basicItem {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 3px 0;
+  border-top: 1px solid var(--border-secondary);
+}
+
+.basicWide {
+  grid-column: 1 / -1;
+}
+
+.basicLabel {
+  font-size: 10px;
+  color: var(--text-tertiary);
+  line-height: 1.2;
+}
+
+.basicValue {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+  line-height: 1.4;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 768px) {
+  .basicGrid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .label {
