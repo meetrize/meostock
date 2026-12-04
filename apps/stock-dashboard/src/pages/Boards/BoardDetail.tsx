@@ -5,7 +5,7 @@
 import { useState, useEffect, useEffectEvent, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowLeft, Plus, Check } from 'lucide-react';
+import { ArrowLeft, Plus, Check, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react';
 import { Card, Tabs, Loading, Button, Empty, useToast } from '@/components/common';
 import {
   getIndustryConstituents,
@@ -16,25 +16,40 @@ import {
   getConceptSpot,
   getSectorFundFlowHistory,
   getBoardDetailFromDb,
+  getStockConcepts,
+  type BoardDetailConstituent,
   type BoardListItem,
+  type StockConceptItem,
 } from '@/services/sdk';
+import {
+  getLimitReasonMap,
+  peekLimitReasonMap,
+  subscribeLimitReasonMap,
+  type LimitReasonMap,
+} from '@/services/limitReasonCache';
 import { watchlistActions } from '@/services/watchlistStore';
 import { useBoardData, useAppSettings } from '@/contexts';
 import { useIsInWatchlist, useTheme } from '@/hooks';
 import { getChartColors } from '@/components/charts/chartTheme';
+import {
+  ConceptTagsCell,
+  LimitReasonCell,
+  pureAshareCode,
+  conceptLimitStyles,
+} from '@/components/quotes/ConceptLimitCells';
 import {
   formatPrice,
   formatPercent,
   formatAmount,
   formatMarketCap,
   formatTurnover,
+  formatVolume,
+  formatVolumeRatio,
   formatYuanAmount,
   getChangeColorClass,
   normalizeStockCode,
 } from '@/utils/format';
 import type {
-  IndustryBoardConstituent,
-  ConceptBoardConstituent,
   IndustryBoardKline,
   ConceptBoardKline,
   IndustryBoardSpot,
@@ -52,6 +67,130 @@ const KLINE_PERIODS = [
   { key: 'monthly', label: '月K' },
 ];
 
+type ConstituentColKey =
+  | keyof BoardDetailConstituent
+  | 'action'
+  | 'concept'
+  | 'limitReason';
+
+type ConstituentCol = {
+  key: ConstituentColKey;
+  label: string;
+  align: 'left' | 'right';
+};
+
+/** 对齐行情页常用列，单行展示 */
+const CONSTITUENT_COLUMNS: ConstituentCol[] = [
+  { key: 'code', label: '代码', align: 'left' },
+  { key: 'name', label: '名称', align: 'left' },
+  { key: 'concept', label: '概念', align: 'left' },
+  { key: 'limitReason', label: '涨跌停原因', align: 'left' },
+  { key: 'changePercent', label: '涨幅', align: 'right' },
+  { key: 'riseSpeed', label: '涨速', align: 'right' },
+  { key: 'price', label: '现价', align: 'right' },
+  { key: 'change', label: '涨跌', align: 'right' },
+  { key: 'amount', label: '成交额', align: 'right' },
+  { key: 'volume', label: '成交量', align: 'right' },
+  { key: 'turnoverRate', label: '换手率', align: 'right' },
+  { key: 'volumeRatio', label: '量比', align: 'right' },
+  { key: 'amplitude', label: '振幅', align: 'right' },
+  { key: 'pe', label: '市盈率', align: 'right' },
+  { key: 'pb', label: '市净率', align: 'right' },
+  { key: 'totalMarketCap', label: '总市值', align: 'right' },
+  { key: 'circulatingMarketCap', label: '流通市值', align: 'right' },
+  { key: 'open', label: '今开', align: 'right' },
+  { key: 'high', label: '最高', align: 'right' },
+  { key: 'low', label: '最低', align: 'right' },
+  { key: 'prevClose', label: '昨收', align: 'right' },
+  { key: 'changePercent5d', label: '5日涨幅', align: 'right' },
+  { key: 'changePercent10d', label: '10日涨幅', align: 'right' },
+  { key: 'changePercent20d', label: '20日涨幅', align: 'right' },
+];
+
+function numOf(row: BoardDetailConstituent, key: ConstituentColKey): number | null {
+  if (key === 'action' || key === 'concept' || key === 'limitReason') return null;
+  const v = row[key];
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+function formatConstituentCell(key: ConstituentColKey, row: BoardDetailConstituent) {
+  switch (key) {
+    case 'code':
+      return String(row.code || '--');
+    case 'name':
+      return String(row.name || '--');
+    case 'changePercent':
+    case 'riseSpeed':
+    case 'changePercent5d':
+    case 'changePercent10d':
+    case 'changePercent20d': {
+      const n = numOf(row, key);
+      return <span className={getChangeColorClass(n)}>{formatPercent(n)}</span>;
+    }
+    case 'turnoverRate':
+    case 'amplitude':
+      return formatPercent(numOf(row, key), false);
+    case 'change': {
+      const n = numOf(row, 'change');
+      return (
+        <span className={getChangeColorClass(n)}>
+          {n == null ? '--' : `${n > 0 ? '+' : ''}${n.toFixed(2)}`}
+        </span>
+      );
+    }
+    case 'price':
+    case 'open':
+    case 'prevClose':
+    case 'high':
+    case 'low':
+      return formatPrice(numOf(row, key));
+    case 'amount':
+      return formatAmount(numOf(row, key));
+    case 'volume':
+      return formatVolume(numOf(row, key));
+    case 'volumeRatio':
+      return formatVolumeRatio(numOf(row, key));
+    case 'pe':
+    case 'pb': {
+      const n = numOf(row, key);
+      return n == null ? '--' : n.toFixed(2);
+    }
+    case 'totalMarketCap':
+    case 'circulatingMarketCap':
+      return formatMarketCap(numOf(row, key));
+    default:
+      return '--';
+  }
+}
+
+function fmtIndex(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v)) return '--';
+  return Number(v).toLocaleString('zh-CN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function fmtYi(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v)) return '--';
+  const n = Number(v);
+  const body = Math.abs(n).toFixed(2);
+  if (n > 0) return `+${body}`;
+  if (n < 0) return `-${body}`;
+  return body;
+}
+
+function hasThsFundsFields(info: BoardListItem | null | undefined): boolean {
+  if (!info) return false;
+  return (
+    info.industryIndex != null ||
+    info.inflow != null ||
+    info.outflow != null ||
+    info.zjjlr != null ||
+    String(info.quoteSource || '').startsWith('ths_')
+  );
+}
+
 export function BoardDetail() {
   const { type, code } = useParams<{ type: 'industry' | 'concept'; code: string }>();
   const navigate = useNavigate();
@@ -65,7 +204,7 @@ export function BoardDetail() {
   );
 
   // 数据状态
-  const [constituents, setConstituents] = useState<(IndustryBoardConstituent | ConceptBoardConstituent)[]>([]);
+  const [constituents, setConstituents] = useState<BoardDetailConstituent[]>([]);
   const [klineData, setKlineData] = useState<(IndustryBoardKline | ConceptBoardKline)[]>([]);
   const [spotData, setSpotData] = useState<(IndustryBoardSpot | ConceptBoardSpot)[]>([]);
   const [fundFlowHistory, setFundFlowHistory] = useState<BoardFundFlowHistoryRows>([]);
@@ -75,6 +214,14 @@ export function BoardDetail() {
   /** K线/spot/资金流后挂，不挡首屏 */
   const [secondaryLoading, setSecondaryLoading] = useState(false);
   const [klinePeriod, setKlinePeriod] = useState('daily');
+  const [sortKey, setSortKey] = useState<ConstituentColKey>('changePercent');
+  const [sortDir, setSortDir] = useState<1 | -1>(-1);
+  const [conceptByCode, setConceptByCode] = useState<Record<string, StockConceptItem[]>>(
+    {}
+  );
+  const [conceptFilters, setConceptFilters] = useState<string[]>([]);
+  const [limitReasonMap, setLimitReasonMap] = useState<LimitReasonMap>({});
+  const [limitThemeFilter, setLimitThemeFilter] = useState<string | null>(null);
 
   const isIndustry = type === 'industry';
   const decodedCode = useMemo(() => (code ? decodeURIComponent(code) : ''), [code]);
@@ -82,13 +229,12 @@ export function BoardDetail() {
   const isDbBoard = isThsBoard || /^BK\d+/i.test(decodedCode);
   const [dbBoardInfo, setDbBoardInfo] = useState<BoardListItem | null>(null);
 
-  const boardInfo = useMemo(() => {
+  const boardInfo = useMemo((): BoardListItem | null => {
     if (!decodedCode) return null;
     if (dbBoardInfo) return dbBoardInfo;
     const list = isIndustry ? industryList : conceptList;
-    return (
-      list.find((item) => item.code === decodedCode || item.code === code) ?? null
-    );
+    const hit = list.find((item) => item.code === decodedCode || item.code === code);
+    return (hit as BoardListItem | undefined) ?? null;
   }, [code, decodedCode, conceptList, industryList, isIndustry, dbBoardInfo]);
 
   // 加载成分股
@@ -101,24 +247,24 @@ export function BoardDetail() {
           decodedCode
         );
         setDbBoardInfo(detail.board);
-        setConstituents(
-          (detail.items || []).map((row) => ({
-            rank: row.rank,
-            code: row.code,
-            name: row.name,
-            price: row.price ?? 0,
-            changePercent: row.changePercent ?? 0,
-            amount: row.amount ?? 0,
-            turnoverRate: row.turnoverRate ?? 0,
-            pe: row.pe ?? null,
-          })) as (IndustryBoardConstituent | ConceptBoardConstituent)[]
-        );
+        setConstituents(detail.items || []);
         return;
       }
       const data = isIndustry
         ? await getIndustryConstituents(decodedCode)
         : await getConceptConstituents(decodedCode);
-      setConstituents(data);
+      setConstituents(
+        (data || []).map((row, i) => ({
+          rank: row.rank ?? i + 1,
+          code: String(row.code || ''),
+          name: String(row.name || ''),
+          price: row.price ?? null,
+          changePercent: row.changePercent ?? null,
+          amount: row.amount ?? null,
+          turnoverRate: row.turnoverRate ?? null,
+          pe: row.pe ?? null,
+        }))
+      );
     } catch (error) {
       console.error('Fetch constituents error:', error);
     }
@@ -358,6 +504,118 @@ export function BoardDetail() {
   // 检查是否已加自选
   const checkIsAdded = useIsInWatchlist();
 
+  // 成份股概念（东财+同花顺，同行情页）
+  useEffect(() => {
+    if (!constituents.length) {
+      setConceptByCode({});
+      return;
+    }
+    let cancelled = false;
+    const codes = constituents.map((r) => pureAshareCode(r.code)).filter(Boolean);
+    void (async () => {
+      try {
+        const map = await getStockConcepts(codes);
+        if (!cancelled) setConceptByCode(map);
+      } catch (err) {
+        console.warn('[BoardDetail] concepts failed', err);
+        if (!cancelled) setConceptByCode({});
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [constituents]);
+
+  // 涨跌停原因（与行情/自选共用缓存）
+  useEffect(() => {
+    const peeked = peekLimitReasonMap({ allowStale: true });
+    if (peeked) setLimitReasonMap(peeked);
+    const unsub = subscribeLimitReasonMap((map) => setLimitReasonMap(map));
+    void getLimitReasonMap().catch((err) => {
+      console.warn('[BoardDetail] limit reason failed', err);
+      if (!peeked) setLimitReasonMap({});
+    });
+    return unsub;
+  }, []);
+
+  const handleConceptTagClick = useCallback(
+    (name: string, e: React.MouseEvent) => {
+      e.stopPropagation();
+      setConceptFilters((prev) =>
+        prev.includes(name) ? prev.filter((x) => x !== name) : [...prev, name]
+      );
+    },
+    []
+  );
+
+  const handleLimitThemeClick = useCallback((theme: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setLimitThemeFilter((prev) => (prev === theme ? null : theme));
+  }, []);
+
+  const handleConstituentSort = (key: ConstituentColKey) => {
+    if (key === 'action') return;
+    if (sortKey === key) {
+      setSortDir((d) => (d === 1 ? -1 : 1));
+      return;
+    }
+    setSortKey(key);
+    setSortDir(key === 'code' || key === 'name' || key === 'concept' ? 1 : -1);
+  };
+
+  const sortedConstituents = useMemo(() => {
+    let list = [...constituents];
+    if (conceptFilters.length) {
+      list = list.filter((row) => {
+        const items = conceptByCode[pureAshareCode(row.code)] || [];
+        const names = new Set(items.map((x) => x.name));
+        return conceptFilters.every((n) => names.has(n));
+      });
+    }
+    if (limitThemeFilter) {
+      list = list.filter((row) => {
+        const info = limitReasonMap[pureAshareCode(row.code)];
+        return Boolean(info?.themes?.includes(limitThemeFilter) || info?.theme === limitThemeFilter);
+      });
+    }
+    list.sort((a, b) => {
+      if (sortKey === 'code' || sortKey === 'name') {
+        const av = String(a[sortKey] ?? '');
+        const bv = String(b[sortKey] ?? '');
+        return av.localeCompare(bv, 'zh-CN') * sortDir;
+      }
+      if (sortKey === 'concept') {
+        const av = (conceptByCode[pureAshareCode(a.code)] || [])
+          .map((x) => x.name)
+          .join('、');
+        const bv = (conceptByCode[pureAshareCode(b.code)] || [])
+          .map((x) => x.name)
+          .join('、');
+        return av.localeCompare(bv, 'zh-CN') * sortDir;
+      }
+      if (sortKey === 'limitReason') {
+        const av = limitReasonMap[pureAshareCode(a.code)]?.theme || '';
+        const bv = limitReasonMap[pureAshareCode(b.code)]?.theme || '';
+        return av.localeCompare(bv, 'zh-CN') * sortDir;
+      }
+      const av = numOf(a, sortKey);
+      const bv = numOf(b, sortKey);
+      if (av == null && bv == null) return 0;
+      if (av == null) return 1;
+      if (bv == null) return -1;
+      return (av - bv) * sortDir;
+    });
+    return list;
+  }, [
+    constituents,
+    sortKey,
+    sortDir,
+    conceptByCode,
+    conceptFilters,
+    limitReasonMap,
+    limitThemeFilter,
+  ]);
+
   // DB 板块（BK* / ths:）标题来自 detail，不必等全局行业+概念全表
   if (loading || (!isDbBoard && boardLoading)) {
     return <Loading fullScreen text="加载板块数据..." />;
@@ -376,47 +634,143 @@ export function BoardDetail() {
     <div className={styles.detail}>
       {/* 头部 */}
       <motion.header
-        className={styles.header}
+        className={`${styles.header} ${hasThsFundsFields(boardInfo) ? styles.headerThs : ''}`}
         initial={{ opacity: 0, y: -20 }}
         animate={{ opacity: 1, y: 0 }}
       >
-        <button className={styles.backBtn} onClick={() => navigate(-1)}>
-          <ArrowLeft size={20} />
-        </button>
+        <div className={styles.headerTop}>
+          <button className={styles.backBtn} onClick={() => navigate(-1)}>
+            <ArrowLeft size={20} />
+          </button>
 
-        <div className={styles.boardHeader}>
-          <h1 className={styles.boardName}>{boardInfo.name}</h1>
-          <span className={styles.boardType}>
-            {isThsBoard
-              ? '同花顺概念（本库聚合）'
-              : isIndustry
-                ? '行业板块'
-                : '概念板块'}
-          </span>
-        </div>
-
-        <div className={`${styles.boardChange} ${getChangeColorClass(boardInfo.changePercent)}`}>
-          {formatPercent(boardInfo.changePercent)}
-        </div>
-
-        <div className={styles.boardMeta}>
-          <div className={styles.metaItem}>
-            <span className={styles.metaLabel}>总市值</span>
-            <span>{formatMarketCap(boardInfo.totalMarketCap)}</span>
-          </div>
-          <div className={styles.metaItem}>
-            <span className={styles.metaLabel}>换手率</span>
-            <span>{formatTurnover(boardInfo.turnoverRate)}</span>
-          </div>
-          <div className={styles.metaItem}>
-            <span className={styles.metaLabel}>涨/跌</span>
-            <span>
-              <span className="text-rise">{boardInfo.riseCount}</span>
-              {' / '}
-              <span className="text-fall">{boardInfo.fallCount}</span>
+          <div className={styles.boardHeader}>
+            <div className={styles.boardTitleRow}>
+              <h1 className={styles.boardName}>{boardInfo.name}</h1>
+              {boardInfo.platecode ? (
+                <span className={styles.platecode}>{boardInfo.platecode}</span>
+              ) : null}
+            </div>
+            <span className={styles.boardType}>
+              {isThsBoard
+                ? hasThsFundsFields(boardInfo)
+                  ? '同花顺概念（涨跌幅/资金同步 · 成份/涨跌家数本库）'
+                  : '同花顺概念（本库）'
+                : isIndustry
+                  ? '行业板块'
+                  : '概念板块'}
             </span>
           </div>
+
+          <div className={`${styles.boardChange} ${getChangeColorClass(boardInfo.changePercent)}`}>
+            {formatPercent(boardInfo.changePercent)}
+          </div>
         </div>
+
+        {hasThsFundsFields(boardInfo) ? (
+          <div className={styles.metricsPanel}>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>行业指数</span>
+              <span>{fmtIndex(boardInfo.industryIndex ?? boardInfo.price)}</span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>涨跌幅</span>
+              <span className={getChangeColorClass(boardInfo.changePercent)}>
+                {formatPercent(boardInfo.changePercent)}
+              </span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>流入资金(亿)</span>
+              <span>
+                {boardInfo.inflow != null && Number.isFinite(boardInfo.inflow)
+                  ? Number(boardInfo.inflow).toFixed(2)
+                  : '--'}
+              </span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>流出资金(亿)</span>
+              <span>
+                {boardInfo.outflow != null && Number.isFinite(boardInfo.outflow)
+                  ? Number(boardInfo.outflow).toFixed(2)
+                  : '--'}
+              </span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>净额(亿)</span>
+              <span className={getChangeColorClass(boardInfo.zjjlr)}>
+                {fmtYi(boardInfo.zjjlr)}
+              </span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>同花顺家数</span>
+              <span>
+                {boardInfo.thsCompanyCount ?? '--'}
+              </span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>成份股</span>
+              <span>{boardInfo.memberCount ?? constituents.length}</span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>涨/跌</span>
+              <span>
+                <span className="text-rise">{boardInfo.riseCount ?? '--'}</span>
+                {' / '}
+                <span className="text-fall">{boardInfo.fallCount ?? '--'}</span>
+              </span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>领涨股</span>
+              <span>
+                {boardInfo.leadingStock || '--'}{' '}
+                <span className={getChangeColorClass(boardInfo.leadingStockChangePercent)}>
+                  {formatPercent(boardInfo.leadingStockChangePercent)}
+                </span>
+              </span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>总市值</span>
+              <span>{formatMarketCap(boardInfo.totalMarketCap)}</span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>换手率</span>
+              <span>{formatTurnover(boardInfo.turnoverRate)}</span>
+            </div>
+          </div>
+        ) : (
+          <div className={styles.boardMeta}>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>总市值</span>
+              <span>{formatMarketCap(boardInfo.totalMarketCap)}</span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>换手率</span>
+              <span>{formatTurnover(boardInfo.turnoverRate)}</span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>成份股</span>
+              <span>{boardInfo.memberCount ?? constituents.length}</span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>涨/跌</span>
+              <span>
+                <span className="text-rise">{boardInfo.riseCount ?? '--'}</span>
+                {' / '}
+                <span className="text-fall">{boardInfo.fallCount ?? '--'}</span>
+              </span>
+            </div>
+            {boardInfo.leadingStock ? (
+              <div className={styles.metaItem}>
+                <span className={styles.metaLabel}>领涨股</span>
+                <span>
+                  {boardInfo.leadingStock}{' '}
+                  <span className={getChangeColorClass(boardInfo.leadingStockChangePercent)}>
+                    {formatPercent(boardInfo.leadingStockChangePercent)}
+                  </span>
+                </span>
+              </div>
+            ) : null}
+          </div>
+        )}
       </motion.header>
 
       <div className={styles.content}>
@@ -519,63 +873,158 @@ export function BoardDetail() {
           </Card>
         )}
 
-        {/* 成分股 */}
-        <Card title={`成分股 (${constituents.length})`}>
-          <div className={styles.stockTable}>
-            <div className={styles.tableHeader}>
-              <span className={styles.colRank}>排名</span>
-              <span className={styles.colName}>名称/代码</span>
-              <span className={styles.colPrice}>现价</span>
-              <span className={styles.colChangePercent}>涨跌幅</span>
-              <span className={styles.colAmount}>成交额</span>
-              <span className={styles.colTurnover}>换手</span>
-              <span className={styles.colPe}>PE</span>
-              <span className={styles.colAction}>操作</span>
+        {/* 成分股：行情页同款单行表格 */}
+        <Card
+          title={`成分股 (${sortedConstituents.length}${
+            sortedConstituents.length !== constituents.length
+              ? ` / ${constituents.length}`
+              : ''
+          })`}
+          extra={
+            conceptFilters.length || limitThemeFilter ? (
+              <div className={styles.filterChips}>
+                {conceptFilters.map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    className={styles.filterChip}
+                    onClick={() =>
+                      setConceptFilters((prev) => prev.filter((x) => x !== name))
+                    }
+                    title="取消概念过滤"
+                  >
+                    {name}
+                    <span aria-hidden>×</span>
+                  </button>
+                ))}
+                {limitThemeFilter ? (
+                  <button
+                    type="button"
+                    className={`${styles.filterChip} ${styles.filterChipLimit}`}
+                    onClick={() => setLimitThemeFilter(null)}
+                    title="取消涨跌停主题过滤"
+                  >
+                    {limitThemeFilter}
+                    <span aria-hidden>×</span>
+                  </button>
+                ) : null}
+              </div>
+            ) : null
+          }
+        >
+          {sortedConstituents.length === 0 ? (
+            <Empty
+              title="暂无成份股"
+              description={
+                conceptFilters.length || limitThemeFilter
+                  ? '当前过滤无匹配，可关闭过滤标签后重试'
+                  : undefined
+              }
+            />
+          ) : (
+            <div className={styles.tableWrap}>
+              <table className={styles.quoteTable}>
+                <thead>
+                  <tr>
+                    <th className={styles.actionCol} title="加入自选" />
+                    {CONSTITUENT_COLUMNS.map((col) => {
+                      const active = sortKey === col.key;
+                      const alignCls = col.align === 'left' ? styles.left : styles.right;
+                      const colCls =
+                        col.key === 'concept'
+                          ? `${alignCls} ${conceptLimitStyles.conceptCol}`
+                          : col.key === 'limitReason'
+                            ? `${alignCls} ${conceptLimitStyles.limitReasonCol}`
+                            : alignCls;
+                      return (
+                        <th
+                          key={col.key}
+                          className={colCls}
+                          onClick={() => handleConstituentSort(col.key)}
+                        >
+                          <span className={styles.thInner}>
+                            {col.label}
+                            {active ? (
+                              sortDir === 1 ? (
+                                <ArrowUp size={12} />
+                              ) : (
+                                <ArrowDown size={12} />
+                              )
+                            ) : (
+                              <ArrowUpDown size={12} className={styles.thIconMuted} />
+                            )}
+                          </span>
+                        </th>
+                      );
+                    })}
+                  </tr>
+                </thead>
+                <tbody>
+                  {sortedConstituents.map((stock) => {
+                    const starred = checkIsAdded(stock.code);
+                    const pure = pureAshareCode(stock.code);
+                    return (
+                      <tr
+                        key={stock.code}
+                        onClick={() => handleStockClick(stock.code)}
+                        title="打开个股"
+                      >
+                        <td className={styles.actionCol}>
+                          <button
+                            type="button"
+                            className={`${styles.addBtn} ${starred ? styles.added : ''}`}
+                            title={starred ? '已在自选' : '加入自选'}
+                            onClick={(e) => handleAddWatchlist(stock.code, stock.name, e)}
+                            disabled={starred}
+                          >
+                            {starred ? <Check size={14} /> : <Plus size={14} />}
+                          </button>
+                        </td>
+                        {CONSTITUENT_COLUMNS.map((col) => {
+                          if (col.key === 'concept') {
+                            return (
+                              <td
+                                key={col.key}
+                                className={`${styles.left} ${conceptLimitStyles.conceptCol}`}
+                              >
+                                <ConceptTagsCell
+                                  items={conceptByCode[pure] || []}
+                                  activeFilters={conceptFilters}
+                                  onTagClick={handleConceptTagClick}
+                                />
+                              </td>
+                            );
+                          }
+                          if (col.key === 'limitReason') {
+                            return (
+                              <td
+                                key={col.key}
+                                className={`${styles.left} ${conceptLimitStyles.limitReasonCol}`}
+                              >
+                                <LimitReasonCell
+                                  info={limitReasonMap[pure]}
+                                  activeTheme={limitThemeFilter}
+                                  onThemeClick={handleLimitThemeClick}
+                                />
+                              </td>
+                            );
+                          }
+                          return (
+                            <td
+                              key={col.key}
+                              className={col.align === 'left' ? styles.left : styles.right}
+                            >
+                              {formatConstituentCell(col.key, stock)}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-            <div className={styles.tableBody}>
-              {constituents.slice(0, 50).map((stock) => (
-                <div
-                  key={stock.code}
-                  className={styles.tableRow}
-                  onClick={() => handleStockClick(stock.code)}
-                >
-                  <span className={styles.colRank}>
-                    <span className={`${styles.rankNum} ${stock.rank <= 3 ? styles.top3 : ''}`}>
-                      {stock.rank}
-                    </span>
-                  </span>
-                  <div className={styles.colName}>
-                    <span className={styles.stockName}>{stock.name}</span>
-                    <span className={styles.stockCode}>{stock.code}</span>
-                  </div>
-                  <span className={`${styles.colPrice} ${getChangeColorClass(stock.changePercent)}`}>
-                    {formatPrice(stock.price)}
-                  </span>
-                  <span className={`${styles.colChangePercent} ${getChangeColorClass(stock.changePercent)}`}>
-                    {formatPercent(stock.changePercent)}
-                  </span>
-                  <span className={styles.colAmount}>
-                    {formatAmount(stock.amount)}
-                  </span>
-                  <span className={styles.colTurnover}>
-                    {formatTurnover(stock.turnoverRate)}
-                  </span>
-                  <span className={styles.colPe}>
-                    {stock.pe?.toFixed(2) ?? '--'}
-                  </span>
-                  <div className={styles.colAction}>
-                    <button
-                      className={`${styles.addBtn} ${checkIsAdded(stock.code) ? styles.added : ''}`}
-                      onClick={(e) => handleAddWatchlist(stock.code, stock.name, e)}
-                      disabled={checkIsAdded(stock.code)}
-                    >
-                      {checkIsAdded(stock.code) ? <Check size={14} /> : <Plus size={14} />}
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+          )}
         </Card>
       </div>
     </div>

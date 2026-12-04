@@ -125,6 +125,16 @@ except Exception as _news_exc:  # noqa: BLE001
 
     logging.getLogger("uvicorn.error").warning("news proxy disabled: %s", _news_exc)
 
+# 上市公司全称 + 风鸟实际控制人
+try:
+    from company.api import router as _company_router
+
+    app.include_router(_company_router)
+except Exception as _company_exc:  # noqa: BLE001
+    import logging
+
+    logging.getLogger("uvicorn.error").warning("company api disabled: %s", _company_exc)
+
 # K 线侧栏 DeepSeek 代理
 try:
     from ai.api import router as _ai_router
@@ -322,8 +332,18 @@ def _http_get_text(
 
 
 def _http_get_json(url: str, timeout: float = 12.0) -> dict[str, Any]:
-    raw = _http_get_text(url, timeout=timeout)
-    data = json.loads(raw)
+    raw = (_http_get_text(url, timeout=timeout) or "").strip()
+    if not raw:
+        raise ValueError("empty response")
+    if raw.startswith("{") or raw.startswith("["):
+        data = json.loads(raw)
+    else:
+        # 东财 clist 偶发 jQuery JSONP：jQuery...( {...} );
+        start = raw.find("(")
+        end = raw.rfind(")")
+        if start < 0 or end <= start:
+            raise json.JSONDecodeError("expected object or jsonp", raw, 0)
+        data = json.loads(raw[start + 1 : end])
     if not isinstance(data, dict):
         raise json.JSONDecodeError("expected object", raw, 0)
     return data
@@ -1023,10 +1043,10 @@ def _to_eastmoney_secid(code: str) -> str | None:
     return f"0.{symbol}"
 
 
-# 板块列表：东财 clist（行业 t:2 / 概念 t:3）；push2 不通时用新浪 FLJK 兜底
+# 板块列表：东财 clist（行业行情 / 概念资金流）；push2 不通时用新浪 FLJK 兜底
 _EM_BOARD_FS = {
     "industry": "m:90+t:2+f:!50",
-    "concept": "m:90+t:3+f:!50",
+    "concept": "m:90+t:3",
 }
 _SINA_BOARD_FLJK = "https://money.finance.sina.com.cn/q/view/newFLJK.php"
 # industry=证监会行业；class=概念板块（新浪 param 命名）
@@ -1034,9 +1054,11 @@ _SINA_BOARD_PARAM = {
     "industry": "industry",
     "concept": "class",
 }
-_EM_BOARD_FIELDS = (
+_EM_INDUSTRY_FIELDS = (
     "f12,f14,f2,f3,f4,f8,f20,f104,f105,f128,f136,f140,f141,f207,f208,f209"
 )
+_EM_CONCEPT_FLOW_FIELDS = "f12,f14,f2,f3,f62,f184,f204,f205,f124,f1,f13"
+_EM_BOARD_FIELDS = _EM_INDUSTRY_FIELDS  # 兼容旧引用
 
 
 def _num_or_none(v: Any) -> float | None:
@@ -1049,34 +1071,45 @@ def _num_or_none(v: Any) -> float | None:
 
 
 def _em_board_list(board_type: str) -> list[dict[str, Any]]:
-    """东财行业/概念板块全量列表（分页拉齐，不再只取 Top100）。"""
+    """东财行业/概念板块全量列表（分页拉齐）。
+
+    概念走资金流页字段（主力净流入 + 最大股），不采超大单及以后。
+    """
+    is_concept = board_type == "concept"
     fs = _EM_BOARD_FS[board_type]
+    fields = _EM_CONCEPT_FLOW_FIELDS if is_concept else _EM_INDUSTRY_FIELDS
+    ut = (
+        "8dec03ba335b81bf4ebdf7b29ec27d15"
+        if is_concept
+        else "bd1d9ddb04089700cf9c27f6f7426281"
+    )
+    pz = 50 if is_concept else 100
+    max_pages = 40 if is_concept else 12
     rows: list[dict[str, Any]] = []
     total_hint = 0
-    for pn in range(1, 12):
+    for pn in range(1, max_pages + 1):
         params = {
             "pn": str(pn),
-            "pz": "100",
+            "pz": str(pz),
             "po": "1",
             "np": "1",
-            "ut": "bd1d9ddb04089700cf9c27f6f7426281",
+            "ut": ut,
             "fltt": "2",
             "invt": "2",
             "fid": "f3",
             "fs": fs,
-            "fields": _EM_BOARD_FIELDS,
+            "fields": fields,
         }
         try:
-            diff = _em_clist_diff(params)
-            # total 需单独请求首包；_em_clist_diff 只回 diff，这里再取一次首包 total
-            if pn == 1:
-                try:
-                    data = _http_get_json(
-                        f"{EM_CLIST}?{urllib.parse.urlencode(params)}"
-                    )
-                    total_hint = int((((data or {}).get("data") or {}).get("total")) or 0)
-                except Exception:  # noqa: BLE001
-                    total_hint = 0
+            data = None
+            try:
+                # 优先完整包，便于读 total
+                data = _http_get_json(f"{EM_CLIST}?{urllib.parse.urlencode(params)}")
+                diff = _normalize_diff((((data or {}).get("data") or {}).get("diff")))
+            except Exception:
+                diff = _em_clist_diff(params)
+            if pn == 1 and isinstance(data, dict):
+                total_hint = int((((data or {}).get("data") or {}).get("total")) or 0)
         except Exception as e:  # noqa: BLE001
             if pn == 1:
                 raise
@@ -1088,25 +1121,52 @@ def _em_board_list(board_type: str) -> list[dict[str, Any]]:
             name = str(row.get("f14") or "").strip()
             if not code or not name:
                 continue
-            rows.append(
-                {
-                    "rank": 0,
-                    "code": code,
-                    "name": name,
-                    "price": _num_or_none(row.get("f2")),
-                    "change": _num_or_none(row.get("f4")),
-                    "changePercent": _num_or_none(row.get("f3")),
-                    "totalMarketCap": _num_or_none(row.get("f20")),
-                    "turnoverRate": _num_or_none(row.get("f8")),
-                    "riseCount": _num_or_none(row.get("f104")),
-                    "fallCount": _num_or_none(row.get("f105")),
-                    "leadingStock": (str(row.get("f128") or "").strip() or None),
-                    "leadingStockChangePercent": _num_or_none(row.get("f136")),
-                    "source": "eastmoney",
-                    "sources": ["eastmoney"],
-                }
-            )
-        if len(diff) < 100:
+            if is_concept:
+                main_net = _num_or_none(row.get("f62"))
+                zjjlr = round(main_net / 1e8, 4) if main_net is not None else None
+                rows.append(
+                    {
+                        "rank": 0,
+                        "code": code,
+                        "name": name,
+                        "price": _num_or_none(row.get("f2")),
+                        "change": None,
+                        "changePercent": _num_or_none(row.get("f3")),
+                        "totalMarketCap": None,
+                        "turnoverRate": None,
+                        "riseCount": None,
+                        "fallCount": None,
+                        "leadingStock": (str(row.get("f204") or "").strip() or None),
+                        "leadingStockChangePercent": None,
+                        "leadingStockCode": (str(row.get("f205") or "").strip() or None),
+                        "mainNetInflow": main_net,
+                        "mainNetInflowPercent": _num_or_none(row.get("f184")),
+                        "zjjlr": zjjlr,
+                        "quoteSource": "em_bkzj",
+                        "source": "eastmoney",
+                        "sources": ["eastmoney"],
+                    }
+                )
+            else:
+                rows.append(
+                    {
+                        "rank": 0,
+                        "code": code,
+                        "name": name,
+                        "price": _num_or_none(row.get("f2")),
+                        "change": _num_or_none(row.get("f4")),
+                        "changePercent": _num_or_none(row.get("f3")),
+                        "totalMarketCap": _num_or_none(row.get("f20")),
+                        "turnoverRate": _num_or_none(row.get("f8")),
+                        "riseCount": _num_or_none(row.get("f104")),
+                        "fallCount": _num_or_none(row.get("f105")),
+                        "leadingStock": (str(row.get("f128") or "").strip() or None),
+                        "leadingStockChangePercent": _num_or_none(row.get("f136")),
+                        "source": "eastmoney",
+                        "sources": ["eastmoney"],
+                    }
+                )
+        if len(diff) < pz:
             break
         if total_hint and len(rows) >= total_hint:
             break
@@ -1428,6 +1488,12 @@ def board_list(
             except Exception:  # noqa: BLE001
                 pass
         if items:
+            official_n = sum(
+                1
+                for it in items
+                if str(it.get("quoteSource") or "").startswith("ths_")
+                and it.get("changePercent") is not None
+            )
             return JSONResponse(
                 {
                     "ok": True,
@@ -1435,7 +1501,9 @@ def board_list(
                     "items": items,
                     "source": "db:ths" if ths_from_db else "ths+db",
                     "fromDb": bool(ths_from_db),
-                    "statsSource": "db_aggregate",
+                    "statsSource": (
+                        "ths_official" if official_n >= max(1, len(items) // 2) else "db_aggregate"
+                    ),
                 }
             )
         return JSONResponse(
@@ -1653,6 +1721,8 @@ _STOCK_CONCEPT_CACHE: dict[str, dict[str, Any]] = {}
 def _em_clist_diff(params: dict[str, str]) -> list[dict[str, Any]]:
     qs = urllib.parse.urlencode(params)
     mirrors = (
+        "https://push2delay.eastmoney.com/api/qt/clist/get",
+        "https://82.push2.eastmoney.com/api/qt/clist/get",
         EM_CLIST,
         "https://79.push2.eastmoney.com/api/qt/clist/get",
         "https://17.push2.eastmoney.com/api/qt/clist/get",
@@ -2915,13 +2985,132 @@ def _trim_xgb_stock_message(msg: dict[str, Any], target: str) -> dict[str, Any]:
     }
 
 
+def _yahoo_to_chart_symbol(yahoo: str) -> str:
+    """603206.SS → sh603206（feedgen chart_symbol）。"""
+    up = (yahoo or "").strip().upper()
+    m = re.fullmatch(r"(\d{6})\.(SS|SZ|BJ)", up)
+    if not m:
+        return ""
+    prefix = {"SS": "sh", "SZ": "sz", "BJ": "bj"}[m.group(2)]
+    return f"{prefix}{m.group(1)}"
+
+
+def _parse_iso_unix(raw: Any) -> int:
+    """ISO8601 / 常见时间串 → Unix 秒；失败返回 0。"""
+    s = str(raw or "").strip()
+    if not s:
+        return 0
+    if re.fullmatch(r"\d{10,13}", s):
+        n = int(s)
+        return n // 1000 if n >= 1_000_000_000_000 else n
+    try:
+        from datetime import datetime
+
+        text = s.replace("Z", "+00:00")
+        dt = datetime.fromisoformat(text)
+        return int(dt.timestamp())
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def _feedgen_article_to_xgb_message(article: dict[str, Any], yahoo: str) -> dict[str, Any]:
+    """把 feedgen 文章映射成 SideNews 使用的选股宝消息裁剪结构。"""
+    title = str(article.get("title") or article.get("title_zh") or "").strip()
+    summary = str(
+        article.get("description")
+        or article.get("description_zh")
+        or ""
+    ).strip()
+    source = str(article.get("feed_title") or article.get("author") or "feedgen").strip()
+    href = str(article.get("url") or article.get("reader_url") or "").strip()
+    reader = str(article.get("reader_url") or "").strip()
+    # 标题含「异动」归入 Style=1，便于侧栏「异动」筛选；其余按栏目
+    style = 1 if "异动" in title else 2
+    created = _parse_iso_unix(article.get("pub_date") or article.get("created_at"))
+    return _trim_xgb_stock_message(
+        {
+            "Id": str(article.get("id") or ""),
+            "Title": title,
+            "Summary": summary,
+            "Source": source,
+            "Style": style,
+            "Labels": [style] if style else None,
+            "CreatedAt": created,
+            "UpdatedAt": created,
+            "Url": reader or href,
+            "ShareUrl": href or reader,
+            "ShareUrl2": href,
+            "OriginalUrl": href,
+            "IsPremium": False,
+            "LikeCount": 0,
+            "FromSubject": {},
+            "RelatedStocks": [{"Name": "", "Symbol": yahoo}],
+            "Stocks": [{"Name": "", "Symbol": yahoo}],
+        },
+        yahoo,
+    )
+
+
+def _feedgen_stock_messages_fallback(
+    *,
+    symbol: str,
+    yahoo: str,
+    limit: int,
+    mark: str | None,
+) -> dict[str, Any] | None:
+    """选股宝消息流失效时，用 feedgen 按标的资讯顶上。失败返回 None。"""
+    chart = _yahoo_to_chart_symbol(yahoo)
+    if not chart:
+        return None
+    try:
+        from news.api import FEEDGEN_SERVICE_TOKEN, _proxy_get
+    except Exception:  # noqa: BLE001
+        return None
+    if not FEEDGEN_SERVICE_TOKEN:
+        return None
+    status, data = _proxy_get(
+        "/api/finance/articles-by-instrument",
+        {
+            "chart_symbol": chart,
+            "cursor": (mark or "").strip(),
+            "limit": str(limit),
+            "from": "",
+            "to": "",
+        },
+    )
+    if status >= 400 or not isinstance(data, dict):
+        return None
+    articles = data.get("articles")
+    if not isinstance(articles, list):
+        articles = []
+    messages = [
+        _feedgen_article_to_xgb_message(a, yahoo)
+        for a in articles
+        if isinstance(a, dict)
+    ]
+    next_cursor = data.get("next_cursor")
+    return {
+        "ok": True,
+        "source": "feedgen",
+        "fallback_from": "xuangubao",
+        "symbol": symbol,
+        "yahoo_symbol": yahoo,
+        "messages": messages,
+        "next_mark": "" if next_cursor is None else str(next_cursor),
+        "total": len(messages),
+    }
+
+
 @app.get("/api/xgb/stocks/messages")
 def xgb_stocks_messages(
     symbol: str = Query(..., description="如 sz300508 / 300508 / 300508.SZ"),
     limit: int = Query(20, ge=1, le=50),
     mark: str | None = Query(None, description="上一页 NextMark，翻页用"),
 ) -> JSONResponse:
-    """代理选股宝个股消息流（资讯/公告/异动）。"""
+    """代理选股宝个股消息流（资讯/公告/异动）。
+
+    上游偶发空 body（HTTP 200 + Content-Length: 0）时，回退 feedgen 按标的资讯。
+    """
     yahoo = _xgb_yahoo_symbol(symbol)
     if not yahoo:
         return JSONResponse(
@@ -2937,6 +3126,7 @@ def xgb_stocks_messages(
     if mark is not None and str(mark).strip() != "":
         params["Mark"] = str(mark).strip()
     url = f"{XUANGUBAO_STOCK_MESSAGES}?{urllib.parse.urlencode(params)}"
+    xgb_error = ""
     try:
         raw = _http_get_text(
             url,
@@ -2947,34 +3137,48 @@ def xgb_stocks_messages(
                 "Referer": "https://xuangubao.cn/",
             },
         )
+        if not (raw or "").strip():
+            raise ValueError("选股宝消息流返回空响应")
         payload = json.loads(raw)
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, ValueError) as e:
+        xgb_error = str(e) or e.__class__.__name__
+        payload = None
+    if isinstance(payload, dict):
+        messages_raw = payload.get("Messages")
+        if not isinstance(messages_raw, list):
+            messages_raw = []
+        messages = [
+            _trim_xgb_stock_message(m, yahoo) for m in messages_raw if isinstance(m, dict)
+        ]
+        next_mark = payload.get("NextMark")
         return JSONResponse(
-            {"ok": False, "error": str(e), "symbol": symbol, "yahoo_symbol": yahoo},
-            status_code=502,
+            {
+                "ok": True,
+                "source": "xuangubao",
+                "symbol": symbol,
+                "yahoo_symbol": yahoo,
+                "messages": messages,
+                "next_mark": "" if next_mark is None else str(next_mark),
+                "total": len(messages),
+            }
         )
-    if not isinstance(payload, dict):
-        return JSONResponse(
-            {"ok": False, "error": "unexpected upstream payload", "yahoo_symbol": yahoo},
-            status_code=502,
-        )
-    messages_raw = payload.get("Messages")
-    if not isinstance(messages_raw, list):
-        messages_raw = []
-    messages = [
-        _trim_xgb_stock_message(m, yahoo) for m in messages_raw if isinstance(m, dict)
-    ]
-    next_mark = payload.get("NextMark")
+
+    fallback = _feedgen_stock_messages_fallback(
+        symbol=symbol, yahoo=yahoo, limit=limit, mark=mark
+    )
+    if fallback is not None:
+        return JSONResponse(fallback)
+
     return JSONResponse(
         {
-            "ok": True,
-            "source": "xuangubao",
+            "ok": False,
+            "error": xgb_error or "选股宝消息流不可用，且 feedgen 回退失败",
+            "error_code": "upstream_empty",
             "symbol": symbol,
             "yahoo_symbol": yahoo,
-            "messages": messages,
-            "next_mark": "" if next_mark is None else str(next_mark),
-            "total": len(messages),
-        }
+            "hint": "可改看侧栏「公告」「问答」，或检查 FEEDGEN_SERVICE_TOKEN / feedgen 服务",
+        },
+        status_code=502,
     )
 
 

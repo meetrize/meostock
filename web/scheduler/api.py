@@ -12,8 +12,14 @@ from cache.db import init_db
 from scheduler import jobs as jobs_mod
 from scheduler import runner as runner_mod
 from scheduler.em_board_sync import get_progress as em_progress
+from scheduler.em_board_sync import start_em_board_sync
+from scheduler.em_board_sync import start_em_catalog_sync
+from scheduler.em_board_sync import start_em_stocks_sync
 from scheduler.finance_calendar_sync import get_progress as cal_progress
+from scheduler.ths_concept_sync import dismiss_new_concept_notice
 from scheduler.ths_concept_sync import get_progress as ths_progress
+from scheduler.ths_concept_sync import load_new_concept_notice
+from scheduler.ths_concept_sync import start_ths_concept_sync
 
 try:
     from cninfo.sync import get_progress as cninfo_progress
@@ -102,9 +108,67 @@ def ths_concept_progress() -> JSONResponse:
     return JSONResponse({"ok": True, **ths_progress()})
 
 
+@router.post("/ths-concept/sync")
+def ths_concept_sync_start(
+    catalog_only: int = Query(1, description="1=仅概念目录；0=目录+个股全量"),
+) -> JSONResponse:
+    """手动触发同花顺概念同步（默认仅目录，适合板块页按钮）。"""
+    init_db()
+    result = start_ths_concept_sync(catalog_only=bool(catalog_only))
+    return JSONResponse(result)
+
+
+@router.get("/ths-concept/new")
+def ths_concept_new() -> JSONResponse:
+    notice = load_new_concept_notice()
+    if not notice:
+        return JSONResponse({"ok": True, "count": 0, "items": []})
+    return JSONResponse(
+        {
+            "ok": True,
+            "count": int(notice.get("count") or 0),
+            "items": notice.get("items") or [],
+            "at": notice.get("at"),
+        }
+    )
+
+
+@router.post("/ths-concept/new/dismiss")
+def ths_concept_new_dismiss() -> JSONResponse:
+    return JSONResponse(dismiss_new_concept_notice())
+
+
 @router.get("/em-board/progress")
 def em_board_progress() -> JSONResponse:
     return JSONResponse({"ok": True, **em_progress()})
+
+
+@router.post("/em-board/sync/catalog")
+def em_board_sync_catalog() -> JSONResponse:
+    """仅同步东财概念资金流目录 + 行业目录（快）。"""
+    init_db()
+    return JSONResponse(start_em_catalog_sync())
+
+
+@router.post("/em-board/sync/stocks")
+def em_board_sync_stocks() -> JSONResponse:
+    """仅同步全库个股东财所属板块 F10（慢；不拉目录）。"""
+    init_db()
+    return JSONResponse(start_em_stocks_sync())
+
+
+@router.post("/em-board/sync")
+def em_board_sync_start(
+    catalog_only: int = Query(0, description="1=仅目录；兼容旧参数"),
+    stocks_only: int = Query(0, description="1=仅个股；兼容旧参数"),
+) -> JSONResponse:
+    """兼容旧入口。推荐改用 /em-board/sync/catalog 与 /em-board/sync/stocks。"""
+    init_db()
+    result = start_em_board_sync(
+        catalog_only=bool(catalog_only),
+        stocks_only=bool(stocks_only),
+    )
+    return JSONResponse(result)
 
 
 @router.get("/finance-calendar/progress")

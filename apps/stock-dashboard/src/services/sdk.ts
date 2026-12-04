@@ -491,6 +491,18 @@ export type BoardListItem = {
   leadingStockChangePercent: number | null;
   source?: BoardDataSource | string;
   sources?: string[];
+  platecode?: string | null;
+  zjjlr?: number | null;
+  mainNetInflow?: number | null;
+  mainNetInflowPercent?: number | null;
+  leadingStockCode?: string | null;
+  inflow?: number | null;
+  outflow?: number | null;
+  industryIndex?: number | null;
+  memberCount?: number | null;
+  thsCompanyCount?: number | null;
+  quoteSource?: string | null;
+  statsSource?: string | null;
 };
 
 export type StockConceptSource = 'eastmoney' | 'ths' | string;
@@ -558,8 +570,12 @@ export async function getIndustryList(source: BoardDataSource = 'eastmoney') {
 /**
  * 获取概念板块列表（source: eastmoney | ths | all）
  */
-export async function getConceptList(source: BoardDataSource = 'eastmoney') {
+export async function getConceptList(
+  source: BoardDataSource = 'eastmoney',
+  options?: { force?: boolean }
+) {
   const key = getCacheKey('getConceptList', source);
+  if (options?.force) cache.delete(key);
   return withCache(key, DEFAULT_TTL.boardList, () => loadBoardList('concept', source));
 }
 
@@ -638,18 +654,36 @@ export async function getConceptConstituents(
   );
 }
 
+export type BoardDetailConstituent = {
+  rank: number;
+  code: string;
+  name: string;
+  price: number | null;
+  change?: number | null;
+  changePercent: number | null;
+  riseSpeed?: number | null;
+  amount?: number | null;
+  volume?: number | null;
+  turnoverRate?: number | null;
+  volumeRatio?: number | null;
+  amplitude?: number | null;
+  pe?: number | null;
+  pb?: number | null;
+  totalMarketCap?: number | null;
+  circulatingMarketCap?: number | null;
+  open?: number | null;
+  prevClose?: number | null;
+  high?: number | null;
+  low?: number | null;
+  changePercent5d?: number | null;
+  changePercent10d?: number | null;
+  changePercent20d?: number | null;
+  sources?: string[];
+};
+
 export type BoardDetailDb = {
   board: BoardListItem & { memberCount?: number; nameKey?: string; statsSource?: string };
-  items: Array<{
-    rank: number;
-    code: string;
-    name: string;
-    price: number | null;
-    changePercent: number | null;
-    amount?: number | null;
-    turnoverRate?: number | null;
-    pe?: number | null;
-  }>;
+  items: BoardDetailConstituent[];
 };
 
 /** 本库概念详情（同花顺成份聚合） */
@@ -1108,6 +1142,8 @@ export async function getStockConcepts(
 export type BoardConceptSyncProgress = {
   active: boolean;
   phase?: string;
+  /** catalog=仅目录；stocks=个股对齐 */
+  mode?: string;
   done?: number;
   total?: number;
   ok_count?: number;
@@ -1115,9 +1151,53 @@ export type BoardConceptSyncProgress = {
   message?: string;
   synced_at?: number | null;
   last_error?: string | null;
+  new_count?: number;
+  new_concepts?: Array<{ code?: string; name?: string; platecode?: string }>;
+  catalog_count?: number;
 };
 
-/** 启动板块/概念全量入库同步 */
+export type ThsConceptNewNotice = {
+  ok?: boolean;
+  count: number;
+  items: Array<{ code?: string; name?: string; platecode?: string; changePercent?: number }>;
+  at?: number;
+};
+
+/** 手动同步同花顺概念目录（默认仅目录，快） */
+export async function startThsConceptSync(
+  catalogOnly = true
+): Promise<BoardConceptSyncProgress & { started?: boolean; reason?: string }> {
+  const res = await fetch(
+    `/api/scheduler/ths-concept/sync?catalog_only=${catalogOnly ? 1 : 0}`,
+    { method: 'POST' }
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || `ths sync ${res.status}`);
+  return data as BoardConceptSyncProgress & { started?: boolean; reason?: string };
+}
+
+export async function getThsConceptSyncProgress(): Promise<BoardConceptSyncProgress> {
+  const res = await fetch('/api/scheduler/ths-concept/progress');
+  const data = await res.json().catch(() => ({}));
+  return (data || {}) as BoardConceptSyncProgress;
+}
+
+export async function getThsConceptNewNotice(): Promise<ThsConceptNewNotice> {
+  const res = await fetch('/api/scheduler/ths-concept/new');
+  const data = await res.json().catch(() => ({}));
+  return {
+    ok: Boolean(data?.ok),
+    count: Number(data?.count || 0),
+    items: Array.isArray(data?.items) ? data.items : [],
+    at: data?.at,
+  };
+}
+
+export async function dismissThsConceptNewNotice(): Promise<void> {
+  await fetch('/api/scheduler/ths-concept/new/dismiss', { method: 'POST' });
+}
+
+/** 启动板块/概念全量入库同步（旧合并入口，保留兼容） */
 export async function startBoardConceptsSync(force = false): Promise<BoardConceptSyncProgress> {
   const res = await fetch(
     `/api/cache/board-concepts/sync?force=${force ? 1 : 0}`,
@@ -1130,6 +1210,39 @@ export async function startBoardConceptsSync(force = false): Promise<BoardConcep
 
 export async function getBoardConceptsSyncProgress(): Promise<BoardConceptSyncProgress> {
   const res = await fetch('/api/cache/board-concepts/sync/progress');
+  const data = await res.json().catch(() => ({}));
+  return (data || {}) as BoardConceptSyncProgress;
+}
+
+/** 仅同步东财概念资金流/行业目录 */
+export async function startEmCatalogSync(): Promise<
+  BoardConceptSyncProgress & { started?: boolean; reason?: string }
+> {
+  const res = await fetch('/api/scheduler/em-board/sync/catalog', { method: 'POST' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || `em catalog sync ${res.status}`);
+  return data as BoardConceptSyncProgress & { started?: boolean; reason?: string };
+}
+
+/** 仅同步个股东财所属板块（F10），不拉目录 */
+export async function startEmStocksSync(): Promise<
+  BoardConceptSyncProgress & { started?: boolean; reason?: string }
+> {
+  const res = await fetch('/api/scheduler/em-board/sync/stocks', { method: 'POST' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || `em stocks sync ${res.status}`);
+  return data as BoardConceptSyncProgress & { started?: boolean; reason?: string };
+}
+
+/** @deprecated 请用 startEmCatalogSync / startEmStocksSync */
+export async function startEmBoardSync(
+  catalogOnly = false
+): Promise<BoardConceptSyncProgress & { started?: boolean; reason?: string }> {
+  return catalogOnly ? startEmCatalogSync() : startEmStocksSync();
+}
+
+export async function getEmBoardSyncProgress(): Promise<BoardConceptSyncProgress> {
+  const res = await fetch('/api/scheduler/em-board/progress');
   const data = await res.json().catch(() => ({}));
   return (data || {}) as BoardConceptSyncProgress;
 }
@@ -1168,6 +1281,383 @@ export async function startBoardConceptsBjSync(): Promise<BoardConceptSyncProgre
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.error || `sync-bj ${res.status}`);
   return data as BoardConceptSyncProgress & { codes?: number };
+}
+
+// ========== 涨跌停历史 ==========
+
+export type ZtHistoryPool = 'limit_up' | 'limit_down' | string;
+
+export type ZtStockHistoryItem = {
+  trade_date?: string | null;
+  pool?: ZtHistoryPool | null;
+  symbol?: string | null;
+  code?: string | null;
+  name?: string | null;
+  price?: number | null;
+  change_percent?: number | null;
+  limit_up_days?: number | null;
+  limit_down_days?: number | null;
+  break_times?: number | null;
+  first_limit_ts?: number | null;
+  last_limit_ts?: number | null;
+  stock_reason?: string | null;
+  plate_id?: string | null;
+  plate_name?: string | null;
+  plate_reason?: string | null;
+  source?: string | null;
+};
+
+export type ZtStockPanelTheme = {
+  trade_date?: string | null;
+  pool?: ZtHistoryPool | null;
+  plate_id?: string | null;
+  plate_name?: string | null;
+  plate_reason?: string | null;
+  stock_count?: number | null;
+  limit_up_count?: number | null;
+  core_avg_pcp?: number | null;
+  stocks?: Array<Record<string, unknown>>;
+};
+
+export type ZtStockPanel = {
+  ok: boolean;
+  code?: string;
+  name?: string;
+  total: number;
+  items: ZtStockHistoryItem[];
+  themes: ZtStockPanelTheme[];
+  theme_count: number;
+  live_today: boolean;
+  error?: string;
+};
+
+/**
+ * 个股涨跌停履历 + 关联题材（K 线侧栏同源）
+ */
+export async function getZtStockPanel(
+  code: string,
+  options?: { limit?: number; themeLimit?: number }
+): Promise<ZtStockPanel> {
+  const limit = options?.limit ?? 90;
+  const themeLimit = options?.themeLimit ?? 8;
+  const params = new URLSearchParams({
+    code: String(code || '').trim(),
+    limit: String(limit),
+    theme_limit: String(themeLimit),
+  });
+  const res = await fetch(`/api/zt/history/stock-panel?${params}`);
+  const data = (await res.json().catch(() => ({}))) as Partial<ZtStockPanel>;
+  if (!res.ok || !data?.ok) {
+    return {
+      ok: false,
+      total: 0,
+      items: [],
+      themes: [],
+      theme_count: 0,
+      live_today: false,
+      error: data?.error || `zt stock-panel ${res.status}`,
+    };
+  }
+  return {
+    ok: true,
+    code: data.code,
+    name: data.name,
+    total: Number(data.total) || (Array.isArray(data.items) ? data.items.length : 0),
+    items: Array.isArray(data.items) ? data.items : [],
+    themes: Array.isArray(data.themes) ? data.themes : [],
+    theme_count: Number(data.theme_count) || 0,
+    live_today: Boolean(data.live_today),
+  };
+}
+
+// ========== 上市公司 / 实际控制人 ==========
+
+export type ActualControllerItem = {
+  type?: number | null;
+  controller_name?: string | null;
+  controller_id?: string | null;
+  benefit_type?: string | null;
+  benefit_ratio?: string | null;
+  vote_ratio?: string | null;
+  ent_status?: string | null;
+  ent_status_risk_level?: string | null;
+  risk_tags?: string[];
+  controlled_company_count?: number | null;
+  benefit_kind?: number | null;
+  controller_type_code?: string | null;
+};
+
+export type ActualControllersResult = {
+  ok: boolean;
+  company_name?: string;
+  order_no?: string;
+  total?: number;
+  items: ActualControllerItem[];
+  cached?: boolean;
+  source?: string;
+  error?: string;
+  profile?: {
+    company_name?: string;
+    short_name?: string;
+    em_code?: string;
+    legal_person?: string | null;
+    chairman?: string | null;
+    industry?: string | null;
+  } | null;
+};
+
+/**
+ * 按股票代码查上市公司全称 + 风鸟实际控制人（服务端聚合）
+ */
+export async function getActualControllersByCode(
+  code: string
+): Promise<ActualControllersResult> {
+  const sym = String(code || '').trim();
+  if (!sym) {
+    return { ok: false, items: [], error: '缺少代码' };
+  }
+  const res = await fetch(
+    `/api/company/actual-controllers?code=${encodeURIComponent(sym)}`
+  );
+  const data = (await res.json().catch(() => ({}))) as Partial<ActualControllersResult>;
+  if (!res.ok || !data?.ok) {
+    return {
+      ok: false,
+      items: [],
+      company_name: data.company_name,
+      profile: data.profile ?? null,
+      error: data.error || `actual-controllers ${res.status}`,
+    };
+  }
+  return {
+    ok: true,
+    company_name: data.company_name,
+    order_no: data.order_no,
+    total: Number(data.total) || 0,
+    items: Array.isArray(data.items) ? data.items : [],
+    cached: Boolean(data.cached),
+    source: data.source,
+    profile: data.profile ?? null,
+  };
+}
+
+/** 风鸟工商信息（basic-info）字段，先全量透传展示 */
+export type CompanyBasicInfo = {
+  ok: boolean;
+  company_name?: string;
+  order_no?: string;
+  ent_id?: string | null;
+  ent_name?: string | null;
+  credit_code?: string | null;
+  reg_no?: string | null;
+  legal_person?: string | null;
+  legal_person_type?: string | null;
+  ent_status?: string | null;
+  establish_date?: string | null;
+  registered_capital?: string | null;
+  registered_capital_amount?: string | null;
+  paid_in_capital?: string | null;
+  insured_count?: number | null;
+  insured_year?: string | null;
+  annual_report_employee_count?: string | null;
+  business_scope?: string | null;
+  ent_type?: string | null;
+  region_name?: string | null;
+  industry_name?: string | null;
+  register_org?: string | null;
+  address?: string | null;
+  mailing_address?: string | null;
+  approval_date?: string | null;
+  tax_id?: string | null;
+  org_code?: string | null;
+  english_name?: string | null;
+  history_name?: string | null;
+  intro?: string | null;
+  cached?: boolean;
+  source?: string;
+  error?: string;
+  profile?: ActualControllersResult['profile'];
+  [key: string]: unknown;
+};
+
+/**
+ * 按股票代码查风鸟工商信息（服务端解析全称后调 spider-relay）
+ */
+export async function getCompanyBasicInfoByCode(code: string): Promise<CompanyBasicInfo> {
+  const sym = String(code || '').trim();
+  if (!sym) {
+    return { ok: false, error: '缺少代码' };
+  }
+  const res = await fetch(`/api/company/basic-info?code=${encodeURIComponent(sym)}`);
+  const data = (await res.json().catch(() => ({}))) as CompanyBasicInfo;
+  if (!res.ok || !data?.ok) {
+    return {
+      ...data,
+      ok: false,
+      error: data.error || `basic-info ${res.status}`,
+    };
+  }
+  return { ...data, ok: true };
+}
+
+export type BidNoticeItem = {
+  index: number;
+  title?: string | null;
+  role_type?: string | null;
+  tenderee?: string | null;
+  tenderee_id?: string | null;
+  notice_type?: string | null;
+  project_budget?: string | null;
+  region?: string | null;
+  publish_date?: string | null;
+  notice_id?: string | null;
+};
+
+export type BidNoticesResult = {
+  ok: boolean;
+  company_name?: string;
+  order_no?: string;
+  page?: number;
+  size?: number;
+  total?: number;
+  items: BidNoticeItem[];
+  cached?: boolean;
+  source?: string;
+  error?: string;
+  profile?: ActualControllersResult['profile'];
+};
+
+/**
+ * 按股票代码查风鸟招投标公告
+ */
+export async function getBidNoticesByCode(
+  code: string,
+  options?: { page?: number; size?: number }
+): Promise<BidNoticesResult> {
+  const sym = String(code || '').trim();
+  if (!sym) {
+    return { ok: false, items: [], error: '缺少代码' };
+  }
+  const page = options?.page ?? 1;
+  const size = options?.size ?? 10;
+  const qs = new URLSearchParams({
+    code: sym,
+    page: String(page),
+    size: String(size),
+  });
+  const res = await fetch(`/api/company/bid-notices?${qs}`);
+  const data = (await res.json().catch(() => ({}))) as Partial<BidNoticesResult>;
+  if (!res.ok || !data?.ok) {
+    return {
+      ok: false,
+      items: [],
+      company_name: data.company_name,
+      page,
+      size,
+      total: 0,
+      profile: data.profile ?? null,
+      error: data.error || `bid-notices ${res.status}`,
+    };
+  }
+  return {
+    ok: true,
+    company_name: data.company_name,
+    order_no: data.order_no,
+    page: Number(data.page) || page,
+    size: Number(data.size) || size,
+    total: Number(data.total) || 0,
+    items: Array.isArray(data.items) ? data.items : [],
+    cached: Boolean(data.cached),
+    source: data.source,
+    profile: data.profile ?? null,
+  };
+}
+
+export type CompanyBundleResult = {
+  ok: boolean;
+  company_name?: string;
+  error?: string;
+  profile?: ActualControllersResult['profile'] & { ok?: boolean };
+  basic_info: CompanyBasicInfo;
+  actual_controllers: ActualControllersResult;
+  bid_notices: BidNoticesResult;
+};
+
+function friendlyCompanyError(raw: string | undefined | null): string {
+  const s = String(raw || '').trim();
+  if (!s) return '企业资料暂不可用';
+  if (s.includes('Expecting value') || s.includes('empty response') || s.includes('bad_json')) {
+    return '上游暂时无响应，请稍后重试';
+  }
+  return s;
+}
+
+/**
+ * 个股详情首屏聚合：全称一次解析 + 工商/实控人/招投标
+ */
+export async function getCompanyBundleByCode(
+  code: string,
+  options?: { bidPage?: number; bidSize?: number }
+): Promise<CompanyBundleResult> {
+  const sym = String(code || '').trim();
+  const empty: CompanyBundleResult = {
+    ok: false,
+    error: '缺少代码',
+    basic_info: { ok: false, error: '缺少代码' },
+    actual_controllers: { ok: false, items: [], error: '缺少代码' },
+    bid_notices: { ok: false, items: [], total: 0, error: '缺少代码' },
+  };
+  if (!sym) return empty;
+
+  const qs = new URLSearchParams({
+    code: sym,
+    bid_page: String(options?.bidPage ?? 1),
+    bid_size: String(options?.bidSize ?? 10),
+  });
+  const res = await fetch(`/api/company/bundle?${qs}`);
+  const data = (await res.json().catch(() => ({}))) as Partial<CompanyBundleResult> & {
+    detail?: unknown;
+  };
+  const basic = (data.basic_info || { ok: false }) as CompanyBasicInfo;
+  const ctrl = (data.actual_controllers || { ok: false, items: [] }) as ActualControllersResult;
+  const bids = (data.bid_notices || {
+    ok: false,
+    items: [],
+    total: 0,
+  }) as BidNoticesResult;
+
+  const topError = friendlyCompanyError(
+    data.error ||
+      (typeof data.detail === 'string' ? data.detail : null) ||
+      basic.error ||
+      ctrl.error ||
+      bids.error
+  );
+
+  return {
+    ok: Boolean(data.ok) || Boolean(basic.ok) || Boolean(ctrl.ok) || Boolean(bids.ok),
+    company_name: data.company_name,
+    error: data.ok || basic.ok || ctrl.ok || bids.ok ? undefined : topError,
+    profile: data.profile ?? undefined,
+    basic_info: {
+      ...basic,
+      ok: Boolean(basic.ok),
+      error: basic.ok ? undefined : friendlyCompanyError(basic.error),
+    },
+    actual_controllers: {
+      ...ctrl,
+      ok: Boolean(ctrl.ok),
+      items: Array.isArray(ctrl.items) ? ctrl.items : [],
+      error: ctrl.ok ? undefined : friendlyCompanyError(ctrl.error),
+    },
+    bid_notices: {
+      ...bids,
+      ok: Boolean(bids.ok),
+      items: Array.isArray(bids.items) ? bids.items : [],
+      total: Number(bids.total) || 0,
+      error: bids.ok ? undefined : friendlyCompanyError(bids.error),
+    },
+  };
 }
 
 // ========== 其他 API ==========

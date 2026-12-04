@@ -25,11 +25,12 @@ _running_job_id: str | None = None
 
 def _register_handlers() -> None:
     def ths_handler() -> dict[str, Any]:
-        # 阻塞执行，便于写回完整结果
-        return run_ths_concept_sync(delay=0.05, workers=6)
+        # 每日 11:00 / 手动：仅目录（字母表+gnSection）；个股全量对齐另走手动全量
+        return run_ths_concept_sync(delay=0.2, workers=6, catalog_only=True)
 
     def em_handler() -> dict[str, Any]:
-        return run_em_board_sync(delay=0.05, workers=6)
+        # 定时任务只刷目录（概念资金流 clist）；个股 F10 对齐走手动「同步东财概念个股」
+        return run_em_board_sync(delay=0.05, workers=6, catalog_only=True)
 
     def cal_handler() -> dict[str, Any]:
         return run_finance_calendar_sync(page_delay=0.12)

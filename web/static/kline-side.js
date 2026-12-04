@@ -709,6 +709,8 @@
   let nextMark = "";
   let yahooSymbol = "";
   let pageSymbol = "";
+  /** xuangubao | feedgen */
+  let newsSource = "xuangubao";
 
   function codeOf(symbol) {
     const s = String(symbol || "").trim();
@@ -1084,11 +1086,13 @@
         ? `<div class="side-empty">${emptyMsg}</div>`
         : `${renderTable(list, { notice: isNotice, qa: isQa })}${moreBtn}`;
 
+    const msgSourceLabel =
+      newsSource === "feedgen" ? "资讯聚合" : "选股宝消息";
     const summary = isNotice
       ? `${esc(code || pageSymbol || "—")} · 巨潮公告 · ${noticeTotal || notices.length} 条`
       : isQa
         ? `${esc(code || pageSymbol || "—")} · 互动问答 · ${qaTotal || qaItems.length} 条`
-        : `${esc(code || pageSymbol || "—")} · 选股宝消息 · ${xgbItemsNoNotice().length} 条`;
+        : `${esc(code || pageSymbol || "—")} · ${msgSourceLabel} · ${xgbItemsNoNotice().length} 条`;
 
     setHtml(`<div class="news-side-inner">
       <div class="news-side-summary">${summary}</div>
@@ -1244,6 +1248,7 @@
       items = [];
       nextMark = "";
       yahooSymbol = "";
+      newsSource = "xuangubao";
       pageSymbol = symbol;
       renderEmpty("请选择 A 股六位代码");
       return;
@@ -1276,7 +1281,8 @@
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.ok) {
         if (!append) {
-          renderEmpty(data?.error || `加载失败（HTTP ${res.status}）`);
+          const tip = [data?.error, data?.hint].filter(Boolean).join("；");
+          renderEmpty(tip || `加载失败（HTTP ${res.status}）`);
           lastKey = "";
         }
         return;
@@ -1286,6 +1292,7 @@
       );
       pageSymbol = symbol;
       yahooSymbol = String(data.yahoo_symbol || "");
+      newsSource = String(data.source || "xuangubao");
       nextMark = String(data.next_mark || "");
       if (append) {
         const seen = new Set(items.map((m) => m.Id));
