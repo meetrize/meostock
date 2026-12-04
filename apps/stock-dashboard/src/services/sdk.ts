@@ -1573,6 +1573,93 @@ export async function getBidNoticesByCode(
   };
 }
 
+export type CompanyBundleResult = {
+  ok: boolean;
+  company_name?: string;
+  error?: string;
+  profile?: ActualControllersResult['profile'] & { ok?: boolean };
+  basic_info: CompanyBasicInfo;
+  actual_controllers: ActualControllersResult;
+  bid_notices: BidNoticesResult;
+};
+
+function friendlyCompanyError(raw: string | undefined | null): string {
+  const s = String(raw || '').trim();
+  if (!s) return '企业资料暂不可用';
+  if (s.includes('Expecting value') || s.includes('empty response') || s.includes('bad_json')) {
+    return '上游暂时无响应，请稍后重试';
+  }
+  return s;
+}
+
+/**
+ * 个股详情首屏聚合：全称一次解析 + 工商/实控人/招投标
+ */
+export async function getCompanyBundleByCode(
+  code: string,
+  options?: { bidPage?: number; bidSize?: number }
+): Promise<CompanyBundleResult> {
+  const sym = String(code || '').trim();
+  const empty: CompanyBundleResult = {
+    ok: false,
+    error: '缺少代码',
+    basic_info: { ok: false, error: '缺少代码' },
+    actual_controllers: { ok: false, items: [], error: '缺少代码' },
+    bid_notices: { ok: false, items: [], total: 0, error: '缺少代码' },
+  };
+  if (!sym) return empty;
+
+  const qs = new URLSearchParams({
+    code: sym,
+    bid_page: String(options?.bidPage ?? 1),
+    bid_size: String(options?.bidSize ?? 10),
+  });
+  const res = await fetch(`/api/company/bundle?${qs}`);
+  const data = (await res.json().catch(() => ({}))) as Partial<CompanyBundleResult> & {
+    detail?: unknown;
+  };
+  const basic = (data.basic_info || { ok: false }) as CompanyBasicInfo;
+  const ctrl = (data.actual_controllers || { ok: false, items: [] }) as ActualControllersResult;
+  const bids = (data.bid_notices || {
+    ok: false,
+    items: [],
+    total: 0,
+  }) as BidNoticesResult;
+
+  const topError = friendlyCompanyError(
+    data.error ||
+      (typeof data.detail === 'string' ? data.detail : null) ||
+      basic.error ||
+      ctrl.error ||
+      bids.error
+  );
+
+  return {
+    ok: Boolean(data.ok) || Boolean(basic.ok) || Boolean(ctrl.ok) || Boolean(bids.ok),
+    company_name: data.company_name,
+    error: data.ok || basic.ok || ctrl.ok || bids.ok ? undefined : topError,
+    profile: data.profile ?? null,
+    basic_info: {
+      ...basic,
+      ok: Boolean(basic.ok),
+      error: basic.ok ? undefined : friendlyCompanyError(basic.error),
+    },
+    actual_controllers: {
+      ...ctrl,
+      ok: Boolean(ctrl.ok),
+      items: Array.isArray(ctrl.items) ? ctrl.items : [],
+      error: ctrl.ok ? undefined : friendlyCompanyError(ctrl.error),
+    },
+    bid_notices: {
+      ...bids,
+      ok: Boolean(bids.ok),
+      items: Array.isArray(bids.items) ? bids.items : [],
+      total: Number(bids.total) || 0,
+      error: bids.ok ? undefined : friendlyCompanyError(bids.error),
+    },
+  };
+}
+
 // ========== 其他 API ==========
 
 /**

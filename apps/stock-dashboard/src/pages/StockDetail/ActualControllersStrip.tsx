@@ -4,9 +4,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  getActualControllersByCode,
   getBidNoticesByCode,
-  getCompanyBasicInfoByCode,
+  getCompanyBundleByCode,
   type ActualControllerItem,
   type ActualControllersResult,
   type BidNoticeItem,
@@ -103,8 +102,7 @@ export function ActualControllersStrip({ code }: { code: string }) {
   const [bidLoadingMore, setBidLoadingMore] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
+  const loadBundle = useCallback(async () => {
     if (!code) {
       setCtrl(null);
       setBasic(null);
@@ -115,35 +113,60 @@ export function ActualControllersStrip({ code }: { code: string }) {
     }
     setLoading(true);
     setBidPage(1);
-    void Promise.all([
-      getCompanyBasicInfoByCode(code).catch((err) => ({
-        ok: false as const,
-        error: err instanceof Error ? err.message : String(err),
-      })),
-      getActualControllersByCode(code).catch((err) => ({
-        ok: false as const,
-        items: [] as ActualControllerItem[],
-        error: err instanceof Error ? err.message : String(err),
-      })),
-      getBidNoticesByCode(code, { page: 1, size: BID_PAGE_SIZE }).catch((err) => ({
-        ok: false as const,
-        items: [] as BidNoticeItem[],
-        total: 0,
-        page: 1,
-        size: BID_PAGE_SIZE,
-        error: err instanceof Error ? err.message : String(err),
-      })),
-    ])
-      .then(([basicRes, ctrlRes, bidRes]) => {
-        if (cancelled) return;
-        setBasic(basicRes);
-        setCtrl(ctrlRes);
-        setBids(bidRes);
-        setBidItems(Array.isArray(bidRes.items) ? bidRes.items : []);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+    try {
+      const bundle = await getCompanyBundleByCode(code, {
+        bidPage: 1,
+        bidSize: BID_PAGE_SIZE,
       });
+      setBasic(bundle.basic_info);
+      setCtrl(bundle.actual_controllers);
+      setBids(bundle.bid_notices);
+      setBidItems(Array.isArray(bundle.bid_notices.items) ? bundle.bid_notices.items : []);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setBasic({ ok: false, error: msg });
+      setCtrl({ ok: false, items: [], error: msg });
+      setBids({ ok: false, items: [], total: 0, error: msg });
+      setBidItems([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [code]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      if (!code) {
+        setCtrl(null);
+        setBasic(null);
+        setBids(null);
+        setBidItems([]);
+        setBidPage(1);
+        return;
+      }
+      setLoading(true);
+      setBidPage(1);
+      try {
+        const bundle = await getCompanyBundleByCode(code, {
+          bidPage: 1,
+          bidSize: BID_PAGE_SIZE,
+        });
+        if (cancelled) return;
+        setBasic(bundle.basic_info);
+        setCtrl(bundle.actual_controllers);
+        setBids(bundle.bid_notices);
+        setBidItems(Array.isArray(bundle.bid_notices.items) ? bundle.bid_notices.items : []);
+      } catch (err) {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        setBasic({ ok: false, error: msg });
+        setCtrl({ ok: false, items: [], error: msg });
+        setBids({ ok: false, items: [], total: 0, error: msg });
+        setBidItems([]);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
     return () => {
       cancelled = true;
     };
@@ -270,8 +293,20 @@ export function ActualControllersStrip({ code }: { code: string }) {
             ))}
           </dl>
         ) : (
-          <div className={styles.muted}>
-            {basic && !basic.ok ? basic.error || '工商信息暂不可用' : '暂无工商信息'}
+          <div className={styles.basicEmpty}>
+            <span className={styles.muted}>
+              {basic && !basic.ok ? basic.error || '工商信息暂不可用' : '暂无工商信息'}
+            </span>
+            {basic && !basic.ok ? (
+              <button
+                type="button"
+                className={styles.moreBtn}
+                disabled={loading}
+                onClick={() => void loadBundle()}
+              >
+                {loading ? '重试中…' : '重试'}
+              </button>
+            ) : null}
           </div>
         )}
       </div>

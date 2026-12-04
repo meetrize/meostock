@@ -10,6 +10,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from threading import Lock
 from typing import Any
 
 from fastapi import APIRouter, Query
@@ -34,6 +36,32 @@ _NAME_TTL = 24 * 3600
 _CTRL_TTL = 6 * 3600
 _BASIC_TTL = 6 * 3600
 _BID_TTL = 30 * 60
+# 同一股票/企业全称的并发首屏请求合并，避免东财/风鸟冷启动被打爆
+_NAME_LOCKS: dict[str, Lock] = {}
+_NAME_LOCKS_GUARD = Lock()
+_HTTP_RETRIES = 3
+_HTTP_RETRY_SLEEP = 0.35
+
+
+def _name_lock(key: str) -> Lock:
+    with _NAME_LOCKS_GUARD:
+        lock = _NAME_LOCKS.get(key)
+        if lock is None:
+            lock = Lock()
+            _NAME_LOCKS[key] = lock
+        return lock
+
+
+def _is_transient_parse_error(err: str | None) -> bool:
+    s = str(err or "")
+    return (
+        "Expecting value" in s
+        or "JSONDecodeError" in s
+        or "empty response" in s.lower()
+        or "返回空" in s
+        or "非 JSON" in s
+        or "Unterminated string" in s
+    )
 
 
 def _em_code(symbol: str) -> str | None:
@@ -63,7 +91,7 @@ def _em_code(symbol: str) -> str | None:
     return f"SZ{digits}"
 
 
-def _http_json(
+def _http_json_once(
     url: str,
     *,
     method: str = "GET",
@@ -85,17 +113,75 @@ def _http_json(
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
-            payload = json.loads(raw) if raw.strip() else {}
+            if not raw.strip():
+                return int(resp.status), {"error": "empty response", "error_code": "empty_body"}
+            try:
+                payload = json.loads(raw)
+            except json.JSONDecodeError as e:
+                preview = raw[:120].replace("\n", " ")
+                return 502, {
+                    "error": str(e),
+                    "error_code": "bad_json",
+                    "preview": preview,
+                }
+            if not isinstance(payload, dict):
+                return int(resp.status), {"error": "expected object", "raw": payload}
             return int(resp.status), payload
     except urllib.error.HTTPError as e:
         raw = e.read().decode("utf-8", errors="replace") if e.fp else ""
         try:
             payload = json.loads(raw) if raw.strip() else {"error": e.reason}
         except json.JSONDecodeError:
-            payload = {"error": raw or str(e.reason)}
+            payload = {"error": raw.strip() or str(e.reason) or f"HTTP {e.code}"}
+        if not isinstance(payload, dict):
+            payload = {"error": str(payload)}
         return int(e.code), payload
     except Exception as e:  # noqa: BLE001
         return 502, {"error": str(e)}
+
+
+def _http_json(
+    url: str,
+    *,
+    method: str = "GET",
+    body: dict[str, Any] | None = None,
+    timeout: float = 15.0,
+    headers: dict[str, str] | None = None,
+    retries: int = _HTTP_RETRIES,
+) -> tuple[int, Any]:
+    """带短重试：消化东财/风鸟冷启动偶发空 body、非 JSON。"""
+    attempts = max(1, int(retries or 1))
+    last_status = 502
+    last_payload: Any = {"error": "request failed"}
+    for i in range(attempts):
+        status, payload = _http_json_once(
+            url, method=method, body=body, timeout=timeout, headers=headers
+        )
+        last_status, last_payload = status, payload
+        err = None
+        if isinstance(payload, dict):
+            err = payload.get("error") or payload.get("detail")
+        # 成功 JSON 对象且无瞬时解析错误码
+        if (
+            status < 400
+            and isinstance(payload, dict)
+            and payload.get("error_code") not in ("empty_body", "bad_json")
+            and not _is_transient_parse_error(str(err) if err else None)
+        ):
+            return status, payload
+        # 业务 4xx（缺参等）不重试
+        if 400 <= status < 500 and status != 429:
+            return status, payload
+        if i + 1 < attempts:
+            time.sleep(_HTTP_RETRY_SLEEP * (i + 1))
+            _log.warning(
+                "http retry %s/%s %s %s",
+                i + 1,
+                attempts,
+                method,
+                url.split("?", 1)[0],
+            )
+    return last_status, last_payload
 
 
 def fetch_listed_company_profile(symbol: str) -> dict[str, Any]:
@@ -109,47 +195,57 @@ def fetch_listed_company_profile(symbol: str) -> dict[str, Any]:
     if hit and hit[0] > now:
         return {**hit[1], "cached": True}
 
-    url = (
-        "https://emweb.securities.eastmoney.com/PC_HSF10/CompanySurvey/"
-        f"CompanySurveyAjax?code={urllib.parse.quote(em)}"
-    )
-    status, data = _http_json(
-        url,
-        timeout=12.0,
-        headers={"Referer": "https://emweb.securities.eastmoney.com/"},
-    )
-    if status >= 400 or not isinstance(data, dict):
-        return {
-            "ok": False,
-            "error": (data.get("error") if isinstance(data, dict) else None)
-            or f"东财公司概况失败 HTTP {status}",
-            "em_code": em,
-        }
+    lock = _name_lock(f"em:{em}")
+    with lock:
+        now = time.time()
+        hit = _NAME_CACHE.get(em)
+        if hit and hit[0] > now:
+            return {**hit[1], "cached": True}
 
-    jbzl = data.get("jbzl") if isinstance(data.get("jbzl"), dict) else {}
-    company_name = str(jbzl.get("gsmc") or "").strip()
-    short_name = str(jbzl.get("agjc") or "").strip()
-    if not company_name:
-        return {
-            "ok": False,
-            "error": "未解析到企业全称",
-            "em_code": em,
-            "raw_keys": list(data.keys())[:12],
-        }
+        url = (
+            "https://emweb.securities.eastmoney.com/PC_HSF10/CompanySurvey/"
+            f"CompanySurveyAjax?code={urllib.parse.quote(em)}"
+        )
+        status, data = _http_json(
+            url,
+            timeout=12.0,
+            headers={"Referer": "https://emweb.securities.eastmoney.com/"},
+        )
+        if status >= 400 or not isinstance(data, dict) or data.get("error_code") in (
+            "empty_body",
+            "bad_json",
+        ):
+            return {
+                "ok": False,
+                "error": (data.get("error") if isinstance(data, dict) else None)
+                or f"东财公司概况失败 HTTP {status}",
+                "em_code": em,
+            }
 
-    out = {
-        "ok": True,
-        "em_code": em,
-        "company_name": company_name,
-        "short_name": short_name,
-        "legal_person": str(jbzl.get("frdb") or "").strip() or None,
-        "chairman": str(jbzl.get("dsz") or "").strip() or None,
-        "industry": str(jbzl.get("sshy") or "").strip() or None,
-        "website": str(jbzl.get("gswz") or "").strip() or None,
-        "cached": False,
-    }
-    _NAME_CACHE[em] = (now + _NAME_TTL, {**out, "cached": True})
-    return out
+        jbzl = data.get("jbzl") if isinstance(data.get("jbzl"), dict) else {}
+        company_name = str(jbzl.get("gsmc") or "").strip()
+        short_name = str(jbzl.get("agjc") or "").strip()
+        if not company_name:
+            return {
+                "ok": False,
+                "error": "未解析到企业全称",
+                "em_code": em,
+                "raw_keys": list(data.keys())[:12],
+            }
+
+        out = {
+            "ok": True,
+            "em_code": em,
+            "company_name": company_name,
+            "short_name": short_name,
+            "legal_person": str(jbzl.get("frdb") or "").strip() or None,
+            "chairman": str(jbzl.get("dsz") or "").strip() or None,
+            "industry": str(jbzl.get("sshy") or "").strip() or None,
+            "website": str(jbzl.get("gswz") or "").strip() or None,
+            "cached": False,
+        }
+        _NAME_CACHE[em] = (now + _NAME_TTL, {**out, "cached": True})
+        return out
 
 
 def fetch_actual_controllers(
@@ -415,6 +511,83 @@ def fetch_bid_notices(
     return out
 
 
+def fetch_company_bundle(
+    symbol: str,
+    *,
+    bid_page: int = 1,
+    bid_size: int = 10,
+) -> dict[str, Any]:
+    """个股页首屏：全称只解析一次，再并行拉工商 / 实控人 / 招投标。"""
+    profile = fetch_listed_company_profile(symbol)
+    if not profile.get("ok"):
+        return {
+            "ok": False,
+            "error": profile.get("error") or "无法解析企业全称",
+            "profile": profile,
+            "basic_info": {"ok": False, "error": profile.get("error"), "items": None},
+            "actual_controllers": {"ok": False, "error": profile.get("error"), "items": []},
+            "bid_notices": {"ok": False, "error": profile.get("error"), "items": [], "total": 0},
+        }
+
+    name = str(profile.get("company_name") or "").strip()
+
+    def _basic() -> dict[str, Any]:
+        return fetch_basic_info(company_name=name)
+
+    def _ctrl() -> dict[str, Any]:
+        return fetch_actual_controllers(company_name=name)
+
+    def _bids() -> dict[str, Any]:
+        return fetch_bid_notices(company_name=name, page=bid_page, size=bid_size)
+
+    basic: dict[str, Any] = {"ok": False, "error": "未执行"}
+    ctrl: dict[str, Any] = {"ok": False, "error": "未执行", "items": []}
+    bids: dict[str, Any] = {"ok": False, "error": "未执行", "items": [], "total": 0}
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futs = {
+            pool.submit(_basic): "basic",
+            pool.submit(_ctrl): "ctrl",
+            pool.submit(_bids): "bids",
+        }
+        for fut in as_completed(futs):
+            kind = futs[fut]
+            try:
+                data = fut.result()
+            except Exception as exc:  # noqa: BLE001
+                data = {"ok": False, "error": str(exc)}
+            if kind == "basic":
+                basic = data
+            elif kind == "ctrl":
+                ctrl = data
+            else:
+                bids = data
+
+    # 附上统一 profile，避免子结果缺全称
+    brief = _profile_brief(profile, name)
+    for part in (basic, ctrl, bids):
+        if isinstance(part, dict) and not part.get("profile"):
+            part["profile"] = brief
+
+    ok_any = bool(basic.get("ok") or ctrl.get("ok") or bids.get("ok"))
+    return {
+        "ok": ok_any,
+        "company_name": name,
+        "profile": brief,
+        "basic_info": basic,
+        "actual_controllers": ctrl,
+        "bid_notices": bids,
+        "error": None
+        if ok_any
+        else (
+            basic.get("error")
+            or ctrl.get("error")
+            or bids.get("error")
+            or "企业资料暂不可用"
+        ),
+    }
+
+
 @router.get("/profile")
 def company_profile(
     code: str = Query(..., description="如 sz000158 / 000158.SZ / 000158"),
@@ -422,6 +595,20 @@ def company_profile(
     """东财 F10：上市公司全称等基础资料。"""
     data = fetch_listed_company_profile(code)
     status = 200 if data.get("ok") else (400 if data.get("error_code") == "bad_symbol" else 502)
+    return JSONResponse(data, status_code=status)
+
+
+@router.get("/bundle")
+def company_bundle(
+    code: str = Query(..., description="如 sz002026；一次返回工商+实控人+招投标"),
+    bid_page: int = Query(1, ge=1),
+    bid_size: int = Query(10, ge=1, le=100),
+) -> JSONResponse:
+    """个股详情首屏聚合，避免前端并行打三次导致冷启动空响应。"""
+    data = fetch_company_bundle(code, bid_page=bid_page, bid_size=bid_size)
+    # 有全称或任一块成功 → 200；全失败才 502
+    has_name = bool((data.get("company_name") or "").strip())
+    status = 200 if has_name or data.get("ok") else 502
     return JSONResponse(data, status_code=status)
 
 
