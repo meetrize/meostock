@@ -1638,7 +1638,7 @@ export async function getCompanyBundleByCode(
     ok: Boolean(data.ok) || Boolean(basic.ok) || Boolean(ctrl.ok) || Boolean(bids.ok),
     company_name: data.company_name,
     error: data.ok || basic.ok || ctrl.ok || bids.ok ? undefined : topError,
-    profile: data.profile ?? null,
+    profile: data.profile ?? undefined,
     basic_info: {
       ...basic,
       ok: Boolean(basic.ok),
