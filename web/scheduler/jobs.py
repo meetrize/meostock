@@ -141,6 +141,15 @@ DEFAULT_JOBS: list[dict[str, Any]] = [
         "interval_minutes": 60,
         "align_portal_kline_eod": "crypto",
     },
+    {
+        "id": "listed_company_controllers_sync",
+        "name": "A股实际控制人同步",
+        "job_type": "listed_company_controllers_sync",
+        "enabled": 1,
+        "interval_minutes": 1440,
+        # 每天 22:00 全市场扫一遍风鸟实控人并落库
+        "align_next_10pm": True,
+    },
 ]
 
 
@@ -182,6 +191,13 @@ def _default_next_run(job: dict[str, Any], now: float) -> float:
             from scheduler.finance_calendar_sync import next_local_hour_ts
 
             return next_local_hour_ts(11, now)
+        except Exception:  # noqa: BLE001
+            pass
+    if job.get("align_next_10pm"):
+        try:
+            from scheduler.finance_calendar_sync import next_local_hour_ts
+
+            return next_local_hour_ts(22, now)
         except Exception:  # noqa: BLE001
             pass
     if job.get("align_zt_eod") or job.get("id") == "zt_pool_eod_snapshot":
@@ -227,6 +243,7 @@ def ensure_default_jobs() -> None:
                     or job.get("align_next_3am")
                     or job.get("align_next_230am")
                     or job.get("align_next_11am")
+                    or job.get("align_next_10pm")
                 ):
                     want_interval = int(job.get("interval_minutes") or 1440)
                     want_next = _default_next_run(job, now)
@@ -243,6 +260,8 @@ def ensure_default_jobs() -> None:
                             want_hour, want_min = 3, 0
                         elif job.get("align_next_11am"):
                             want_hour, want_min = 11, 0
+                        elif job.get("align_next_10pm"):
+                            want_hour, want_min = 22, 0
                         else:
                             want_hour, want_min = 2, 0
                         if local.tm_hour != want_hour or local.tm_min != want_min:
@@ -473,6 +492,13 @@ def _next_run_after_finish(job_id: str, now: float, interval_minutes: int) -> fl
             from scheduler.finance_calendar_sync import next_local_hour_ts
 
             return next_local_hour_ts(11, now)
+        except Exception:  # noqa: BLE001
+            pass
+    if meta.get("align_next_10pm") or job_id == "listed_company_controllers_sync":
+        try:
+            from scheduler.finance_calendar_sync import next_local_hour_ts
+
+            return next_local_hour_ts(22, now)
         except Exception:  # noqa: BLE001
             pass
     if job_id == "zt_pool_eod_snapshot":

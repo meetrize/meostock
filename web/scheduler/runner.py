@@ -106,6 +106,17 @@ def _register_handlers() -> None:
     for _lane in ("cn", "asia", "eu", "us", "crypto"):
         jobs_mod.register_handler(f"portal_kline_eod_{_lane}", _portal_eod(_lane))
 
+    def listed_company_controllers_handler() -> dict[str, Any]:
+        from scheduler.listed_company_controllers_sync import (
+            run_listed_company_controllers_sync,
+        )
+
+        return run_listed_company_controllers_sync(delay=0.2, force=False)
+
+    jobs_mod.register_handler(
+        "listed_company_controllers_sync", listed_company_controllers_handler
+    )
+
 
 def _tick() -> None:
     global _running_job_id

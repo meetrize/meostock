@@ -502,9 +502,9 @@
   line-height: 1.25;
 }
 
-/* 非概念/涨跌停原因列：尽量按内容收缩 */
-.table th:not(.conceptCol):not(.limitReasonCol),
-.table td:not(.conceptCol):not(.limitReasonCol) {
+/* 非概念/涨跌停原因/实控人列：尽量按内容收缩 */
+.table th:not(.conceptCol):not(.limitReasonCol):not(.controllerCol),
+.table td:not(.conceptCol):not(.limitReasonCol):not(.controllerCol) {
   width: 1%;
   white-space: nowrap;
 }
@@ -539,6 +539,18 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
   font-family: var(--font-mono);
+}
+
+/* 最终实控人：单名，固定宽避免翻页抖动 */
+.controllerCol {
+  width: 120px;
+  min-width: 120px;
+  max-width: 160px;
+  padding-left: 4px !important;
+  padding-right: 4px !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* 概念列固定宽度，避免翻页补概念时先宽后窄抖动 */

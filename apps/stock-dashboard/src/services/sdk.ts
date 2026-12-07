@@ -1395,6 +1395,9 @@ export type ActualControllersResult = {
   items: ActualControllerItem[];
   cached?: boolean;
   source?: string;
+  from_db?: boolean;
+  persisted?: boolean;
+  synced_at?: number | null;
   error?: string;
   profile?: {
     company_name?: string;
@@ -1405,6 +1408,52 @@ export type ActualControllersResult = {
     industry?: string | null;
   } | null;
 };
+
+export type UltimateControllerInfo = {
+  name: string;
+  controller_id?: string | null;
+  benefit_ratio?: string | null;
+};
+
+/**
+ * 行情批量：读库取每只股票的最终实控人（排序第一），不打上游
+ */
+export async function getUltimateControllersByCodes(
+  codes: string[]
+): Promise<Record<string, UltimateControllerInfo>> {
+  const unique = [
+    ...new Set(
+      codes
+        .map((c) => normalizeStockCode(c).replace(/^(sh|sz|bj)/i, ''))
+        .filter(Boolean)
+    ),
+  ];
+  if (!unique.length) return {};
+
+  const out: Record<string, UltimateControllerInfo> = {};
+  const chunkSize = 80;
+  for (let i = 0; i < unique.length; i += chunkSize) {
+    const chunk = unique.slice(i, i + chunkSize);
+    const res = await fetch(
+      `/api/company/ultimate-controllers?codes=${encodeURIComponent(chunk.join(','))}`
+    );
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      map?: Record<string, UltimateControllerInfo>;
+    };
+    if (!res.ok || !data?.ok || !data.map) continue;
+    for (const [code, info] of Object.entries(data.map)) {
+      const name = String(info?.name || '').trim();
+      if (!name) continue;
+      out[code] = {
+        name,
+        controller_id: info.controller_id ?? null,
+        benefit_ratio: info.benefit_ratio ?? null,
+      };
+    }
+  }
+  return out;
+}
 
 /**
  * 按股票代码查上市公司全称 + 风鸟实际控制人（服务端聚合）
@@ -1437,6 +1486,14 @@ export async function getActualControllersByCode(
     items: Array.isArray(data.items) ? data.items : [],
     cached: Boolean(data.cached),
     source: data.source,
+    from_db: Boolean(data.from_db),
+    persisted: Boolean(data.persisted),
+    synced_at:
+      typeof data.synced_at === 'number'
+        ? data.synced_at
+        : data.synced_at
+          ? Number(data.synced_at)
+          : null,
     profile: data.profile ?? null,
   };
 }

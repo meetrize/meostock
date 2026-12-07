@@ -344,6 +344,43 @@ def fetch_actual_controllers(
     return out
 
 
+def resolve_actual_controllers(
+    *,
+    company_name: str | None = None,
+    symbol: str | None = None,
+    force_refresh: bool = False,
+) -> dict[str, Any]:
+    """优先读库；缺库时实时拉风鸟并写入（页面回填）。"""
+    from company import store as company_store
+
+    sym = (symbol or "").strip()
+    if sym and not force_refresh:
+        try:
+            db_hit = company_store.get_controllers_payload(sym)
+        except Exception as exc:  # noqa: BLE001
+            _log.warning("controllers db read failed %s: %s", sym, exc)
+            db_hit = None
+        if db_hit is not None:
+            return db_hit
+
+    live = fetch_actual_controllers(company_name=company_name, symbol=symbol or None)
+    if live.get("ok") and sym:
+        try:
+            company_store.save_controllers_success(
+                code=sym, symbol=sym, payload=live
+            )
+            live = {
+                **live,
+                "from_db": False,
+                "persisted": True,
+                "synced_at": time.time(),
+                "source": live.get("source") or "riskbird",
+            }
+        except Exception as exc:  # noqa: BLE001
+            _log.warning("controllers persist failed %s: %s", sym, exc)
+    return live
+
+
 def _resolve_company_name(
     *,
     company_name: str | None = None,
@@ -516,8 +553,12 @@ def fetch_company_bundle(
     *,
     bid_page: int = 1,
     bid_size: int = 10,
+    refresh_controllers: bool = False,
 ) -> dict[str, Any]:
-    """个股页首屏：全称只解析一次，再并行拉工商 / 实控人 / 招投标。"""
+    """个股页首屏：全称只解析一次，再并行拉工商 / 实控人 / 招投标。
+
+    实控人优先读库；缺库时实时回填并写入。
+    """
     profile = fetch_listed_company_profile(symbol)
     if not profile.get("ok"):
         return {
@@ -535,7 +576,11 @@ def fetch_company_bundle(
         return fetch_basic_info(company_name=name)
 
     def _ctrl() -> dict[str, Any]:
-        return fetch_actual_controllers(company_name=name)
+        return resolve_actual_controllers(
+            symbol=symbol,
+            company_name=name,
+            force_refresh=refresh_controllers,
+        )
 
     def _bids() -> dict[str, Any]:
         return fetch_bid_notices(company_name=name, page=bid_page, size=bid_size)
@@ -603,9 +648,15 @@ def company_bundle(
     code: str = Query(..., description="如 sz002026；一次返回工商+实控人+招投标"),
     bid_page: int = Query(1, ge=1),
     bid_size: int = Query(10, ge=1, le=100),
+    refresh: int = Query(0, ge=0, le=1, description="1=强制刷新实控人并写库"),
 ) -> JSONResponse:
     """个股详情首屏聚合，避免前端并行打三次导致冷启动空响应。"""
-    data = fetch_company_bundle(code, bid_page=bid_page, bid_size=bid_size)
+    data = fetch_company_bundle(
+        code,
+        bid_page=bid_page,
+        bid_size=bid_size,
+        refresh_controllers=bool(refresh),
+    )
     # 有全称或任一块成功 → 200；全失败才 502
     has_name = bool((data.get("company_name") or "").strip())
     status = 200 if has_name or data.get("ok") else 502
@@ -654,20 +705,51 @@ def bid_notices_by_name(payload: dict[str, Any]) -> JSONResponse:
     return JSONResponse(data, status_code=status)
 
 
+@router.get("/ultimate-controllers")
+def ultimate_controllers_map(
+    codes: str = Query(..., description="逗号分隔，如 000158,000001 或 sz000158"),
+) -> JSONResponse:
+    """行情表批量：每只股票只返回排序第一的最终实控人（读库，不打上游）。"""
+    from company import store as company_store
+
+    parts = [p.strip() for p in (codes or "").split(",") if p.strip()]
+    if not parts:
+        return JSONResponse({"ok": False, "error": "缺少 codes"}, status_code=400)
+    if len(parts) > 200:
+        return JSONResponse({"ok": False, "error": "codes 最多 200 个"}, status_code=400)
+    try:
+        data = company_store.get_ultimate_controllers_map(parts)
+    except Exception as exc:  # noqa: BLE001
+        _log.warning("ultimate-controllers map failed: %s", exc)
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
+    return JSONResponse({"ok": True, "map": data, "count": len(data)})
+
+
 @router.get("/actual-controllers")
 def actual_controllers_by_code(
-    code: str = Query(..., description="如 sz000158；服务端先解析全称再查风鸟"),
+    code: str = Query(..., description="如 sz000158；优先读库，缺库时实时回填"),
+    refresh: int = Query(0, ge=0, le=1, description="1=强制刷新并写库"),
 ) -> JSONResponse:
-    """按股票代码查实际控制人（东财全称 + 风鸟）。"""
-    data = fetch_actual_controllers(symbol=code)
+    """按股票代码查实际控制人：库优先，缺库实时回填写入。"""
+    data = resolve_actual_controllers(symbol=code, force_refresh=bool(refresh))
     status = 200 if data.get("ok") else (400 if data.get("error_code") == "bad_request" else 502)
     return JSONResponse(data, status_code=status)
 
 
 @router.post("/actual-controllers")
 def actual_controllers_by_name(payload: dict[str, Any]) -> JSONResponse:
-    """按企业全称直查风鸟（与 spider-relay 同构）。"""
-    name = str((payload or {}).get("company_name") or "").strip()
-    data = fetch_actual_controllers(company_name=name)
+    """按企业全称直查风鸟（运维/调试；成功时若带 code 可写库）。"""
+    body = payload or {}
+    name = str(body.get("company_name") or "").strip()
+    code = str(body.get("code") or body.get("symbol") or "").strip() or None
+    refresh = bool(body.get("refresh"))
+    if code:
+        data = resolve_actual_controllers(
+            symbol=code,
+            company_name=name or None,
+            force_refresh=refresh,
+        )
+    else:
+        data = fetch_actual_controllers(company_name=name)
     status = 200 if data.get("ok") else (400 if data.get("error_code") == "bad_request" else 502)
     return JSONResponse(data, status_code=status)

@@ -60,6 +60,12 @@ type SyncProgress = {
   backfill_done?: number;
   backfill_pending?: number;
   universe?: number;
+  pending?: number;
+  db_ok?: number;
+  written?: number;
+  last_status?: string | null;
+  last_detail?: string | null;
+  started_at?: number | null;
   message?: string;
   last_error?: string | null;
   source?: string;
@@ -94,6 +100,7 @@ function jobProgressKey(jobType: string): string | null {
   if (jobType === 'irm_qa_sync') return 'irmQa';
   if (jobType === 'irm_cninfo_sz_track') return 'irmCninfoSz';
   if (jobType === 'irm_sseinfo_sh_track') return 'irmSseinfoSh';
+  if (jobType === 'listed_company_controllers_sync') return 'listedCtrl';
   return null;
 }
 
@@ -110,13 +117,15 @@ export function Scheduler() {
   const [irmQaProgress, setIrmQaProgress] = useState<SyncProgress | null>(null);
   const [irmCninfoSzProgress, setIrmCninfoSzProgress] = useState<SyncProgress | null>(null);
   const [irmSseinfoShProgress, setIrmSseinfoShProgress] = useState<SyncProgress | null>(null);
+  const [listedCtrlProgress, setListedCtrlProgress] = useState<SyncProgress | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [stoppingIrm, setStoppingIrm] = useState(false);
   const [stoppingCninfoSz, setStoppingCninfoSz] = useState(false);
   const [stoppingSseinfoSh, setStoppingSseinfoSh] = useState(false);
 
-  // 顶部条只给其它任务用；巨潮公告进度只画在对应任务卡片内
+  // 顶部条：优先显示正在跑的任务；巨潮等详细进度仍在各自卡片内
   const activeProgress = useMemo(() => {
+    if (listedCtrlProgress?.active) return listedCtrlProgress;
     if (calProgress?.active) return calProgress;
     if (emProgress?.active) return emProgress;
     if (thsProgress?.active) return thsProgress;
@@ -126,8 +135,10 @@ export function Scheduler() {
         ? emProgress
         : calProgress?.message
           ? calProgress
-          : null;
-  }, [calProgress, emProgress, thsProgress]);
+          : listedCtrlProgress?.message
+            ? listedCtrlProgress
+            : null;
+  }, [calProgress, emProgress, thsProgress, listedCtrlProgress]);
 
   const load = useCallback(async () => {
     try {
@@ -143,6 +154,7 @@ export function Scheduler() {
         irmQaRes,
         irmCninfoSzRes,
         irmSseinfoShRes,
+        listedCtrlRes,
       ] = await Promise.all([
           fetch('/api/scheduler/jobs'),
           fetch('/api/scheduler/runs?limit=30'),
@@ -155,6 +167,7 @@ export function Scheduler() {
           fetch('/api/scheduler/irm-qa/progress'),
           fetch('/api/scheduler/irm-cninfo-sz/progress'),
           fetch('/api/scheduler/irm-sseinfo-sh/progress'),
+          fetch('/api/scheduler/listed-company-controllers/progress'),
         ]);
       const jData = await jRes.json().catch(() => ({}));
       const rData = await rRes.json().catch(() => ({}));
@@ -167,6 +180,7 @@ export function Scheduler() {
       const irmQaData = await irmQaRes.json().catch(() => ({}));
       const irmCninfoSzData = await irmCninfoSzRes.json().catch(() => ({}));
       const irmSseinfoShData = await irmSseinfoShRes.json().catch(() => ({}));
+      const listedCtrlData = await listedCtrlRes.json().catch(() => ({}));
       if (jData?.ok && Array.isArray(jData.jobs)) setJobs(jData.jobs);
       if (rData?.ok && Array.isArray(rData.runs)) setRuns(rData.runs);
       if (thsData?.ok) setThsProgress(thsData);
@@ -176,6 +190,7 @@ export function Scheduler() {
       if (irmQaData?.ok) setIrmQaProgress(irmQaData);
       if (irmCninfoSzData?.ok) setIrmCninfoSzProgress(irmCninfoSzData);
       if (irmSseinfoShData?.ok) setIrmSseinfoShProgress(irmSseinfoShData);
+      if (listedCtrlData?.ok) setListedCtrlProgress(listedCtrlData);
       if (cninfoData?.ok) {
         const merged: SyncProgress = { ...cninfoData };
         // 用 stats 补全卡片上的全市场回填数（即使任务空闲）
@@ -247,7 +262,8 @@ export function Scheduler() {
         job.job_type === 'cninfo_announcement_impact' ||
         job.job_type === 'irm_qa_sync' ||
         job.job_type === 'irm_cninfo_sz_track' ||
-        job.job_type === 'irm_sseinfo_sh_track'
+        job.job_type === 'irm_sseinfo_sh_track' ||
+        job.job_type === 'listed_company_controllers_sync'
       ) {
         const progressUrl =
           job.job_type === 'cninfo_announcement_sync'
@@ -260,7 +276,9 @@ export function Scheduler() {
                   ? '/api/scheduler/irm-cninfo-sz/progress'
                   : job.job_type === 'irm_sseinfo_sh_track'
                     ? '/api/scheduler/irm-sseinfo-sh/progress'
-                    : '/api/scheduler/finance-calendar/progress';
+                    : job.job_type === 'listed_company_controllers_sync'
+                      ? '/api/scheduler/listed-company-controllers/progress'
+                      : '/api/scheduler/finance-calendar/progress';
         const maxPoll =
           job.job_type === 'cninfo_announcement_sync'
             ? 900
@@ -268,10 +286,12 @@ export function Scheduler() {
               ? 400
               : job.job_type === 'irm_qa_sync'
                 ? 1200
-                : job.job_type === 'irm_cninfo_sz_track' ||
-                    job.job_type === 'irm_sseinfo_sh_track'
-                  ? 300
-                  : 120;
+                : job.job_type === 'listed_company_controllers_sync'
+                  ? 2400
+                  : job.job_type === 'irm_cninfo_sz_track' ||
+                      job.job_type === 'irm_sseinfo_sh_track'
+                    ? 300
+                    : 120;
         let sawActive = false;
         for (let i = 0; i < maxPoll; i += 1) {
           await new Promise((r) => setTimeout(r, 800));
@@ -284,6 +304,8 @@ export function Scheduler() {
             else if (job.job_type === 'irm_qa_sync') setIrmQaProgress(pData);
             else if (job.job_type === 'irm_cninfo_sz_track') setIrmCninfoSzProgress(pData);
             else if (job.job_type === 'irm_sseinfo_sh_track') setIrmSseinfoShProgress(pData);
+            else if (job.job_type === 'listed_company_controllers_sync')
+              setListedCtrlProgress(pData);
             else setCalProgress(pData);
             if (pData.active) sawActive = true;
             if (sawActive && !pData.active) {
@@ -369,6 +391,7 @@ export function Scheduler() {
     if (key === 'irmQa') return irmQaProgress;
     if (key === 'irmCninfoSz') return irmCninfoSzProgress;
     if (key === 'irmSseinfoSh') return irmSseinfoShProgress;
+    if (key === 'listedCtrl') return listedCtrlProgress;
     return null;
   };
 
@@ -687,6 +710,118 @@ export function Scheduler() {
                             ) : null}
                             {p?.message ? (
                               <div className={styles.jobProgressMsg}>上次：{p.message}</div>
+                            ) : null}
+                          </>
+                        )}
+                      </div>
+                    ) : null}
+                    {job.job_type === 'listed_company_controllers_sync' ? (
+                      <div className={styles.jobHint}>
+                        每天 22:00 全 A 拉风鸟实际控制人落库；个股页优先读库，缺库时实时回填。「立即运行」不改下次排期。
+                      </div>
+                    ) : null}
+                    {job.job_type === 'listed_company_controllers_sync' && p ? (
+                      <div className={running ? styles.jobProgressLive : styles.jobProgressIdle}>
+                        {running ? (
+                          <>
+                            <div className={styles.jobProgressTitle}>
+                              {p.phase === 'prepare'
+                                ? '准备中'
+                                : p.phase === 'request'
+                                  ? '请求风鸟中'
+                                  : p.phase === 'save'
+                                    ? '写入数据库'
+                                    : p.phase === 'skip'
+                                      ? '跳过已同步'
+                                      : '同步中'}
+                              {p.current_code
+                                ? ` · ${p.current_code} ${p.current_name || ''}`.trim()
+                                : ''}
+                            </div>
+                            {p.current_code ? (
+                              <div className={styles.jobProgressStock}>
+                                <span className={styles.jobProgressStockCode}>
+                                  {p.current_code}
+                                </span>
+                                <span className={styles.jobProgressStockName}>
+                                  {p.current_name || ''}
+                                </span>
+                              </div>
+                            ) : null}
+                            <div className={styles.jobProgressMeta}>
+                              本轮 {p.done ?? 0}/{p.total ?? '—'}
+                              {typeof p.ok_count === 'number' ? ` · 成功 ${p.ok_count}` : ''}
+                              {typeof p.failed === 'number' ? ` · 失败 ${p.failed}` : ''}
+                              {typeof p.skipped === 'number' ? ` · 跳过 ${p.skipped}` : ''}
+                              {typeof p.written === 'number' ? ` · 写入 ${p.written}` : ''}
+                            </div>
+                            <div className={styles.progressTrack}>
+                              <div
+                                className={styles.progressFill}
+                                style={{
+                                  width: `${
+                                    p.total
+                                      ? Math.min(
+                                          100,
+                                          Math.round(((p.done || 0) / p.total) * 100)
+                                        )
+                                      : 8
+                                  }%`,
+                                }}
+                              />
+                            </div>
+                            {typeof p.universe === 'number' && p.universe > 0 ? (
+                              <div className={styles.jobProgressMeta}>
+                                库内成功 {p.db_ok ?? 0}/{p.universe}
+                                {typeof p.pending === 'number' ? `（待 ${p.pending}）` : ''}
+                              </div>
+                            ) : null}
+                            {p.last_status ? (
+                              <div className={styles.jobProgressMeta}>
+                                上一只{' '}
+                                {p.last_status === 'ok'
+                                  ? '成功'
+                                  : p.last_status === 'fail'
+                                    ? '失败'
+                                    : '跳过'}
+                                {p.last_detail ? ` · ${p.last_detail}` : ''}
+                              </div>
+                            ) : null}
+                            <div className={styles.jobProgressMsg}>{p.message || '…'}</div>
+                            {p.last_error ? (
+                              <div className={styles.jobError}>{p.last_error}</div>
+                            ) : null}
+                          </>
+                        ) : (
+                          <>
+                            <div className={styles.jobProgressTitle}>库内进度</div>
+                            <div className={styles.jobProgressMeta}>
+                              {typeof p.universe === 'number' && p.universe > 0
+                                ? `已成功 ${p.db_ok ?? p.ok_count ?? 0}/${p.universe}（待 ${p.pending ?? 0}）`
+                                : '尚未开始或进度未加载'}
+                            </div>
+                            {typeof p.universe === 'number' && p.universe > 0 ? (
+                              <div className={styles.progressTrack}>
+                                <div
+                                  className={styles.progressFillMuted}
+                                  style={{
+                                    width: `${Math.min(
+                                      100,
+                                      Math.round(
+                                        (((p.db_ok ?? p.ok_count) as number) || 0) /
+                                          p.universe *
+                                          100
+                                      )
+                                    )}%`,
+                                  }}
+                                />
+                              </div>
+                            ) : null}
+                            {p.message ? (
+                              <div className={styles.jobProgressMsg}>上次：{p.message}</div>
+                            ) : null}
+                            {p.last_error ? (
+                              <div className={styles.jobError}>{p.last_error}</div>
                             ) : null}
                           </>
                         )}

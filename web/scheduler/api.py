@@ -238,3 +238,12 @@ def irm_sseinfo_sh_stop() -> JSONResponse:
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
     return JSONResponse(cancel_sseinfo_track())
+
+
+@router.get("/listed-company-controllers/progress")
+def listed_company_controllers_progress() -> JSONResponse:
+    try:
+        from scheduler.listed_company_controllers_sync import get_progress
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"ok": True, "active": False, "message": ""})
+    return JSONResponse({"ok": True, **get_progress()})

@@ -484,3 +484,49 @@ CREATE INDEX IF NOT EXISTS idx_cninfo_impact_thread
 
 CREATE INDEX IF NOT EXISTS idx_cninfo_impact_status
   ON cninfo_announcement_impact (judge_status, updated_at);
+
+-- A 股上市公司：概况主表 + 实际控制人关联表（一对多）
+CREATE TABLE IF NOT EXISTS listed_company (
+  code TEXT PRIMARY KEY,
+  symbol TEXT NOT NULL DEFAULT '',
+  company_name TEXT NOT NULL DEFAULT '',
+  short_name TEXT NOT NULL DEFAULT '',
+  em_code TEXT,
+  legal_person TEXT,
+  chairman TEXT,
+  industry TEXT,
+  website TEXT,
+  controllers_synced_at REAL,
+  controllers_ok INTEGER NOT NULL DEFAULT 0,
+  controllers_error TEXT,
+  controllers_total INTEGER NOT NULL DEFAULT 0,
+  controllers_order_no TEXT,
+  profile_synced_at REAL,
+  updated_at REAL NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_listed_company_ctrl_sync
+  ON listed_company (controllers_ok, controllers_synced_at);
+
+CREATE TABLE IF NOT EXISTS listed_company_controller (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL,
+  controller_name TEXT NOT NULL DEFAULT '',
+  controller_id TEXT,
+  type INTEGER,
+  benefit_type TEXT,
+  benefit_ratio TEXT,
+  vote_ratio TEXT,
+  ent_status TEXT,
+  ent_status_risk_level TEXT,
+  risk_tags_json TEXT,
+  controlled_company_count INTEGER,
+  benefit_kind INTEGER,
+  controller_type_code TEXT,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  synced_at REAL NOT NULL,
+  FOREIGN KEY (code) REFERENCES listed_company(code) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_listed_company_controller_code
+  ON listed_company_controller (code, sort_order);

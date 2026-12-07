@@ -47,7 +47,9 @@ import {
   getDomesticFuturesSpotMap,
   getStockConcepts,
   getCodesByConceptNames,
+  getUltimateControllersByCodes,
   type StockConceptItem,
+  type UltimateControllerInfo,
 } from '@/services/sdk';
 import { getTableColumns, saveTableColumns } from '@/services/storage';
 import {
@@ -540,10 +542,11 @@ const COLUMNS: TushareCol[] = [
   { key: 'suspended', label: '停牌', align: 'right' },
 ];
 
-/** A 股：名称后增加概念列（板块模块同源）+ 涨跌停原因（选股宝池） */
+/** A 股：名称后增加最终实控人 + 概念列（板块模块同源）+ 涨跌停原因（选股宝池） */
 const CN_COLUMNS: TushareCol[] = [
   { key: 'code', label: '代码', align: 'left' },
   { key: 'name', label: '名称', align: 'left' },
+  { key: 'ultimateController', label: '最终实控人', align: 'left' },
   { key: 'concept', label: '概念', align: 'left' },
   { key: 'limitReason', label: '涨跌停原因', align: 'left' },
   ...COLUMNS.filter((c) => c.key !== 'code' && c.key !== 'name'),
@@ -1241,6 +1244,10 @@ function formatCell(key: SortKey, row: TopicRow): ReactNode {
       const text = String(row.concept ?? '').trim();
       return text || '--';
     }
+    case 'ultimateController': {
+      const text = String(row.ultimateController ?? '').trim();
+      return text || '--';
+    }
     case 'changePercent':
     case 'changePercent5d':
     case 'changePercent10d':
@@ -1631,6 +1638,9 @@ export function QuotesMarket() {
   const [conceptPickerQuery, setConceptPickerQuery] = useState('');
   /** 涨跌停主题过滤（来自选股宝涨/跌停池） */
   const [limitReasonMap, setLimitReasonMap] = useState<LimitReasonMap>({});
+  const [ultimateControllerMap, setUltimateControllerMap] = useState<
+    Record<string, UltimateControllerInfo>
+  >({});
   const [limitThemeFilter, setLimitThemeFilter] = useState<string | null>(null);
   /** 悬停代码/名称：新浪分时+日 K 预览 */
   const [chartPreview, setChartPreview] = useState<ChartPreviewState | null>(null);
@@ -2425,6 +2435,35 @@ export function QuotesMarket() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 按页码/代码集合触发
+  }, [market, currentPage, pageSize, pageConceptKey]);
+
+  // 当前页补最终实控人（读库，仅显示排序第一）；无数据也记空串避免翻页重打
+  useEffect(() => {
+    if (market !== 'cn' || !pageRows.length) return;
+    const need = pageRows
+      .map((r) => pureAshareCode(r.code))
+      .filter((code) => code && ultimateControllerMap[code] === undefined);
+    if (!need.length) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const map = await getUltimateControllersByCodes(need);
+        if (cancelled) return;
+        setUltimateControllerMap((prev) => {
+          const next = { ...prev };
+          for (const code of need) {
+            next[code] = map[code] ?? { name: '' };
+          }
+          return next;
+        });
+      } catch (err) {
+        console.warn('[QuotesMarket] page ultimate controllers failed', err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 按页码/代码集合触发；map 用闭包快照判缺
   }, [market, currentPage, pageSize, pageConceptKey]);
 
   const handlePageSizeChange = useCallback((next: number) => {
@@ -3288,7 +3327,9 @@ export function QuotesMarket() {
                                 ? `${alignCls} ${styles.conceptCol}`
                                 : col.key === 'limitReason'
                                   ? `${alignCls} ${styles.limitReasonCol}`
-                                  : alignCls
+                                  : col.key === 'ultimateController'
+                                    ? `${alignCls} ${styles.controllerCol}`
+                                    : alignCls
                             }
                             onClick={() => handleSort(col.key)}
                           >
@@ -3352,6 +3393,20 @@ export function QuotesMarket() {
                                     activeFilters={conceptFilters}
                                     onTagClick={handleConceptTagClick}
                                   />
+                                </td>
+                              );
+                            }
+                            if (col.key === 'ultimateController') {
+                              const info = ultimateControllerMap[pureAshareCode(row.code)];
+                              const name = info?.name || '';
+                              const ratio = info?.benefit_ratio || '';
+                              return (
+                                <td
+                                  key={col.key}
+                                  className={`${styles.left} ${styles.controllerCol}`}
+                                  title={ratio ? `${name} · ${ratio}` : name || undefined}
+                                >
+                                  {name || '--'}
                                 </td>
                               );
                             }

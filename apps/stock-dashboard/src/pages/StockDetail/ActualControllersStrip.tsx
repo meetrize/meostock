@@ -318,6 +318,13 @@ export function ActualControllersStrip({ code }: { code: string }) {
             {ctrl?.total && ctrl.total > controllers.length ? (
               <span className={styles.muted}>等 {ctrl.total} 方</span>
             ) : null}
+            {ctrl?.synced_at ? (
+              <span className={styles.muted} title={ctrl.from_db ? '来自本地库' : '刚回填入库'}>
+                {new Date(Number(ctrl.synced_at) * 1000).toLocaleString('zh-CN', {
+                  hour12: false,
+                })}
+              </span>
+            ) : null}
           </div>
           <ul className={styles.ctrlList}>
             {controllers.map((item, index) => {
