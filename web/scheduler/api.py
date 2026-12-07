@@ -85,11 +85,21 @@ def scheduler_job_update(job_id: str, body: JobUpdateBody) -> JSONResponse:
 
 
 @router.post("/jobs/{job_id}/run")
-def scheduler_job_run(job_id: str) -> JSONResponse:
+def scheduler_job_run(
+    job_id: str,
+    mode: str | None = Query(
+        None, description="实控人任务：full 全量 / fill 只补还没有实际控制人的"
+    ),
+) -> JSONResponse:
     init_db()
     if not jobs_mod.get_job(job_id):
         return JSONResponse({"ok": False, "error": "not found"}, status_code=404)
-    result = runner_mod.run_job_async(job_id)
+    if mode is not None and mode not in ("full", "fill"):
+        return JSONResponse(
+            {"ok": False, "error": "mode 仅支持 full 或 fill"},
+            status_code=400,
+        )
+    result = runner_mod.run_job_async(job_id, mode=mode)
     status = 200 if result.get("ok") else 409
     return JSONResponse(result, status_code=status)
 

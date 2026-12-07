@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import time
 from typing import Any
 
 from cache.db import db_path
@@ -39,10 +40,21 @@ def validate_select(sql: str) -> str:
     return text
 
 
+_QUERY_TIMEOUT_SEC = 12.0
+
+
 def run_select(sql: str, *, limit: int = 100) -> dict[str, Any]:
     safe = validate_select(sql)
     lim = max(1, min(int(limit or 100), 200))
     conn = open_ro()
+    started = time.monotonic()
+
+    def _interrupt() -> int:
+        if time.monotonic() - started > _QUERY_TIMEOUT_SEC:
+            return 1
+        return 0
+
+    conn.set_progress_handler(_interrupt, 10_000)
     try:
         cur = conn.execute(safe)
         cols = [d[0] for d in (cur.description or [])]
@@ -63,6 +75,19 @@ def run_select(sql: str, *, limit: int = 100) -> dict[str, Any]:
             "truncated": truncated,
             "limit": lim,
         }
+    except sqlite3.OperationalError as exc:
+        if "interrupt" in str(exc).lower():
+            return {
+                "ok": False,
+                "error": (
+                    "查询超过 12 秒已中断。筛今年涨幅请查 quote_snapshot："
+                    "change_percent_ytd 是百分数（400 表示 400%），"
+                    "条件 market='cn'，并 JOIN symbol 取名称。"
+                    "不要全表扫描 kline_bar。"
+                ),
+                "timeout": True,
+            }
+        return {"ok": False, "error": str(exc)}
     finally:
         conn.close()
 

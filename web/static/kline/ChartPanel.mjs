@@ -1080,6 +1080,9 @@ export class ChartPanel {
               self._status(
                 `${symbol} · ${self.period} · 已续拉 ${older.length} 根更早K线`
               );
+            } else {
+              // 已耗尽：清掉「加载更早 …」，避免过程态常驻
+              self._status("");
             }
           } catch (_) {
             callback([], {

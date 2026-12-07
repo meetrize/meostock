@@ -14,10 +14,44 @@ fi
 
 cd "${SRC}"
 
+# Cursor / 非登录终端有时缺 Homebrew PATH；外接卷卸载后旧 PATH 也会失效
+_ensure_node_path() {
+  local candidates=(
+    "${HOME}/homebrew/opt/node@22/bin"
+    "${HOME}/homebrew/bin"
+    "/Volumes/SSD4T/dev/homebrew/opt/node@22/bin"
+    "/Volumes/SSD4T/dev/homebrew/bin"
+    "/opt/homebrew/bin"
+    "/usr/local/bin"
+  )
+  local d
+  for d in "${candidates[@]}"; do
+    if [[ -d "${d}" ]]; then
+      case ":${PATH}:" in
+        *":${d}:"*) ;;
+        *) PATH="${d}:${PATH}" ;;
+      esac
+    fi
+  done
+  export PATH
+}
+
+_ensure_node_path
+
 if ! command -v pnpm >/dev/null 2>&1; then
-  echo "需要 pnpm（Node >= 22）。可用: npm i -g pnpm"
+  echo "需要 pnpm（Node >= 22）。当前 PATH 找不到 pnpm。"
+  echo "可试: export PATH=\"\$HOME/homebrew/opt/node@22/bin:\$HOME/homebrew/bin:\$PATH\""
+  echo "或: npm i -g pnpm"
   exit 1
 fi
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "需要 Node >= 22。当前 PATH 找不到 node。"
+  echo "可试: export PATH=\"\$HOME/homebrew/opt/node@22/bin:\$PATH\""
+  exit 1
+fi
+
+echo "使用: $(command -v pnpm) ($(pnpm -v)) · node $(node -v)"
 
 if [[ ! -d node_modules ]]; then
   echo "安装看板依赖…"

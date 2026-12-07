@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import logging
 import os
+import queue
 import re
+import threading
 import urllib.error
 import urllib.request
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator, TypeVar
 
 from ai import config as ai_config
 from ai.client import chat_completion
@@ -387,6 +389,35 @@ def _sse(obj: dict[str, Any]) -> bytes:
     return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n".encode("utf-8")
 
 
+_T = TypeVar("_T")
+_HEARTBEAT_SEC = 8.0
+
+
+def _run_with_heartbeat(fn: Callable[[], _T], *, label: str) -> Iterator[bytes]:
+    """阻塞调用期间定期发心跳，避免页面 90 秒无事件后自动停止。"""
+    box: dict[str, Any] = {}
+    done = threading.Event()
+
+    def runner() -> None:
+        try:
+            box["value"] = fn()
+        except Exception as exc:  # noqa: BLE001
+            box["error"] = exc
+        finally:
+            done.set()
+
+    threading.Thread(target=runner, daemon=True).start()
+    announced = False
+    while not done.wait(_HEARTBEAT_SEC):
+        if not announced:
+            yield _sse({"event": "status", "message": label})
+            announced = True
+        yield _sse({"event": "heartbeat"})
+    if "error" in box:
+        raise box["error"]
+    return box.get("value")
+
+
 def _normalize_history(messages: list[dict[str, str]], limit: int = 20) -> list[dict[str, str]]:
     cleaned: list[dict[str, str]] = []
     for m in messages:
@@ -603,6 +634,45 @@ def _stream_final(
                 yield delta
 
 
+def _stream_final_sse(
+    messages: list[dict[str, Any]],
+    *,
+    cfg: dict[str, Any],
+) -> Iterator[bytes]:
+    """终稿流式输出；首字到来前也发心跳。"""
+    q: queue.Queue[tuple[str, Any]] = queue.Queue()
+
+    def runner() -> None:
+        try:
+            for delta in _stream_final(messages, cfg=cfg):
+                q.put(("delta", delta))
+            q.put(("end", None))
+        except Exception as exc:  # noqa: BLE001
+            q.put(("error", exc))
+
+    threading.Thread(target=runner, daemon=True).start()
+    pieces: list[str] = []
+    announced = False
+    while True:
+        try:
+            kind, payload = q.get(timeout=_HEARTBEAT_SEC)
+        except queue.Empty:
+            if not announced:
+                yield _sse({"event": "status", "message": "正在整理回答…"})
+                announced = True
+            yield _sse({"event": "heartbeat"})
+            continue
+        if kind == "delta":
+            text = str(payload or "")
+            if text:
+                pieces.append(text)
+                yield _sse({"event": "content", "content": text})
+        elif kind == "end":
+            return "".join(pieces)
+        else:
+            raise payload
+
+
 def _extract_artifacts(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
     arts: list[dict[str, Any]] = []
     for block in results:
@@ -776,8 +846,11 @@ def run_agent_sse(
                 intent=intent, results=collected_tool_results
             )
             try:
-                upstream = _chat_with_tools(
-                    working, round_tools, cfg=cfg, tool_choice=choice
+                upstream = yield from _run_with_heartbeat(
+                    lambda choice=choice: _chat_with_tools(
+                        working, round_tools, cfg=cfg, tool_choice=choice
+                    ),
+                    label="模型思考中…",
                 )
             except Exception as tool_choice_exc:  # noqa: BLE001
                 # 部分网关不支持 required / 指定 function，逐步回退
@@ -790,8 +863,11 @@ def run_agent_sse(
                 last_exc: Exception | None = tool_choice_exc
                 for fb in fallbacks:
                     try:
-                        upstream = _chat_with_tools(
-                            working, round_tools, cfg=cfg, tool_choice=fb
+                        upstream = yield from _run_with_heartbeat(
+                            lambda fb=fb: _chat_with_tools(
+                                working, round_tools, cfg=cfg, tool_choice=fb
+                            ),
+                            label="模型思考中…",
                         )
                         choice = fb
                         break
@@ -922,7 +998,12 @@ def run_agent_sse(
                             "blocked": True,
                         }
                     else:
-                        result = execute_tool(name, raw_args, context=tool_ctx)
+                        result = yield from _run_with_heartbeat(
+                            lambda name=name, raw_args=raw_args: execute_tool(
+                                name, raw_args, context=tool_ctx
+                            ),
+                            label=f"正在执行 {name}…",
+                        )
                     collected_tool_results.append({"tool": name, "result": result})
                     result_text = json.dumps(result, ensure_ascii=False)
                     cap = _tool_result_cap(name)
@@ -1081,16 +1162,15 @@ def run_agent_sse(
                 if require_write and not _implementation_complete(intent, collected_tool_results):
                     force_phase = True
                     continue
-                pieces: list[str] = []
                 try:
-                    for delta in _stream_final(working, cfg=cfg):
-                        pieces.append(delta)
-                        yield _sse({"event": "content", "content": delta})
-                    final_text = "".join(pieces)
+                    final_text = yield from _stream_final_sse(working, cfg=cfg)
                 except Exception as stream_exc:  # noqa: BLE001
                     _log.warning("agent final stream failed: %s", stream_exc)
                     try:
-                        upstream2 = chat_completion(working, temperature=0.4, cfg=cfg)
+                        upstream2 = yield from _run_with_heartbeat(
+                            lambda: chat_completion(working, temperature=0.4, cfg=cfg),
+                            label="正在整理回答…",
+                        )
                         final_text = (
                             ((upstream2.get("choices") or [{}])[0].get("message") or {}).get(
                                 "content"

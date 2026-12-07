@@ -1,4 +1,10 @@
-"""全 A 实际控制人夜间同步（理杏仁 → SQLite）。"""
+"""全 A 实际控制人同步（理杏仁 → SQLite）。
+
+mode:
+  incremental — 定时任务：20 小时内已成功的跳过
+  full — 全量：全部重拉
+  fill — 同步补充：已有实际控制人的不请求
+"""
 
 from __future__ import annotations
 
@@ -20,9 +26,12 @@ class SyncCancelled(Exception):
 
 _sync_lock = threading.Lock()
 _cancel = threading.Event()
+_manual_mode: str | None = None
+_manual_mode_lock = threading.Lock()
 _progress: dict[str, Any] = {
     "active": False,
     "phase": "",
+    "mode": "",
     "done": 0,
     "total": 0,
     "ok_count": 0,
@@ -39,8 +48,24 @@ _progress: dict[str, Any] = {
     "universe": 0,
     "pending": 0,
     "db_ok": 0,
+    "held": 0,
     "started_at": None,
 }
+
+
+def queue_manual_mode(mode: str | None) -> None:
+    """手动运行前写入模式；定时任务不写，handler 取到 None 即增量。"""
+    global _manual_mode
+    with _manual_mode_lock:
+        _manual_mode = mode
+
+
+def take_manual_mode() -> str | None:
+    global _manual_mode
+    with _manual_mode_lock:
+        mode = _manual_mode
+        _manual_mode = None
+        return mode
 
 
 def get_progress() -> dict[str, Any]:
@@ -111,12 +136,18 @@ def run_listed_company_controllers_sync(
     delay: float | None = None,
     max_stocks: int | None = None,
     force: bool = False,
+    mode: str | None = None,
 ) -> dict[str, Any]:
     """遍历 A 股代码表，拉理杏仁实控人并落库。
 
-    force=False：20 小时内已成功同步的跳过。
+    mode=incremental：20 小时内已成功同步的跳过（定时任务）。
+    mode=full：全量重拉。force=True 与之等价。
+    mode=fill：已有实际控制人姓名的不请求，只补缺口。
     max_stocks：单轮上限（None=全市场）。
     """
+    if mode not in ("full", "fill", "incremental"):
+        mode = "full" if force else "incremental"
+    mode_label = {"full": "全量", "fill": "补充", "incremental": "增量"}[mode]
     if not _sync_lock.acquire(blocking=False):
         return {"ok": False, "error": "busy", "progress": get_progress()}
 
@@ -127,6 +158,7 @@ def run_listed_company_controllers_sync(
         _set_progress(
             active=True,
             phase="prepare",
+            mode=mode,
             done=0,
             total=0,
             ok_count=0,
@@ -143,6 +175,7 @@ def run_listed_company_controllers_sync(
             universe=0,
             pending=0,
             db_ok=0,
+            held=0,
             started_at=started,
         )
 
@@ -150,18 +183,38 @@ def run_listed_company_controllers_sync(
         _check_cancel()
         _set_progress(message="读取 A 股代码表…", phase="prepare")
         universe = company_store.list_cn_universe()
+        held = 0
+        if mode == "fill":
+            have = company_store.codes_with_actual_controller()
+            pending_rows = []
+            for stock in universe:
+                if stock["code"] in have:
+                    held += 1
+                else:
+                    pending_rows.append(stock)
+            universe = pending_rows
         if max_stocks is not None:
             universe = universe[: max(1, int(max_stocks))]
 
         stats0 = company_store.sync_stats()
-        _set_progress(
-            phase="sync",
-            done=0,
-            total=len(universe),
-            message=(
+        if mode == "fill":
+            plan_msg = (
+                f"同步补充 {len(universe)} 只 · 已有实控人跳过 {held}"
+            )
+        elif mode == "full":
+            plan_msg = f"全量同步 {len(universe)} 只"
+        else:
+            plan_msg = (
                 f"计划同步 {len(universe)} 只 · 待成功 "
                 f"{stats0.get('pending') or 0}/{stats0.get('universe') or 0}"
-            ),
+            )
+        _set_progress(
+            phase="sync",
+            mode=mode,
+            done=0,
+            total=len(universe),
+            held=held,
+            message=plan_msg,
             universe=stats0.get("universe") or 0,
             pending=stats0.get("pending") or 0,
             db_ok=stats0.get("ok") or 0,
@@ -181,7 +234,7 @@ def run_listed_company_controllers_sync(
             symbol = stock["symbol"]
             name = stock.get("name") or ""
 
-            if not force:
+            if mode == "incremental":
                 existing = company_store.get_company(code)
                 if existing and int(existing.get("controllers_ok") or 0) == 1:
                     synced_at = existing.get("controllers_synced_at")
@@ -359,9 +412,10 @@ def run_listed_company_controllers_sync(
 
         elapsed = time.time() - started
         stats1 = company_store.sync_stats()
+        held_bit = f" · 已有实控人 {held}" if mode == "fill" else ""
         msg = (
-            f"完成 ok={ok_count} fail={failed} skip={skipped} "
-            f"rows={written} · 库内成功 {stats1.get('ok')}/{stats1.get('universe')} "
+            f"{mode_label}完成 ok={ok_count} fail={failed} skip={skipped} "
+            f"rows={written}{held_bit} · 库内成功 {stats1.get('ok')}/{stats1.get('universe')} "
             f"· {elapsed:.0f}s"
         )
         _set_progress(
@@ -376,6 +430,7 @@ def run_listed_company_controllers_sync(
             failed=failed,
             written=written,
             skipped=skipped,
+            held=held,
             universe=stats1.get("universe") or 0,
             pending=stats1.get("pending") or 0,
             db_ok=stats1.get("ok") or 0,
@@ -388,8 +443,10 @@ def run_listed_company_controllers_sync(
             "ok": failed == 0 or ok_count > 0,
             "ok_count": ok_count,
             "failed": failed,
+            "mode": mode,
             "skipped": skipped,
             "written": written,
+            "held": held,
             "total": len(universe),
             "elapsed_sec": round(elapsed, 1),
             "stats": stats1,

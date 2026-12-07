@@ -156,7 +156,7 @@ DEFAULT_JOBS: list[dict[str, Any]] = [
         "job_type": "listed_company_controllers_sync",
         "enabled": 1,
         "interval_minutes": 1440,
-        # 每天 22:00 全市场扫一遍理杏仁实控人并落库
+        # 每天 22:00 增量扫理杏仁实控人（20 小时内已成功的跳过）
         "align_next_10pm": True,
     },
 ]

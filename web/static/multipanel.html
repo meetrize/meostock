@@ -1341,7 +1341,9 @@
     }
 
     function setStatus(msg) {
-      statusEl.textContent = msg;
+      const text = msg == null ? "" : String(msg);
+      statusEl.textContent = text;
+      statusEl.hidden = !text.trim();
     }
 
     function applyTheme(theme) {

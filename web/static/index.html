@@ -3056,7 +3056,8 @@
         title = "正在加载更早历史…";
       } else if (chartHistoryExhausted) {
         disabled = true;
-        title = "已无更早数据";
+        text = "已无更早";
+        title = "已无更早历史";
       } else if (!chart) {
         disabled = true;
         title = "图表未就绪";
@@ -3096,11 +3097,8 @@
         const hasMore = !!data.hasMore && !data.exhausted && older.length > 0;
         if (data.exhausted || !hasMore) chartHistoryExhausted = true;
         if (!older.length) {
-          setStatus(
-            chartHistoryExhausted
-              ? `${symbol} · ${period} · 已无更早数据`
-              : `${symbol} · ${period} · 本页无更早 K 线`
-          );
+          // 已无更早：隐藏过程态提示（按钮 title 已标明「已无更早数据」）
+          setStatus("");
           return;
         }
         const existing = chart.getDataList?.() || list;
@@ -3472,7 +3470,12 @@
     }
 
     function setStatus(text) {
-      document.getElementById("status").textContent = text;
+      const el = document.getElementById("status");
+      if (!el) return;
+      const msg = text == null ? "" : String(text);
+      el.textContent = msg;
+      // 空文案时隐藏左下角提示，避免「加载更早 …」等过程态残留
+      el.hidden = !msg.trim();
     }
 
     function featureColor() {
@@ -7343,6 +7346,9 @@
                   placeAiReportTags();
                   void placeZtReasonTags();
                 });
+              } else {
+                // 已耗尽：清掉「加载更早 …」，避免左下角过程态常驻
+                setStatus("");
               }
             } catch (e) {
               setStatus(`向前加载失败: ${e.message || e}`);

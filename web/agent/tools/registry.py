@@ -25,7 +25,11 @@ TOOL_DEFS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "sql_readonly",
-            "description": "对本地库执行只读 SQL（仅 SELECT/WITH/EXPLAIN）。",
+            "description": (
+                "对本地库执行只读 SQL（仅 SELECT/WITH/EXPLAIN），单次最多 12 秒。"
+                "今年涨幅用 quote_snapshot.change_percent_ytd（百分数，400=400%），"
+                "market='cn'，不要扫描 kline_bar 全表。"
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {

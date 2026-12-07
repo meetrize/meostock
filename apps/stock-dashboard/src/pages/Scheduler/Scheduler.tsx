@@ -63,6 +63,7 @@ type SyncProgress = {
   pending?: number;
   db_ok?: number;
   written?: number;
+  held?: number;
   last_status?: string | null;
   last_detail?: string | null;
   started_at?: number | null;
@@ -243,15 +244,19 @@ export function Scheduler() {
     }
   };
 
-  const runJob = async (job: Job) => {
+  const runJob = async (job: Job, mode?: 'full' | 'fill') => {
     setBusyId(job.id);
     try {
-      const res = await fetch(`/api/scheduler/jobs/${encodeURIComponent(job.id)}/run`, {
-        method: 'POST',
-      });
+      const qs = mode ? `?mode=${encodeURIComponent(mode)}` : '';
+      const res = await fetch(
+        `/api/scheduler/jobs/${encodeURIComponent(job.id)}/run${qs}`,
+        { method: 'POST' }
+      );
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.ok) throw new Error(data?.error || data?.running || `启动失败 ${res.status}`);
-      toast.success(`已启动：${job.name}`);
+      const startedLabel =
+        mode === 'full' ? '全量同步' : mode === 'fill' ? '同步补充' : job.name;
+      toast.success(`已启动：${startedLabel}`);
       // 启动后立刻放开按钮，避免长轮询期间「停止」一直 disabled
       setBusyId(null);
       await load();
@@ -737,7 +742,7 @@ export function Scheduler() {
                     ) : null}
                     {job.job_type === 'listed_company_controllers_sync' ? (
                       <div className={styles.jobHint}>
-                        每天 22:00 全 A 拉理杏仁实际控制人落库；请求按人工节奏随机间隔（约 2–5 秒，偶尔停顿更久）。个股页优先读库，缺库时实时回填。可随时停止。
+                        每天 22:00 增量同步（20 小时内已成功的跳过）。「全量同步」重拉全部 A 股；「同步补充」只补还没有实际控制人的股票。请求按人工节奏随机间隔，可随时停止。
                       </div>
                     ) : null}
                     {job.job_type === 'listed_company_controllers_sync' && p ? (
@@ -745,6 +750,13 @@ export function Scheduler() {
                         {running ? (
                           <>
                             <div className={styles.jobProgressTitle}>
+                              {p.mode === 'full'
+                                ? '全量 · '
+                                : p.mode === 'fill'
+                                  ? '补充 · '
+                                  : p.mode === 'incremental'
+                                    ? '增量 · '
+                                    : ''}
                               {p.phase === 'prepare'
                                 ? '准备中'
                                 : p.phase === 'cancelling'
@@ -778,6 +790,9 @@ export function Scheduler() {
                               {typeof p.failed === 'number' ? ` · 失败 ${p.failed}` : ''}
                               {typeof p.skipped === 'number' ? ` · 跳过 ${p.skipped}` : ''}
                               {typeof p.written === 'number' ? ` · 写入 ${p.written}` : ''}
+                              {p.mode === 'fill' && typeof p.held === 'number'
+                                ? ` · 已有实控人跳过 ${p.held}`
+                                : ''}
                             </div>
                             <div className={styles.progressTrack}>
                               <div
@@ -943,6 +958,28 @@ export function Scheduler() {
                         <Square size={14} fill="currentColor" />
                         {stoppingListedCtrl ? '停止中…' : '停止'}
                       </button>
+                    ) : job.job_type === 'listed_company_controllers_sync' ? (
+                      <>
+                        <button
+                          type="button"
+                          className={styles.primaryBtn}
+                          disabled={busyId === job.id || Boolean(running)}
+                          onClick={() => void runJob(job, 'full')}
+                        >
+                          <Play size={14} />
+                          全量同步
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.actionBtn}
+                          disabled={busyId === job.id || Boolean(running)}
+                          onClick={() => void runJob(job, 'fill')}
+                          title="只同步还没有实际控制人的股票"
+                        >
+                          <Play size={14} />
+                          同步补充
+                        </button>
+                      </>
                     ) : (
                       <button
                         type="button"

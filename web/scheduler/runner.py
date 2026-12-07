@@ -116,10 +116,12 @@ def _register_handlers() -> None:
     def listed_company_controllers_handler() -> dict[str, Any]:
         from scheduler.listed_company_controllers_sync import (
             run_listed_company_controllers_sync,
+            take_manual_mode,
         )
 
-        # 人工节奏：请求间隔随机，并穿插更长停顿
-        return run_listed_company_controllers_sync(force=False)
+        # 定时：增量。手动全量 / 补充由 run_job_async 预先写入 mode。
+        mode = take_manual_mode()
+        return run_listed_company_controllers_sync(mode=mode or "incremental")
 
     jobs_mod.register_handler(
         "listed_company_controllers_sync", listed_company_controllers_handler
@@ -176,9 +178,11 @@ def stop_scheduler() -> None:
     _stop.set()
 
 
-def run_job_async(job_id: str) -> dict[str, Any]:
-    """手动触发：后台线程执行。"""
+def run_job_async(job_id: str, *, mode: str | None = None) -> dict[str, Any]:
+    """手动触发：后台线程执行。mode 仅实控人任务：full 全量 / fill 补充。"""
     _register_handlers()
+    if mode is not None and mode not in ("full", "fill"):
+        return {"ok": False, "error": "mode 仅支持 full 或 fill"}
     if not _run_lock.acquire(blocking=False):
         return {
             "ok": False,
@@ -186,12 +190,26 @@ def run_job_async(job_id: str) -> dict[str, Any]:
             "running": _running_job_id,
         }
 
+    apply_mode: str | None = None
+    if mode:
+        job = jobs_mod.get_job(job_id)
+        if job and str(job.get("job_type") or "") == "listed_company_controllers_sync":
+            apply_mode = mode
+
     def _run() -> None:
         global _running_job_id
         try:
             _running_job_id = job_id
+            if apply_mode:
+                from scheduler.listed_company_controllers_sync import queue_manual_mode
+
+                queue_manual_mode(apply_mode)
             jobs_mod.run_job(job_id, trigger="manual")
         finally:
+            if apply_mode:
+                from scheduler.listed_company_controllers_sync import queue_manual_mode
+
+                queue_manual_mode(None)
             _running_job_id = None
             _run_lock.release()
 

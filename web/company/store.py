@@ -562,6 +562,21 @@ def list_cn_universe() -> list[dict[str, str]]:
     return out
 
 
+def codes_with_actual_controller() -> set[str]:
+    """已落库且实际控制人姓名非空的股票代码。"""
+    ensure_tables()
+    conn = get_conn()
+    with _lock:
+        rows = conn.execute(
+            """
+            SELECT DISTINCT code
+            FROM listed_company_controller
+            WHERE TRIM(IFNULL(actual_controller_name, '')) != ''
+            """
+        ).fetchall()
+    return {str(r["code"]) for r in rows if r["code"]}
+
+
 def sync_stats() -> dict[str, int]:
     ensure_tables()
     conn = get_conn()
