@@ -29,6 +29,8 @@ import {
   startEmCatalogSync,
   startEmStocksSync,
   getEmBoardSyncProgress,
+  startXgbConceptSync,
+  getXgbConceptSyncProgress,
   type BoardConceptSyncProgress,
   type BoardDataSource,
   type BoardListItem,
@@ -50,6 +52,7 @@ const BOARD_TYPES = [
 const PLATFORM_TABS: { key: BoardDataSource; label: string }[] = [
   { key: 'ths', label: '同花顺' },
   { key: 'eastmoney', label: '东方财富' },
+  { key: 'xuangubao', label: '选股宝' },
   { key: 'all', label: '合并全部' },
 ];
 
@@ -57,8 +60,11 @@ function sourceBadgeClass(sources?: string[]): string {
   const set = new Set((sources || []).map((s) => String(s).toLowerCase()));
   const hasEm = set.has('eastmoney');
   const hasThs = set.has('ths');
+  const hasXgb = set.has('xuangubao');
+  if (hasXgb && !hasEm && !hasThs) return styles.sourceXgb;
   if (hasEm && hasThs) return styles.sourceBoth;
   if (hasThs) return styles.sourceThs;
+  if (hasXgb) return styles.sourceXgb;
   return styles.sourceEm;
 }
 
@@ -67,6 +73,7 @@ function sourceBadgeText(sources?: string[]): string {
   const parts: string[] = [];
   if (set.has('ths')) parts.push('同花顺');
   if (set.has('eastmoney')) parts.push('东财');
+  if (set.has('xuangubao')) parts.push('选股宝');
   if (set.has('sina')) parts.push('新浪');
   return parts.join('+') || '未知';
 }
@@ -108,14 +115,21 @@ export function Boards() {
   const [items, setItems] = useState<BoardListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  type SyncKind = 'ths_catalog' | 'ths_stocks' | 'em_catalog' | 'em_stocks' | null;
+  type SyncKind =
+    | 'ths_catalog'
+    | 'ths_stocks'
+    | 'em_catalog'
+    | 'em_stocks'
+    | 'xgb_catalog'
+    | null;
   const [syncing, setSyncing] = useState(false);
   const [syncKind, setSyncKind] = useState<SyncKind>(null);
   const [syncProgress, setSyncProgress] = useState<BoardConceptSyncProgress | null>(null);
 
   const resolveSyncKind = (
     thsP: BoardConceptSyncProgress,
-    emP: BoardConceptSyncProgress
+    emP: BoardConceptSyncProgress,
+    xgbP: BoardConceptSyncProgress
   ): SyncKind => {
     if (thsP.active) {
       const mode = String(thsP.mode || '');
@@ -129,6 +143,7 @@ export function Boards() {
       if (mode === 'stocks' || phase === 'stocks') return 'em_stocks';
       return 'em_catalog';
     }
+    if (xgbP.active) return 'xgb_catalog';
     return null;
   };
   const [statsText, setStatsText] = useState('');
@@ -194,23 +209,35 @@ export function Boards() {
     let wasActive = false;
     const tick = async () => {
       try {
-        const [thsP, emP, boardP] = await Promise.all([
+        const [thsP, emP, xgbP, boardP] = await Promise.all([
           getThsConceptSyncProgress(),
           getEmBoardSyncProgress(),
+          getXgbConceptSyncProgress(),
           getBoardConceptsSyncProgress(),
         ]);
         if (cancelled) return;
-        const active = Boolean(thsP.active || emP.active || boardP.active);
-        const kind = resolveSyncKind(thsP, emP);
+        const active = Boolean(thsP.active || emP.active || xgbP.active || boardP.active);
+        const kind = resolveSyncKind(thsP, emP, xgbP);
         setSyncing(active);
         setSyncKind(kind);
         setSyncProgress(
-          thsP.active ? thsP : emP.active ? emP : boardP.active ? boardP : thsP
+          thsP.active
+            ? thsP
+            : emP.active
+              ? emP
+              : xgbP.active
+                ? xgbP
+                : boardP.active
+                  ? boardP
+                  : thsP
         );
         if (
           wasActive &&
           !active &&
-          (thsP.phase === 'done' || emP.phase === 'done' || boardP.phase === 'done')
+          (thsP.phase === 'done' ||
+            emP.phase === 'done' ||
+            xgbP.phase === 'done' ||
+            boardP.phase === 'done')
         ) {
           void load(true);
           void refreshNewNotice();
@@ -315,10 +342,31 @@ export function Boards() {
     }
   };
 
+  const handleXgbSync = async () => {
+    if (syncing) return;
+    try {
+      setSyncing(true);
+      setSyncKind('xgb_catalog');
+      setPlatform('xuangubao');
+      const p = await startXgbConceptSync(true);
+      setSyncProgress(p);
+      if (p.reason === 'already_running') {
+        toast.info('选股宝概念同步已在进行中');
+      } else {
+        toast.success('已开始同步选股宝全概念（目录+成份）');
+      }
+    } catch (e) {
+      setSyncing(false);
+      setSyncKind(null);
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   const thsCatalogBusy = syncKind === 'ths_catalog';
   const thsStocksBusy = syncKind === 'ths_stocks';
   const emCatalogBusy = syncKind === 'em_catalog';
   const emStocksBusy = syncKind === 'em_stocks';
+  const xgbCatalogBusy = syncKind === 'xgb_catalog';
 
   const syncBtnLabel = (busy: boolean, idle: string) => {
     if (!busy) return idle;
@@ -409,6 +457,21 @@ export function Boards() {
   const handleBoardClick = (item: BoardListItem) => {
     const code = String(item.code || '');
     if (!code) return;
+    // 选股宝概念 → 成分股详情页（/dashboard/plate/{id}）
+    const sources = (item.sources?.length ? item.sources : [item.source || '']).map((s) =>
+      String(s).toLowerCase()
+    );
+    const isXgb =
+      code.startsWith('xgb:') ||
+      sources.includes('xuangubao') ||
+      platform === 'xuangubao';
+    if (isXgb) {
+      const plateId = code.replace(/^xgb:/i, '').replace(/\D/g, '');
+      if (plateId) {
+        navigate(`/plate/${plateId}`);
+        return;
+      }
+    }
     navigate(`/boards/${boardType}/${encodeURIComponent(code)}`);
   };
 
@@ -538,6 +601,26 @@ export function Boards() {
               {syncBtnLabel(emStocksBusy, '概念个股')}
             </button>
           </div>
+          <div className={styles.syncGroup} aria-label="选股宝同步">
+            <span className={styles.syncGroupLabel}>选股宝</span>
+            <button
+              type="button"
+              className={`${styles.syncBtn} ${styles.syncBtnPrimary}`}
+              onClick={() => void handleXgbSync()}
+              disabled={syncing}
+              title={syncBtnTitle(
+                '拉取选股宝全概念目录+成份（plate/rank + plate/data），每天 23:00 自动同步',
+                xgbCatalogBusy
+              )}
+            >
+              {xgbCatalogBusy ? (
+                <RefreshCw size={14} className={styles.spin} />
+              ) : (
+                <RefreshCw size={14} />
+              )}
+              {syncBtnLabel(xgbCatalogBusy, '同步选股宝')}
+            </button>
+          </div>
           <button
             type="button"
             className={styles.syncBtn}
@@ -550,7 +633,8 @@ export function Boards() {
           <span className={styles.platformHint}>
             {syncing && syncProgress
               ? `${syncProgress.message || ''} ${syncProgress.done ?? 0}/${syncProgress.total ?? 0}`
-              : statsText || '默认同花顺 · 蓝=东财 · 橙=同花顺 · 紫=双源 · 每日 11:00 自动同步'}
+              : statsText ||
+                '默认同花顺 · 选股宝每天 23:00 · 同花顺 11:00 · 蓝=东财 · 橙=同花顺 · 青=选股宝'}
           </span>
         </div>
       </div>
@@ -752,6 +836,41 @@ export function Boards() {
                 </li>
               </ul>
             </section>
+
+            <section className={styles.sourceHelpBlock}>
+              <h4>5. 同步选股宝概念</h4>
+              <p>
+                一次拉全量题材 ID，再批量拉名称/涨跌幅/资金流/成分代码；写入本库并映射成份。每天
+                23:00 自动跑，也可在本页手动点「同步选股宝」。
+              </p>
+              <ul className={styles.sourceHelpList}>
+                <li>
+                  <span className={styles.sourceHelpLabel}>概念 ID 列表</span>
+                  <a
+                    href="https://flash-api.xuangubao.cn/api/plate/rank?count=10000&field=core_avg_pcp"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    https://flash-api.xuangubao.cn/api/plate/rank?count=10000&field=core_avg_pcp
+                    <ExternalLink size={12} />
+                  </a>
+                </li>
+                <li>
+                  <span className={styles.sourceHelpLabel}>概念详情 / 成份</span>
+                  <a
+                    href="https://flash-api.xuangubao.cn/api/plate/data?plates=72262350&fields=plate_name,core_avg_pcp,rise_count,fall_count,stay_count,limit_up_count,fund_flow,stocks"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    https://flash-api.xuangubao.cn/api/plate/data?plates=…&fields=…
+                    <ExternalLink size={12} />
+                  </a>
+                  <span className={styles.sourceHelpNote}>
+                    每批最多约 40 个 plate_id；入库代码形如 <code>xgb:72262350</code>。
+                  </span>
+                </li>
+              </ul>
+            </section>
           </aside>
         </div>
       ) : null}
@@ -762,7 +881,14 @@ export function Boards() {
         ) : error ? (
           <Empty title="加载失败" description={error} />
         ) : filteredData.length === 0 ? (
-          <Empty title="未找到匹配的板块" />
+          <Empty
+            title={platform === 'xuangubao' ? '暂无选股宝概念' : '未找到匹配的板块'}
+            description={
+              platform === 'xuangubao'
+                ? '请点击上方「同步选股宝」，或等待每天 23:00 定时同步'
+                : undefined
+            }
+          />
         ) : (
           <div className={styles.boardGrid}>
             {filteredData.map((item, index) => {

@@ -14,6 +14,8 @@ from scheduler.finance_calendar_sync import get_progress as cal_progress
 from scheduler.finance_calendar_sync import run_finance_calendar_sync
 from scheduler.ths_concept_sync import get_progress as ths_progress
 from scheduler.ths_concept_sync import run_ths_concept_sync
+from scheduler.xgb_concept_sync import get_progress as xgb_progress
+from scheduler.xgb_concept_sync import run_xgb_concept_sync
 
 _log = logging.getLogger("scheduler.runner")
 
@@ -31,6 +33,10 @@ def _register_handlers() -> None:
     def em_handler() -> dict[str, Any]:
         # 定时任务只刷目录（概念资金流 clist）；个股 F10 对齐走手动「同步东财概念个股」
         return run_em_board_sync(delay=0.05, workers=6, catalog_only=True)
+
+    def xgb_handler() -> dict[str, Any]:
+        # 每天 23:00 / 手动：选股宝全概念 + 成份
+        return run_xgb_concept_sync(with_members=True)
 
     def cal_handler() -> dict[str, Any]:
         return run_finance_calendar_sync(page_delay=0.12)
@@ -95,6 +101,7 @@ def _register_handlers() -> None:
 
     jobs_mod.register_handler("ths_concept_sync", ths_handler)
     jobs_mod.register_handler("em_board_sync", em_handler)
+    jobs_mod.register_handler("xgb_concept_sync", xgb_handler)
     jobs_mod.register_handler("finance_calendar_sync", cal_handler)
     jobs_mod.register_handler("cninfo_announcement_sync", cninfo_ann_handler)
     jobs_mod.register_handler("cninfo_announcement_impact", cninfo_impact_handler)
@@ -197,5 +204,6 @@ def runtime_status() -> dict[str, Any]:
         "running_job_id": _running_job_id,
         "ths_concept_sync": ths_progress(),
         "em_board_sync": em_progress(),
+        "xgb_concept_sync": xgb_progress(),
         "finance_calendar_sync": cal_progress(),
     }

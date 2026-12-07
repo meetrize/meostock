@@ -1033,13 +1033,13 @@ def get_catalog_from_db(
     kind: str = "concept",
     source: str = "all",
 ) -> list[dict[str, Any]]:
-    """kind: concept|industry；source: eastmoney|ths|all。"""
+    """kind: concept|industry；source: eastmoney|ths|xuangubao|all。"""
     init_db()
     conn = get_conn()
     params: list[Any] = []
     where = ["kind = ?"]
     params.append(kind)
-    if source in ("eastmoney", "ths", "sina"):
+    if source in ("eastmoney", "ths", "sina", "xuangubao"):
         where.append("source = ?")
         params.append(source)
     with _lock:
@@ -1854,7 +1854,34 @@ def get_concept_board_from_db(
     resolved_source = src if src not in ("auto", "all") else None
     catalog_extra: dict[str, Any] = {}
     with _lock:
-        if raw.startswith("ths:") or (raw.isdigit() and kind == "concept"):
+        if raw.startswith("xgb:") or (
+            src == "xuangubao" and kind == "concept" and raw.isdigit()
+        ):
+            pid = raw.replace("xgb:", "").strip()
+            row = conn.execute(
+                f"""
+                SELECT code, name, name_key, source, extra_json FROM board_catalog
+                WHERE source = 'xuangubao' AND {kind_sql}
+                  AND (code = ? OR code = ?)
+                LIMIT 1
+                """,
+                (f"xgb:{pid}", pid),
+            ).fetchone()
+            if row:
+                board_code = str(row["code"])
+                name = str(row["name"])
+                name_key = str(row["name_key"])
+                resolved_source = "xuangubao"
+                try:
+                    catalog_extra = json.loads(row["extra_json"] or "{}")
+                except json.JSONDecodeError:
+                    catalog_extra = {}
+                if not isinstance(catalog_extra, dict):
+                    catalog_extra = {}
+        if not name_key and (
+            raw.startswith("ths:")
+            or (raw.isdigit() and kind == "concept" and src != "xuangubao")
+        ):
             cid = raw.replace("ths:", "")
             row = conn.execute(
                 f"""
@@ -1876,7 +1903,7 @@ def get_concept_board_from_db(
                     catalog_extra = {}
                 if not isinstance(catalog_extra, dict):
                     catalog_extra = {}
-        elif raw.upper().startswith("BK"):
+        if not name_key and raw.upper().startswith("BK"):
             row = conn.execute(
                 f"""
                 SELECT code, name, name_key, source, extra_json FROM board_catalog
@@ -2049,10 +2076,15 @@ def get_concept_constituents_from_db(
     init_db()
     conn = get_conn()
     filter_src = str(meta.get("source") or source)
-    if source in ("ths", "eastmoney"):
+    if source in ("ths", "eastmoney", "xuangubao"):
         filter_src = source
     elif filter_src in ("auto", "", "all"):
-        filter_src = "ths" if str(code).startswith("ths:") else "eastmoney"
+        if str(code).startswith("xgb:"):
+            filter_src = "xuangubao"
+        elif str(code).startswith("ths:"):
+            filter_src = "ths"
+        else:
+            filter_src = "eastmoney"
     src_sql, src_params = _source_sql_clause(filter_src)
     if kind in ("industry", "region", "board"):
         kind_sql = "AND m.kind IN ('industry', 'region')"

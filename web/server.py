@@ -1391,10 +1391,10 @@ def board_list(
     type: str = Query("industry", description="industry|concept"),
     source: str = Query(
         "eastmoney",
-        description="eastmoney|ths|all|sina；概念支持 ths/all，行业暂无同花顺目录时回退东财",
+        description="eastmoney|ths|xuangubao|all|sina；概念支持 ths/xuangubao/all，行业暂无同花顺目录时回退东财",
     ),
 ) -> JSONResponse:
-    """行业 / 概念板块涨跌榜。支持东财 / 同花顺 / 合并。"""
+    """行业 / 概念板块涨跌榜。支持东财 / 同花顺 / 选股宝 / 合并。"""
     board_type = (type or "industry").lower().strip()
     src = (source or "eastmoney").lower().strip()
     if board_type not in _EM_BOARD_FS:
@@ -1402,9 +1402,9 @@ def board_list(
             {"ok": False, "error": "type must be industry|concept"},
             status_code=400,
         )
-    if src not in ("eastmoney", "ths", "all", "sina"):
+    if src not in ("eastmoney", "ths", "xuangubao", "all", "sina"):
         return JSONResponse(
-            {"ok": False, "error": "source must be eastmoney|ths|all|sina"},
+            {"ok": False, "error": "source must be eastmoney|ths|xuangubao|all|sina"},
             status_code=400,
         )
 
@@ -1412,6 +1412,7 @@ def board_list(
     db_items: list[dict[str, Any]] = []
     db_em_items: list[dict[str, Any]] = []
     db_ths_items: list[dict[str, Any]] = []
+    db_xgb_items: list[dict[str, Any]] = []
     try:
         from cache import board_concepts as bcm
 
@@ -1420,14 +1421,43 @@ def board_list(
             db_em_items = bcm.get_catalog_from_db(kind=db_kind, source="eastmoney") or []
         if src in ("ths", "all") and board_type == "concept":
             db_ths_items = bcm.get_catalog_from_db(kind="concept", source="ths") or []
+        if src in ("xuangubao", "all") and board_type == "concept":
+            db_xgb_items = bcm.get_catalog_from_db(kind="concept", source="xuangubao") or []
         if src == "all":
             db_items = bcm.get_catalog_from_db(kind=db_kind, source="all") or []
         elif src == "eastmoney":
             db_items = db_em_items
         elif src == "ths":
             db_items = db_ths_items
+        elif src == "xuangubao":
+            db_items = db_xgb_items
     except Exception:  # noqa: BLE001
         pass
+
+    # 选股宝：仅读库（由定时/手动同步写入）
+    if src == "xuangubao" and board_type == "concept":
+        if db_xgb_items:
+            return JSONResponse(
+                {
+                    "ok": True,
+                    "type": board_type,
+                    "items": db_xgb_items,
+                    "source": "db:xuangubao",
+                    "fromDb": True,
+                    "statsSource": "xgb_plate_data",
+                }
+            )
+        return JSONResponse(
+            {
+                "ok": True,
+                "type": board_type,
+                "items": [],
+                "source": "db:xuangubao",
+                "fromDb": True,
+                "empty": True,
+                "hint": "库内暂无选股宝概念，请在本页点击「同步选股宝」或等待 23:00 定时任务",
+            }
+        )
 
     em_error: str | None = None
     ths_error: str | None = None
@@ -1634,14 +1664,21 @@ def board_detail(
             status_code=400,
         )
     if src == "auto":
-        if raw.startswith("ths:"):
+        if raw.startswith("xgb:"):
+            use_src = "xuangubao"
+        elif raw.startswith("ths:"):
             use_src = "ths"
         elif raw.upper().startswith("BK"):
             use_src = "eastmoney"
         else:
             use_src = "eastmoney"
     elif src == "all":
-        use_src = "ths" if raw.startswith("ths:") else "eastmoney"
+        if raw.startswith("xgb:"):
+            use_src = "xuangubao"
+        elif raw.startswith("ths:"):
+            use_src = "ths"
+        else:
+            use_src = "eastmoney"
     else:
         use_src = src
     try:

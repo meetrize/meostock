@@ -20,6 +20,8 @@ from scheduler.ths_concept_sync import dismiss_new_concept_notice
 from scheduler.ths_concept_sync import get_progress as ths_progress
 from scheduler.ths_concept_sync import load_new_concept_notice
 from scheduler.ths_concept_sync import start_ths_concept_sync
+from scheduler.xgb_concept_sync import get_progress as xgb_progress
+from scheduler.xgb_concept_sync import start_xgb_concept_sync
 
 try:
     from cninfo.sync import get_progress as cninfo_progress
@@ -141,6 +143,21 @@ def ths_concept_new_dismiss() -> JSONResponse:
 @router.get("/em-board/progress")
 def em_board_progress() -> JSONResponse:
     return JSONResponse({"ok": True, **em_progress()})
+
+
+@router.get("/xgb-concept/progress")
+def xgb_concept_progress() -> JSONResponse:
+    return JSONResponse({"ok": True, **xgb_progress()})
+
+
+@router.post("/xgb-concept/sync")
+def xgb_concept_sync_start(
+    with_members: int = Query(1, description="1=目录+成份；0=仅目录"),
+) -> JSONResponse:
+    """手动触发选股宝概念同步（默认目录+成份）。"""
+    init_db()
+    result = start_xgb_concept_sync(with_members=bool(with_members))
+    return JSONResponse(result)
 
 
 @router.post("/em-board/sync/catalog")

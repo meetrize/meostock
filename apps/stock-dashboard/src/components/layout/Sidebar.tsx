@@ -78,7 +78,7 @@ const DEFAULT_NAV_ITEMS: NavItem[] = [
     external: true,
   },
   { path: '/rankings', label: '榜单', icon: <BarChart3 size={18} /> },
-  { path: '/boards', label: '板块', icon: <Layers size={18} /> },
+  { path: '/boards', label: '板块概念', icon: <Layers size={18} /> },
   { path: '/watchlist', label: '自选', icon: <Star size={18} /> },
   { path: '/calendar', label: '财经日历', icon: <CalendarDays size={18} /> },
   { path: '/favorites', label: '收藏夹', icon: <Bookmark size={18} /> },

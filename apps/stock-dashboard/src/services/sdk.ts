@@ -474,7 +474,7 @@ function normalizeConstituentUnits<T extends { amount: number | null }>(row: T):
   };
 }
 
-export type BoardDataSource = 'eastmoney' | 'ths' | 'all' | 'sina';
+export type BoardDataSource = 'eastmoney' | 'ths' | 'xuangubao' | 'all' | 'sina';
 
 export type BoardListItem = {
   rank: number;
@@ -1243,6 +1243,25 @@ export async function startEmBoardSync(
 
 export async function getEmBoardSyncProgress(): Promise<BoardConceptSyncProgress> {
   const res = await fetch('/api/scheduler/em-board/progress');
+  const data = await res.json().catch(() => ({}));
+  return (data || {}) as BoardConceptSyncProgress;
+}
+
+/** 手动同步选股宝概念目录（默认含成份） */
+export async function startXgbConceptSync(
+  withMembers = true
+): Promise<BoardConceptSyncProgress & { started?: boolean; reason?: string }> {
+  const res = await fetch(
+    `/api/scheduler/xgb-concept/sync?with_members=${withMembers ? 1 : 0}`,
+    { method: 'POST' }
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || `xgb sync ${res.status}`);
+  return data as BoardConceptSyncProgress & { started?: boolean; reason?: string };
+}
+
+export async function getXgbConceptSyncProgress(): Promise<BoardConceptSyncProgress> {
+  const res = await fetch('/api/scheduler/xgb-concept/progress');
   const data = await res.json().catch(() => ({}));
   return (data || {}) as BoardConceptSyncProgress;
 }

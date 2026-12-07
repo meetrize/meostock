@@ -217,6 +217,16 @@
   color: #d8b4fe;
 }
 
+.sourceXgb {
+  border-color: color-mix(in srgb, #14b8a6 40%, var(--border-secondary));
+}
+
+.sourceXgb .sourceBadge {
+  border-color: color-mix(in srgb, #14b8a6 55%, transparent);
+  background: color-mix(in srgb, #14b8a6 12%, transparent);
+  color: #5eead4;
+}
+
 .searchWrapper {
   position: relative;
   width: 240px;
