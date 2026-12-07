@@ -456,7 +456,7 @@
     renderSkills();
   }
 
-  async function sendMessage({ text, skillId } = {}) {
+  async function sendMessage({ text, skillId, context } = {}) {
     const input = el("aiInput");
     const content = String(text ?? input?.value ?? "").trim();
     if (!content && !skillId) return;
@@ -495,16 +495,21 @@
     const ac = new AbortController();
     state.abort = ac;
 
+    const payload = {
+      symbol: state.symbol,
+      period: state.period || "1d",
+      skillId: skillId || null,
+      messages: history,
+    };
+    if (context && typeof context === "object") {
+      payload.context = context;
+    }
+
     try {
       const res = await fetch("/api/ai/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-        body: JSON.stringify({
-          symbol: state.symbol,
-          period: state.period || "1d",
-          skillId: skillId || null,
-          messages: history,
-        }),
+        body: JSON.stringify(payload),
         signal: ac.signal,
       });
 

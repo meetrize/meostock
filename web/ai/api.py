@@ -157,12 +157,22 @@ def _build_upstream_messages(body: ChatBody) -> list[dict[str, str]]:
     runtime = _skill_runtime(body.skillId)
     news_mode = runtime["ctx"] == "news"
     use_news_system = runtime["system"] == "news"
-    ctx = body.context if isinstance(body.context, dict) and body.context else None
-    if not ctx:
-        try:
-            ctx = build_context(body.symbol, period)
-        except Exception as e:  # noqa: BLE001
-            ctx = {"symbol": body.symbol, "error": str(e)}
+    client_ctx = body.context if isinstance(body.context, dict) and body.context else None
+    # 前端可附带 selected_range / range；完整行情上下文仍由服务端组装后合并
+    try:
+        ctx = build_context(body.symbol, period)
+    except Exception as e:  # noqa: BLE001
+        ctx = {"symbol": body.symbol, "error": str(e)}
+    if client_ctx:
+        range_info = client_ctx.get("selected_range") or client_ctx.get("range")
+        if isinstance(range_info, dict) and range_info:
+            ctx["selected_range"] = range_info
+        # 兼容旧客户端误传整包 context：保留非冲突字段
+        for key, val in client_ctx.items():
+            if key in ("selected_range", "range"):
+                continue
+            if key not in ctx:
+                ctx[key] = val
 
     parts = [_SYSTEM_NEWS if use_news_system else _SYSTEM_BASE]
     if sid == "sector_catchup":

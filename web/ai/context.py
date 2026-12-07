@@ -367,4 +367,12 @@ def context_to_prompt_block(ctx: dict[str, Any], *, mode: str = "full") -> str:
         "kline_source": ctx.get("kline_source"),
         "note": ctx.get("error"),
     }
+    selected_range = ctx.get("selected_range")
+    if isinstance(selected_range, dict) and selected_range:
+        slim["selected_range"] = selected_range
+        slim["note"] = (
+            (slim.get("note") or "")
+            + ("；" if slim.get("note") else "")
+            + "用户框选了 K 线区间，请优先围绕 selected_range 回答。"
+        ).strip("；")
     return json.dumps(slim, ensure_ascii=False, indent=2)
