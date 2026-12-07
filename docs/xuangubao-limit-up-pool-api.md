@@ -283,7 +283,8 @@
 | `GET /api/zt/limit-up` | 涨停池代理（兼容） |
 | `GET /api/zt/pool?pool=` | 同系列池代理 |
 | `GET /api/zt/plate-data?plates=&fields=` | 题材概况（`core_avg_pcp` / 涨跌平家数），代理 `flash-api …/api/plate/data`；`fields` 含 `stocks` 时可返回成分代码 |
-| `GET /api/zt/plate-stocks?plate_id=` | 单题材成分股名单（stocks + 本地行情补名称/涨跌幅） |
+| `GET /api/zt/plate-stocks?plate_id=` | 概念详情+成分股（上游 `plate/plate_set` + `plate/data`，本地行情补名称/涨跌幅；含题材逻辑文案） |
+| `GET /api/zt/plate-kline?plate_id=&count=` | 概念指数日线（上游 `plate/index_history`，OHLC） |
 | `GET /api/zt/limit-pool` | `up` / `down` / `both` 或具体 pool_name |
 | `web/zt_history/` · `GET/POST /api/zt/history/*` | 盘后快照落库与查询 |
 | `scheduled_job` → `zt_pool_eod_snapshot` | 15:30 / 16:00 自动落库 |

@@ -2354,6 +2354,8 @@ TDX_UA = (
 )
 XUANGUBAO_POOL = "https://flash-api.xuangubao.cn/api/pool/detail"
 XUANGUBAO_PLATE_DATA = "https://flash-api.xuangubao.cn/api/plate/data"
+XUANGUBAO_PLATE_SET = "https://flash-api.xuangubao.cn/api/plate/plate_set"
+XUANGUBAO_PLATE_KLINE = "https://flash-api.xuangubao.cn/api/plate/index_history"
 XUANGUBAO_STOCK_MESSAGES = "https://api.xuangubao.com.cn/api/stocks/messages"
 XNGE_ORIGIN = "http://t.xnge.cn"
 # 涨停异动页的行业/概念/历史涨停原因来自 ace.xnge.cn/json/{dm,zt}/...
@@ -2933,14 +2935,25 @@ def zt_plate_data(
     )
 
 
-@app.get("/api/zt/plate-stocks")
-def zt_plate_stocks(
-    plate_id: str = Query(..., description="选股宝题材 plate_id，如 72262350"),
-) -> JSONResponse:
-    """概念成分股名单：plate/data fields=stocks，并用本地行情缓存补名称/涨跌幅。"""
-    pid = (plate_id or "").strip()
-    if not pid.isdigit():
-        return JSONResponse({"ok": False, "error": "plate_id 须为数字"}, status_code=400)
+def _xgb_plate_headers() -> dict[str, str]:
+    return {
+        "User-Agent": "Mozilla/5.0 (compatible; mootdx-plate/0.1)",
+        "Accept": "application/json",
+        "Referer": "https://xuangubao.cn/zhutiku",
+        "Origin": "https://xuangubao.cn",
+    }
+
+
+def _xgb_fetch_plate_set(pid: str) -> dict[str, Any] | None:
+    url = f"{XUANGUBAO_PLATE_SET}?{urllib.parse.urlencode({'id': pid})}"
+    raw = _http_get_text(url, headers=_xgb_plate_headers())
+    payload = json.loads(raw)
+    data = payload.get("data") if isinstance(payload, dict) else None
+    return data if isinstance(data, dict) else None
+
+
+def _xgb_fetch_plate_stats(pid: str) -> dict[str, Any]:
+    """plate/data 补 limit_up_count / top_n 等概况字段。"""
     fields = (
         "plate_name,desc,core_avg_pcp,rise_count,fall_count,stay_count,"
         "limit_up_count,fund_flow,stocks,core_stocks,top_n_stocks,bottom_n_stocks"
@@ -2950,45 +2963,73 @@ def zt_plate_stocks(
         + urllib.parse.urlencode({"plates": pid, "fields": fields})
     )
     try:
-        raw = _http_get_text(
-            url,
-            headers={
-                "User-Agent": "Mozilla/5.0 (compatible; mootdx-plate/0.1)",
-                "Accept": "application/json",
-                "Referer": "https://xuangutong.com.cn/",
-            },
-        )
+        raw = _http_get_text(url, headers=_xgb_plate_headers())
         payload = json.loads(raw)
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as e:
-        return JSONResponse({"ok": False, "error": str(e)}, status_code=502)
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError):
+        return {}
     data = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(data, dict):
-        return JSONResponse(
-            {"ok": False, "error": "unexpected upstream payload", "upstream": payload},
-            status_code=502,
-        )
-    row = data.get(pid) if isinstance(data.get(pid), dict) else None
-    if row is None:
-        # 偶发 key 类型不一致
-        for k, v in data.items():
-            if str(k) == pid and isinstance(v, dict):
-                row = v
-                break
-    if not isinstance(row, dict):
+        return {}
+    row = data.get(pid)
+    if isinstance(row, dict):
+        return row
+    for k, v in data.items():
+        if str(k) == pid and isinstance(v, dict):
+            return v
+    return {}
+
+
+@app.get("/api/zt/plate-stocks")
+def zt_plate_stocks(
+    plate_id: str = Query(..., description="选股宝题材 plate_id，如 72262350"),
+) -> JSONResponse:
+    """概念详情+成分股：优先 plate_set，概况补 plate/data，行情补本地缓存。"""
+    pid = (plate_id or "").strip()
+    if not pid.isdigit():
+        return JSONResponse({"ok": False, "error": "plate_id 须为数字"}, status_code=400)
+
+    try:
+        plate_set = _xgb_fetch_plate_set(pid)
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=502)
+    if not plate_set:
         return JSONResponse(
             {"ok": False, "error": "plate not found", "plate_id": pid},
             status_code=404,
         )
 
-    stocks_raw = row.get("stocks")
-    if not isinstance(stocks_raw, list) or not stocks_raw:
-        stocks_raw = row.get("core_stocks") if isinstance(row.get("core_stocks"), list) else []
-    symbols = [str(s).strip() for s in stocks_raw if str(s).strip()]
-    named = _xgb_collect_named_stocks(row)
+    stats = _xgb_fetch_plate_stats(pid)
+    named = _xgb_collect_named_stocks(stats)
+
+    stocks_raw = plate_set.get("stocks")
+    stock_rows: list[dict[str, Any]] = []
+    symbols: list[str] = []
+    if isinstance(stocks_raw, list):
+        for it in stocks_raw:
+            if isinstance(it, dict) and it.get("symbol"):
+                sym = str(it.get("symbol")).strip()
+                if not sym:
+                    continue
+                symbols.append(sym)
+                stock_rows.append(it)
+            elif it:
+                sym = str(it).strip()
+                if sym:
+                    symbols.append(sym)
+                    stock_rows.append({"symbol": sym})
+    if not symbols:
+        # 兜底 plate/data.stocks
+        fallback = stats.get("stocks") if isinstance(stats.get("stocks"), list) else []
+        if not fallback and isinstance(stats.get("core_stocks"), list):
+            fallback = stats.get("core_stocks") or []
+        for s in fallback:
+            sym = str(s).strip()
+            if sym:
+                symbols.append(sym)
+                stock_rows.append({"symbol": sym})
 
     quote_by_cn: dict[str, dict[str, Any]] = {}
-    cn_codes = [_xgb_yahoo_to_cn(s) for s in symbols]
-    cn_codes = [c for c in cn_codes if c]
+    cn_codes = [c for c in (_xgb_yahoo_to_cn(s) for s in symbols) if c]
     if cn_codes:
         try:
             from cache import models as cache_models
@@ -3004,7 +3045,10 @@ def zt_plate_stocks(
             quote_by_cn = {}
 
     items: list[dict[str, Any]] = []
-    for sym in symbols:
+    for it in stock_rows:
+        sym = str(it.get("symbol") or "").strip()
+        if not sym:
+            continue
         cn = _xgb_yahoo_to_cn(sym)
         pure = re.sub(r"\D", "", sym.split(".")[0]) if sym else ""
         tip = named.get(sym) or {}
@@ -3026,6 +3070,18 @@ def zt_plate_stocks(
                     pass
         if not name:
             name = str(tip.get("name") or "").strip()
+        related = it.get("surge_stock_related_plates")
+        related_out: list[dict[str, Any]] = []
+        if isinstance(related, list):
+            for rp in related:
+                if not isinstance(rp, dict):
+                    continue
+                related_out.append(
+                    {
+                        "plate_id": rp.get("plate_id"),
+                        "plate_name": rp.get("plate_name"),
+                    }
+                )
         items.append(
             {
                 "symbol": sym,
@@ -3034,10 +3090,13 @@ def zt_plate_stocks(
                 "name": name or None,
                 "price": price,
                 "change_percent": chg,
+                "core_flag": it.get("core_flag"),
+                "is_new": bool(it.get("is_new")),
+                "stock_desc": str(it.get("desc") or "").strip() or None,
+                "related_plates": related_out,
             }
         )
 
-    # 默认按涨跌幅降序（无行情的排后）
     def _sort_key(it: dict[str, Any]) -> tuple[int, float]:
         v = it.get("change_percent")
         if v is None:
@@ -3049,21 +3108,114 @@ def zt_plate_stocks(
 
     items.sort(key=_sort_key)
 
+    chains_out: list[dict[str, Any]] = []
+    for ch in plate_set.get("industrial_chains") or []:
+        if not isinstance(ch, dict):
+            continue
+        chains_out.append(
+            {
+                "id": ch.get("id"),
+                "name": ch.get("name"),
+                "order": ch.get("order"),
+                "stock_count": len(ch.get("stock_premium_infos") or [])
+                if isinstance(ch.get("stock_premium_infos"), list)
+                else 0,
+            }
+        )
+
     return JSONResponse(
         {
             "ok": True,
             "source": "xuangubao",
             "plate_id": pid,
-            "plate_name": row.get("plate_name"),
-            "desc": row.get("desc") or "",
-            "core_avg_pcp": row.get("core_avg_pcp"),
-            "rise_count": row.get("rise_count"),
-            "fall_count": row.get("fall_count"),
-            "stay_count": row.get("stay_count"),
-            "limit_up_count": row.get("limit_up_count"),
-            "fund_flow": row.get("fund_flow"),
+            "plate_name": plate_set.get("name") or stats.get("plate_name"),
+            "desc": plate_set.get("desc") or stats.get("desc") or "",
+            "core_avg_pcp": plate_set.get("core_avg_pcp", stats.get("core_avg_pcp")),
+            "avg_pcp": plate_set.get("avg_pcp"),
+            "rise_count": plate_set.get("rise_count", stats.get("rise_count")),
+            "fall_count": plate_set.get("fall_count", stats.get("fall_count")),
+            "stay_count": plate_set.get("stay_count", stats.get("stay_count")),
+            "limit_up_count": stats.get("limit_up_count"),
+            "fund_flow": plate_set.get("fund_flow", stats.get("fund_flow")),
+            "core_stocks_count": plate_set.get("core_stocks_count"),
+            "create_name": plate_set.get("create_name") or None,
+            "update_name": plate_set.get("update_name") or None,
+            "industrial_chains": chains_out,
             "total": len(items),
             "items": items,
+        }
+    )
+
+
+@app.get("/api/zt/plate-kline")
+def zt_plate_kline(
+    plate_id: str = Query(..., description="选股宝题材 plate_id"),
+    count: int = Query(120, ge=1, le=10000, description="日 K 根数，默认 120"),
+    index_type: int = Query(1, description="选股宝指数类型，实测 1/2 可用"),
+) -> JSONResponse:
+    """概念指数日线：代理 flash-api /api/plate/index_history。"""
+    pid = (plate_id or "").strip()
+    if not pid.isdigit():
+        return JSONResponse({"ok": False, "error": "plate_id 须为数字"}, status_code=400)
+    url = (
+        f"{XUANGUBAO_PLATE_KLINE}?"
+        + urllib.parse.urlencode(
+            {
+                "plate_id": pid,
+                "index_type": int(index_type),
+                "data_count": int(count),
+            }
+        )
+    )
+    try:
+        raw = _http_get_text(url, headers=_xgb_plate_headers())
+        payload = json.loads(raw)
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=502)
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if data is None:
+        return JSONResponse(
+            {
+                "ok": True,
+                "source": "xuangubao",
+                "plate_id": pid,
+                "index_type": int(index_type),
+                "bars": [],
+                "total": 0,
+            }
+        )
+    if not isinstance(data, list):
+        return JSONResponse(
+            {"ok": False, "error": "unexpected upstream payload", "upstream": payload},
+            status_code=502,
+        )
+    bars: list[dict[str, Any]] = []
+    for b in data:
+        if not isinstance(b, dict):
+            continue
+        ts = b.get("date_time")
+        try:
+            ts_i = int(ts) if ts is not None else None
+        except (TypeError, ValueError):
+            ts_i = None
+        item = {
+            "timestamp": ts_i,
+            "open": b.get("open"),
+            "high": b.get("high"),
+            "low": b.get("low"),
+            "close": b.get("close"),
+        }
+        bars.append(item)
+    # 上游多为新→旧，统一成旧→新便于画图
+    bars.sort(key=lambda x: x.get("timestamp") or 0)
+    return JSONResponse(
+        {
+            "ok": True,
+            "source": "xuangubao",
+            "plate_id": pid,
+            "index_type": int(index_type),
+            "total": len(bars),
+            "bars": bars,
         }
     )
 

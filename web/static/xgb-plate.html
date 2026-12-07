@@ -57,12 +57,32 @@
     .stats .rise { color: var(--red); }
     .stats .fall { color: var(--green); }
     .stats .stay { color: var(--muted); }
-    .desc {
+    .desc, .meta-card, .chart-card, .chains {
       margin: 0 0 12px; padding: 10px 12px;
       background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
-      color: var(--text); line-height: 1.55;
     }
-    .desc.empty { display: none; }
+    .desc.empty, .chains.empty { display: none; }
+    .meta-grid {
+      display: flex; flex-wrap: wrap; gap: 8px 16px;
+      color: var(--muted); font-variant-numeric: tabular-nums;
+    }
+    .meta-grid b { color: var(--text); font-weight: 650; }
+    .chains .chip {
+      display: inline-flex; align-items: center; gap: 4px;
+      margin: 2px 6px 2px 0; padding: 2px 8px; border-radius: 4px;
+      background: var(--chip); color: var(--text);
+    }
+    .chart-card h3 {
+      margin: 0 0 8px; font-size: 13px; font-weight: 650;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .chart-card .hint { color: var(--muted); font-weight: 400; font-size: 11px; }
+    #klineBox {
+      width: 100%; height: 220px; position: relative;
+      background: #fafbfc; border-radius: 6px; overflow: hidden;
+    }
+    #klineBox svg { width: 100%; height: 100%; display: block; }
+    #klineEmpty { color: var(--muted); padding: 24px 8px; }
     .panel {
       background: var(--panel); border: 1px solid var(--line);
       border-radius: 8px; overflow: hidden;
@@ -81,12 +101,17 @@
     thead th .arrow { color: var(--muted); margin-left: 4px; font-size: 10px; }
     tbody td {
       padding: 7px 10px; border-bottom: 1px solid var(--line);
-      vertical-align: middle;
+      vertical-align: top;
     }
     tbody tr:hover { background: #f7fafc; }
     .name a { color: var(--text); text-decoration: none; font-weight: 600; }
     .name a:hover { color: var(--blue); text-decoration: underline; }
     .code { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .stock-desc { color: var(--muted); max-width: 420px; line-height: 1.45; }
+    .tag {
+      display: inline-block; margin-left: 4px; padding: 0 5px;
+      border-radius: 3px; background: #eef6fc; color: var(--blue); font-size: 11px;
+    }
     .up { color: var(--red); }
     .down { color: var(--green); }
     .flat { color: var(--muted); }
@@ -109,12 +134,23 @@
       <span class="pill muted" id="status">准备中…</span>
     </div>
     <div class="desc empty" id="desc"></div>
+    <div class="meta-card" id="metaCard">
+      <div class="meta-grid" id="metaGrid"></div>
+    </div>
+    <div class="chains empty" id="chains"></div>
+    <div class="chart-card">
+      <h3>
+        <span>概念指数日线</span>
+        <span class="hint" id="klineHint">选股宝 index_history</span>
+      </h3>
+      <div id="klineBox"><div id="klineEmpty">加载日线中…</div></div>
+    </div>
     <div class="panel">
       <div id="root"><div class="empty">加载中…</div></div>
     </div>
     <p class="note">
-      成分股来自选股宝 <code>/api/plate/data?fields=stocks</code>（本站 <code>/api/zt/plate-stocks</code>）。
-      行情优先本地缓存；名称/涨跌幅缺失时用题材摘要补齐。
+      详情/成分：<code>/api/plate/plate_set</code>；概况补 <code>/api/plate/data</code>；
+      日线：<code>/api/plate/index_history</code>（本站 <code>/api/zt/plate-stocks</code>、<code>/api/zt/plate-kline</code>）。
     </p>
   </div>
 
@@ -131,6 +167,7 @@
 
     const plateId = plateIdFromLocation();
     let rows = [];
+    let bars = [];
     let sortKey = 'change_percent';
     let sortDir = 'desc';
 
@@ -171,6 +208,15 @@
     function fmtPrice(x) {
       if (x == null || Number.isNaN(Number(x))) return '--';
       return Number(x).toFixed(2);
+    }
+
+    function fmtFundFlow(x) {
+      if (x == null || Number.isNaN(Number(x))) return '--';
+      const v = Number(x);
+      const yi = v / 1e8;
+      const text = (yi > 0 ? '+' : '') + yi.toFixed(2) + ' 亿';
+      const cls = yi > 0 ? 'up' : (yi < 0 ? 'down' : 'flat');
+      return { text, cls };
     }
 
     function pctValue(x) {
@@ -237,9 +283,9 @@
       });
     }
 
-    function thLabel(key, label) {
+    function thLabel(key, label, num) {
       const arrow = sortKey === key ? (sortDir === 'asc' ? '▲' : '▼') : '';
-      return '<th data-sort="' + key + '"' + (key === 'price' || key === 'change_percent' ? ' class="num"' : '') + '>' +
+      return '<th data-sort="' + key + '"' + (num ? ' class="num"' : '') + '>' +
         esc(label) + (arrow ? '<span class="arrow">' + arrow + '</span>' : '') + '</th>';
     }
 
@@ -256,13 +302,20 @@
         const pct = fmtPct(r.change_percent);
         const sina = toSinaAshareSymbol(sym || code);
         const zt = '/zt/' + encodeURIComponent(code) + '?bg=ffffff';
+        const tags =
+          (r.is_new ? '<span class="tag">新</span>' : '') +
+          (r.core_flag != null && Number(r.core_flag) >= 100 ? '<span class="tag">核心</span>' : '');
+        const desc = r.stock_desc
+          ? '<div class="stock-desc" title="' + esc(r.stock_desc) + '">' + esc(r.stock_desc) + '</div>'
+          : '<span class="flat">--</span>';
         return (
           '<tr>' +
             '<td class="name"><a href="#" onclick="openKline(\'' + esc(sym || code) + '\');return false;">' +
-              esc(name) + '</a></td>' +
+              esc(name) + '</a>' + tags + '</td>' +
             '<td class="code">' + esc(code) + '</td>' +
             '<td class="num">' + esc(fmtPrice(r.price)) + '</td>' +
             '<td class="num ' + pct.cls + '">' + esc(pct.text) + '</td>' +
+            '<td>' + desc + '</td>' +
             '<td class="links">' +
               '<a href="#" onclick="openKline(\'' + esc(sym || code) + '\');return false;">K线</a>' +
               '<a href="' + esc(zt) + '" target="_blank" rel="noopener">涨因</a>' +
@@ -278,12 +331,95 @@
           '<thead><tr>' +
             thLabel('name', '名称') +
             thLabel('code', '代码') +
-            thLabel('price', '最新价') +
-            thLabel('change_percent', '涨跌幅') +
+            thLabel('price', '最新价', true) +
+            thLabel('change_percent', '涨跌幅', true) +
+            '<th>题材逻辑</th>' +
             '<th>链接</th>' +
           '</tr></thead>' +
           '<tbody>' + body + '</tbody>' +
         '</table>';
+    }
+
+    function renderKline() {
+      const box = document.getElementById('klineBox');
+      const hint = document.getElementById('klineHint');
+      if (!bars.length) {
+        box.innerHTML = '<div id="klineEmpty">暂无日线（新题材可能只有极少数交易日）</div>';
+        hint.textContent = '暂无数据';
+        return;
+      }
+      const w = Math.max(box.clientWidth || 640, 320);
+      const h = 220;
+      const pad = { t: 12, r: 12, b: 28, l: 48 };
+      const plotW = w - pad.l - pad.r;
+      const plotH = h - pad.t - pad.b;
+      const highs = bars.map((b) => Number(b.high));
+      const lows = bars.map((b) => Number(b.low));
+      let ymin = Math.min(...lows);
+      let ymax = Math.max(...highs);
+      if (!(ymax > ymin)) { ymin -= 1; ymax += 1; }
+      const ypad = (ymax - ymin) * 0.06;
+      ymin -= ypad; ymax += ypad;
+      const n = bars.length;
+      const gap = plotW / Math.max(n, 1);
+      const bodyW = Math.max(2, Math.min(9, gap * 0.62));
+
+      function xAt(i) { return pad.l + gap * (i + 0.5); }
+      function yAt(v) { return pad.t + ((ymax - v) / (ymax - ymin)) * plotH; }
+
+      const first = bars[0];
+      const last = bars[bars.length - 1];
+      const firstChg = first && first.close ? ((last.close - first.close) / first.close) * 100 : null;
+      const chgText = firstChg == null ? '' :
+        ((firstChg > 0 ? '+' : '') + firstChg.toFixed(2) + '%');
+      hint.textContent = n + ' 根 · 最新 ' + Number(last.close).toFixed(2) +
+        (chgText ? ' · 区间 ' + chgText : '');
+
+      let candles = '';
+      bars.forEach((b, i) => {
+        const o = Number(b.open), c = Number(b.close), hi = Number(b.high), lo = Number(b.low);
+        const up = c >= o;
+        const color = up ? '#d93025' : '#1b7f4a';
+        const x = xAt(i);
+        const yHigh = yAt(hi), yLow = yAt(lo);
+        const yOpen = yAt(o), yClose = yAt(c);
+        const top = Math.min(yOpen, yClose);
+        const bh = Math.max(1, Math.abs(yClose - yOpen));
+        candles +=
+          '<line x1="' + x + '" y1="' + yHigh + '" x2="' + x + '" y2="' + yLow +
+            '" stroke="' + color + '" stroke-width="1"/>' +
+          '<rect x="' + (x - bodyW / 2) + '" y="' + top + '" width="' + bodyW +
+            '" height="' + bh + '" fill="' + color + '"/>';
+      });
+
+      const yTicks = [ymin, (ymin + ymax) / 2, ymax].map((v) => {
+        const y = yAt(v);
+        return '<text x="' + (pad.l - 6) + '" y="' + (y + 3) +
+          '" text-anchor="end" fill="#6b7a90" font-size="10">' +
+          esc(v.toFixed(1)) + '</text>' +
+          '<line x1="' + pad.l + '" y1="' + y + '" x2="' + (w - pad.r) +
+          '" y2="' + y + '" stroke="#e4e8ee" stroke-width="1"/>';
+      }).join('');
+
+      function fmtDay(ts) {
+        if (!ts) return '';
+        const d = new Date(ts * 1000);
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return m + '-' + day;
+      }
+      const xLabels = [0, Math.floor((n - 1) / 2), n - 1].filter((v, i, a) => a.indexOf(v) === i);
+      const xTicks = xLabels.map((i) => {
+        const x = xAt(i);
+        return '<text x="' + x + '" y="' + (h - 8) +
+          '" text-anchor="middle" fill="#6b7a90" font-size="10">' +
+          esc(fmtDay(bars[i].timestamp)) + '</text>';
+      }).join('');
+
+      box.innerHTML =
+        '<svg viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' +
+          yTicks + candles + xTicks +
+        '</svg>';
     }
 
     function applyMeta(data) {
@@ -293,6 +429,7 @@
       const n = (data.items && data.items.length) || 0;
       document.getElementById('pageSub').innerHTML =
         'plate_id <code>' + esc(plateId) + '</code> · 共 <b>' + n + '</b> 只成分股' +
+        (data.core_stocks_count != null ? '（核心池 ' + esc(String(data.core_stocks_count)) + '）' : '') +
         (data.source ? ' · 源 ' + esc(data.source) : '');
 
       const pcp = fmtPct(data.core_avg_pcp);
@@ -300,12 +437,14 @@
       const fall = data.fall_count != null ? String(data.fall_count) : '--';
       const stay = data.stay_count != null ? String(data.stay_count) : '--';
       const lim = data.limit_up_count != null ? String(data.limit_up_count) : '--';
+      const flow = fmtFundFlow(data.fund_flow);
       document.getElementById('stats').innerHTML =
         '<span class="pcp ' + pcp.cls + '">' + esc(pcp.text) + '</span>' +
         '<span class="rise">涨 ' + esc(rise) + '</span>' +
         '<span class="fall">跌 ' + esc(fall) + '</span>' +
         '<span class="stay">平 ' + esc(stay) + '</span>' +
-        '<span class="rise">板 ' + esc(lim) + '</span>';
+        '<span class="rise">板 ' + esc(lim) + '</span>' +
+        '<span class="' + flow.cls + '">资金 ' + esc(flow.text) + '</span>';
 
       const desc = (data.desc || '').trim();
       const descEl = document.getElementById('desc');
@@ -317,9 +456,52 @@
         descEl.classList.add('empty');
       }
 
+      const metaBits = [];
+      if (data.create_name) metaBits.push('创建 <b>' + esc(data.create_name) + '</b>');
+      if (data.update_name && data.update_name !== data.create_name) {
+        metaBits.push('维护 <b>' + esc(data.update_name) + '</b>');
+      }
+      if (data.avg_pcp != null && data.avg_pcp !== data.core_avg_pcp) {
+        const ap = fmtPct(data.avg_pcp);
+        metaBits.push('全成分均涨 <b class="' + ap.cls + '">' + esc(ap.text) + '</b>');
+      }
+      metaBits.push('核心均涨 <b class="' + pcp.cls + '">' + esc(pcp.text) + '</b>');
+      metaBits.push('资金流 <b class="' + flow.cls + '">' + esc(flow.text) + '</b>');
+      document.getElementById('metaGrid').innerHTML = metaBits.map((x) => '<span>' + x + '</span>').join('');
+
+      const chains = Array.isArray(data.industrial_chains) ? data.industrial_chains : [];
+      const chainsEl = document.getElementById('chains');
+      if (chains.length) {
+        chainsEl.innerHTML = '<b>产业链环节</b> ' + chains.map((c) =>
+          '<span class="chip">' + esc(c.name || c.id) +
+            (c.stock_count ? ' · ' + c.stock_count + '只' : '') +
+          '</span>'
+        ).join('');
+        chainsEl.classList.remove('empty');
+      } else {
+        chainsEl.innerHTML = '';
+        chainsEl.classList.add('empty');
+      }
+
       const xgb = document.getElementById('btnXgb');
       xgb.href = 'https://xuangutong.com.cn/theme/' + encodeURIComponent(plateId);
       xgb.style.display = '';
+    }
+
+    async function loadKline() {
+      try {
+        const res = await fetch(
+          '/api/zt/plate-kline?plate_id=' + encodeURIComponent(plateId) + '&count=180',
+          { cache: 'no-store' }
+        );
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || '日线失败');
+        bars = Array.isArray(data.bars) ? data.bars : [];
+        renderKline();
+      } catch (e) {
+        document.getElementById('klineBox').innerHTML =
+          '<div id="klineEmpty">' + esc(e && e.message ? e.message : e) + '</div>';
+      }
     }
 
     async function load() {
@@ -333,9 +515,10 @@
       status.textContent = '加载中…';
       document.getElementById('btnRefresh').disabled = true;
       try {
-        const res = await fetch('/api/zt/plate-stocks?plate_id=' + encodeURIComponent(plateId), {
-          cache: 'no-store',
-        });
+        const [res] = await Promise.all([
+          fetch('/api/zt/plate-stocks?plate_id=' + encodeURIComponent(plateId), { cache: 'no-store' }),
+          loadKline(),
+        ]);
         const data = await res.json();
         if (!data.ok) throw new Error(data.error || '加载失败');
         rows = Array.isArray(data.items) ? data.items.slice() : [];
@@ -364,6 +547,7 @@
       }
       renderTable();
     });
+    window.addEventListener('resize', () => { if (bars.length) renderKline(); });
 
     void load();
   </script>
