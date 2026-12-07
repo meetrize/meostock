@@ -1084,11 +1084,14 @@ def get_catalog_from_db(
                     "turnoverRate": extra.get("turnoverRate"),
                     "riseCount": extra.get("riseCount"),
                     "fallCount": extra.get("fallCount"),
+                    "stayCount": extra.get("stayCount"),
+                    "limitUpCount": extra.get("limitUpCount"),
                     "leadingStock": extra.get("leadingStock"),
                     "leadingStockChangePercent": extra.get("leadingStockChangePercent"),
                     "leadingStockCode": extra.get("leadingStockCode"),
                     "platecode": extra.get("platecode"),
                     "zjjlr": extra.get("zjjlr"),
+                    "fundFlow": extra.get("fundFlow"),
                     "mainNetInflow": extra.get("mainNetInflow"),
                     "mainNetInflowPercent": extra.get("mainNetInflowPercent"),
                     "inflow": extra.get("inflow"),
@@ -1103,7 +1106,11 @@ def get_catalog_from_db(
                         else (
                             "em_bkzj"
                             if quote_src == "em_bkzj" and chg is not None
-                            else None
+                            else (
+                                "xgb_plate_data"
+                                if quote_src.startswith("xgb_") and chg is not None
+                                else None
+                            )
                         )
                     ),
                     "source": str(r["source"]),

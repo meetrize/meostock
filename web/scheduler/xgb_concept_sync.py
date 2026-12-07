@@ -18,6 +18,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 from cache.board_concepts import (
@@ -34,8 +35,13 @@ _RANK_URL = "https://flash-api.xuangubao.cn/api/plate/rank"
 _DATA_URL = "https://flash-api.xuangubao.cn/api/plate/data"
 _FIELDS = (
     "plate_name,core_avg_pcp,rise_count,fall_count,stay_count,"
-    "limit_up_count,fund_flow,stocks,core_stocks"
+    "limit_up_count,fund_flow,stocks,core_stocks,top_n_stocks"
 )
+
+# 列表页实时补行情：plate_id -> (fetched_at, fields)
+_live_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+_live_lock = threading.Lock()
+_LIVE_TTL_SEC = 45.0
 
 _sync_lock = threading.Lock()
 _progress: dict[str, Any] = {
@@ -112,6 +118,56 @@ def _pct_to_percent(raw: Any) -> float | None:
     if abs(v) < 1.5:
         return v * 100.0
     return v
+
+
+def _leader_from_row(row: dict[str, Any]) -> tuple[str | None, float | None, str | None]:
+    """从 top_n_stocks 取领涨股名称 / 涨幅(%) / 代码。"""
+    block = row.get("top_n_stocks")
+    items = block.get("items") if isinstance(block, dict) else None
+    if not isinstance(items, list) or not items:
+        return None, None, None
+    top = items[0] if isinstance(items[0], dict) else None
+    if not top:
+        return None, None, None
+    name = str(top.get("stock_chi_name") or "").strip() or None
+    chg = _pct_to_percent(top.get("change_percent"))
+    sym = str(top.get("symbol") or "").strip().upper()
+    code = None
+    if sym:
+        m = re.match(r"^(\d{6})\.(SS|SH|SZ|BJ)$", sym)
+        code = m.group(1) if m else (pure_a_share_code(sym) or None)
+    return name, chg, code
+
+
+def _quote_fields_from_row(row: dict[str, Any]) -> dict[str, Any]:
+    """plate/data 单条 → 列表卡片字段。"""
+    chg = _pct_to_percent(row.get("core_avg_pcp"))
+    fund_flow = row.get("fund_flow")
+    try:
+        fund_flow_f = float(fund_flow) if fund_flow is not None else None
+    except (TypeError, ValueError):
+        fund_flow_f = None
+    zjjlr = (fund_flow_f / 1e8) if fund_flow_f is not None else None
+    leader, leader_chg, leader_code = _leader_from_row(row)
+    stocks = row.get("stocks")
+    if not isinstance(stocks, list):
+        stocks = row.get("core_stocks") if isinstance(row.get("core_stocks"), list) else []
+    member_count = len([s for s in stocks if str(s).strip()]) or None
+    return {
+        "changePercent": chg,
+        "riseCount": row.get("rise_count"),
+        "fallCount": row.get("fall_count"),
+        "stayCount": row.get("stay_count"),
+        "limitUpCount": row.get("limit_up_count"),
+        "fundFlow": fund_flow_f,
+        "zjjlr": zjjlr,
+        "memberCount": member_count,
+        "companyCount": member_count,
+        "leadingStock": leader,
+        "leadingStockChangePercent": leader_chg,
+        "leadingStockCode": leader_code,
+        "plate_name": str(row.get("plate_name") or "").strip() or None,
+    }
 
 
 def fetch_all_plate_ids() -> list[str]:
@@ -276,13 +332,7 @@ def run_xgb_concept_sync(*, with_members: bool = True) -> dict[str, Any]:
                 continue
             code = f"xgb:{pid}"
             nk = concept_name_key(name)
-            chg = _pct_to_percent(row.get("core_avg_pcp"))
-            fund_flow = row.get("fund_flow")
-            try:
-                fund_flow_f = float(fund_flow) if fund_flow is not None else None
-            except (TypeError, ValueError):
-                fund_flow_f = None
-            zjjlr = (fund_flow_f / 1e8) if fund_flow_f is not None else None
+            qf = _quote_fields_from_row(row)
             stocks = row.get("stocks")
             if not isinstance(stocks, list):
                 stocks = row.get("core_stocks") if isinstance(row.get("core_stocks"), list) else []
@@ -292,18 +342,21 @@ def run_xgb_concept_sync(*, with_members: bool = True) -> dict[str, Any]:
                 cn = _yahoo_to_cn(sym)
                 if cn:
                     cn_codes.append(cn)
-            member_count = len(cn_codes) or None
+            member_count = len(cn_codes) or qf.get("memberCount")
             extra = {
                 "plate_id": pid,
-                "changePercent": chg,
-                "riseCount": row.get("rise_count"),
-                "fallCount": row.get("fall_count"),
-                "stayCount": row.get("stay_count"),
-                "limitUpCount": row.get("limit_up_count"),
-                "fundFlow": fund_flow_f,
-                "zjjlr": zjjlr,
+                "changePercent": qf.get("changePercent"),
+                "riseCount": qf.get("riseCount"),
+                "fallCount": qf.get("fallCount"),
+                "stayCount": qf.get("stayCount"),
+                "limitUpCount": qf.get("limitUpCount"),
+                "fundFlow": qf.get("fundFlow"),
+                "zjjlr": qf.get("zjjlr"),
                 "memberCount": member_count,
                 "companyCount": member_count,
+                "leadingStock": qf.get("leadingStock"),
+                "leadingStockChangePercent": qf.get("leadingStockChangePercent"),
+                "leadingStockCode": qf.get("leadingStockCode"),
                 "quote_source": "xgb_plate_data",
                 "stocks": symbols[:80],
             }
@@ -376,6 +429,114 @@ def run_xgb_concept_sync(*, with_members: bool = True) -> dict[str, Any]:
         "failed": failed,
         "elapsed_sec": elapsed,
     }
+
+
+def _plate_id_of_item(item: dict[str, Any]) -> str:
+    code = str(item.get("code") or "").strip()
+    if code.lower().startswith("xgb:"):
+        pid = code.split(":", 1)[1].strip()
+        return pid if pid.isdigit() else ""
+    if code.isdigit():
+        return code
+    return ""
+
+
+def fetch_live_quotes(plate_ids: list[str]) -> dict[str, dict[str, Any]]:
+    """批量拉 plate/data 行情，带短缓存；返回 plate_id → 列表字段。"""
+    now = time.time()
+    ids = [p for p in plate_ids if str(p).isdigit()]
+    if not ids:
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    missing: list[str] = []
+    with _live_lock:
+        for pid in ids:
+            hit = _live_cache.get(pid)
+            if hit and now - hit[0] <= _LIVE_TTL_SEC:
+                out[pid] = dict(hit[1])
+            else:
+                missing.append(pid)
+    chunks = [missing[i : i + 40] for i in range(0, len(missing), 40)]
+    if not chunks:
+        return out
+
+    def _one(chunk: list[str]) -> dict[str, dict[str, Any]]:
+        try:
+            batch = fetch_plate_data_batch(chunk)
+        except Exception as e:  # noqa: BLE001
+            _log.warning("xgb live quote batch failed: %s", e)
+            return {}
+        local: dict[str, dict[str, Any]] = {}
+        for pid in chunk:
+            row = batch.get(pid) or {}
+            if not row:
+                continue
+            local[pid] = _quote_fields_from_row(row)
+        return local
+
+    workers = min(8, len(chunks))
+    stamped = time.time()
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futs = [pool.submit(_one, c) for c in chunks]
+        for fut in as_completed(futs):
+            part = fut.result() or {}
+            if not part:
+                continue
+            with _live_lock:
+                for pid, fields in part.items():
+                    _live_cache[pid] = (stamped, fields)
+                    out[pid] = dict(fields)
+    return out
+
+
+def enrich_xgb_board_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """用实时 plate/data 覆盖选股宝列表的涨幅 / 涨跌家数 / 涨停 / 资金 / 领涨。"""
+    if not items:
+        return items
+    pids = []
+    seen: set[str] = set()
+    for it in items:
+        pid = _plate_id_of_item(it)
+        if pid and pid not in seen:
+            seen.add(pid)
+            pids.append(pid)
+    quotes = fetch_live_quotes(pids)
+    if not quotes:
+        return items
+    for it in items:
+        pid = _plate_id_of_item(it)
+        q = quotes.get(pid)
+        if not q:
+            continue
+        for key in (
+            "changePercent",
+            "riseCount",
+            "fallCount",
+            "stayCount",
+            "limitUpCount",
+            "fundFlow",
+            "zjjlr",
+            "leadingStock",
+            "leadingStockChangePercent",
+            "leadingStockCode",
+        ):
+            if q.get(key) is not None:
+                it[key] = q.get(key)
+        if q.get("memberCount") is not None and it.get("memberCount") is None:
+            it["memberCount"] = q.get("memberCount")
+        it["quoteSource"] = "xgb_plate_data_live"
+        it["statsSource"] = "xgb_plate_data_live"
+    items.sort(
+        key=lambda x: (
+            x.get("changePercent") is not None,
+            x.get("changePercent") if x.get("changePercent") is not None else -1e18,
+            str(x.get("name") or ""),
+        ),
+        reverse=True,
+    )
+    for i, row in enumerate(items, start=1):
+        row["rank"] = i
+    return items
 
 
 def start_xgb_concept_sync(*, with_members: bool = True) -> dict[str, Any]:

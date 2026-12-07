@@ -96,13 +96,32 @@ function fmtYi(v: number | null | undefined): string {
 }
 
 function hasThsFundsFields(item: BoardListItem): boolean {
+  const qs = String(item.quoteSource || '');
+  if (qs.startsWith('xgb_')) return false;
+  const sources = item.sources?.length
+    ? item.sources
+    : item.source
+      ? [item.source]
+      : [];
+  if (sources.includes('xuangubao') && sources.length === 1) return false;
   return (
     item.industryIndex != null ||
     item.inflow != null ||
     item.outflow != null ||
     item.zjjlr != null ||
-    (item.memberCount != null && String(item.quoteSource || '').startsWith('ths_'))
+    (item.memberCount != null && qs.startsWith('ths_'))
   );
+}
+
+function hasXgbFields(item: BoardListItem): boolean {
+  const qs = String(item.quoteSource || '');
+  if (qs.startsWith('xgb_')) return true;
+  const sources = item.sources?.length
+    ? item.sources
+    : item.source
+      ? [item.source]
+      : [];
+  return sources.includes('xuangubao') && sources.length === 1;
 }
 
 export function Boards() {
@@ -858,11 +877,11 @@ export function Boards() {
                 <li>
                   <span className={styles.sourceHelpLabel}>概念详情 / 成份</span>
                   <a
-                    href="https://flash-api.xuangubao.cn/api/plate/data?plates=72262350&fields=plate_name,core_avg_pcp,rise_count,fall_count,stay_count,limit_up_count,fund_flow,stocks"
+                    href="https://flash-api.xuangubao.cn/api/plate/data?plates=72262350&fields=plate_name,core_avg_pcp,rise_count,fall_count,stay_count,limit_up_count,fund_flow,stocks,top_n_stocks"
                     target="_blank"
                     rel="noreferrer"
                   >
-                    https://flash-api.xuangubao.cn/api/plate/data?plates=…&fields=…
+                    https://flash-api.xuangubao.cn/api/plate/data?plates=…&fields=…（含 top_n_stocks 领涨）
                     <ExternalLink size={12} />
                   </a>
                   <span className={styles.sourceHelpNote}>
@@ -926,7 +945,54 @@ export function Boards() {
                     <span className={styles.sourceBadge}>{sourceBadgeText(sources)}</span>
                   </div>
 
-                  {hasThsFundsFields(item) ? (
+                  {hasXgbFields(item) ? (
+                    <>
+                      <div
+                        className={`${styles.boardChange} ${getChangeColorClass(item.changePercent)}`}
+                      >
+                        {formatPercent(item.changePercent)}
+                      </div>
+
+                      <div className={styles.fundsGrid}>
+                        <div className={styles.fundsCell}>
+                          <span className={styles.compactLabel}>成份</span>
+                          <span className={styles.fundsVal}>
+                            {item.memberCount != null ? item.memberCount : '--'}
+                          </span>
+                        </div>
+                        <div className={styles.fundsCell}>
+                          <span className={styles.compactLabel}>涨停</span>
+                          <span className={`${styles.fundsVal} text-rise`}>
+                            {item.limitUpCount ?? '--'}
+                          </span>
+                        </div>
+                        <div className={styles.fundsCell}>
+                          <span className={styles.compactLabel}>资金净额</span>
+                          <span
+                            className={`${styles.fundsVal} ${getChangeColorClass(item.zjjlr)}`}
+                          >
+                            {fmtYi(item.zjjlr)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className={styles.boardStats}>
+                        <span className="text-rise">{item.riseCount ?? '--'}涨</span>
+                        <span className="text-fall">{item.fallCount ?? '--'}跌</span>
+                        <span className={styles.companyCount}>
+                          {item.stayCount != null ? `${item.stayCount}平` : '--平'}
+                        </span>
+                      </div>
+
+                      <div className={styles.boardLeader}>
+                        <span className={styles.leaderLabel}>领涨</span>
+                        <span className={styles.leaderName}>{item.leadingStock || '--'}</span>
+                        <span className={getChangeColorClass(item.leadingStockChangePercent)}>
+                          {formatPercent(item.leadingStockChangePercent)}
+                        </span>
+                      </div>
+                    </>
+                  ) : hasThsFundsFields(item) ? (
                     <>
                       <div className={styles.compactHero}>
                         <div className={styles.compactHeroIndex}>

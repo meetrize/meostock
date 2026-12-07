@@ -1434,17 +1434,28 @@ def board_list(
     except Exception:  # noqa: BLE001
         pass
 
-    # 选股宝：仅读库（由定时/手动同步写入）
+    # 选股宝：读库目录，再用 plate/data 实时补涨幅/领涨/涨停等
     if src == "xuangubao" and board_type == "concept":
         if db_xgb_items:
+            items = list(db_xgb_items)
+            live = False
+            try:
+                from scheduler.xgb_concept_sync import enrich_xgb_board_items
+
+                items = enrich_xgb_board_items(items)
+                live = any(
+                    str(x.get("quoteSource") or "") == "xgb_plate_data_live" for x in items
+                )
+            except Exception:  # noqa: BLE001
+                pass
             return JSONResponse(
                 {
                     "ok": True,
                     "type": board_type,
-                    "items": db_xgb_items,
-                    "source": "db:xuangubao",
+                    "items": items,
+                    "source": "db:xuangubao+live" if live else "db:xuangubao",
                     "fromDb": True,
-                    "statsSource": "xgb_plate_data",
+                    "statsSource": "xgb_plate_data_live" if live else "xgb_plate_data",
                 }
             )
         return JSONResponse(
@@ -3092,6 +3103,7 @@ def zt_plate_stocks(
         q = quote_by_cn.get(cn) if cn else None
         name = ""
         price = None
+        # 涨跌幅优先选股宝 tip（与题材页一致），本地缓存仅兜底
         chg = tip.get("change_percent")
         if isinstance(q, dict):
             name = str(q.get("name") or "").strip()
@@ -3100,7 +3112,7 @@ def zt_plate_stocks(
                     price = float(q.get("price"))
                 except (TypeError, ValueError):
                     price = None
-            if q.get("changePercent") is not None:
+            if chg is None and q.get("changePercent") is not None:
                 try:
                     chg = float(q.get("changePercent"))
                 except (TypeError, ValueError):
@@ -3167,8 +3179,11 @@ def zt_plate_stocks(
             "plate_id": pid,
             "plate_name": plate_set.get("name") or stats.get("plate_name"),
             "desc": plate_set.get("desc") or stats.get("desc") or "",
-            "core_avg_pcp": plate_set.get("core_avg_pcp", stats.get("core_avg_pcp")),
-            "avg_pcp": plate_set.get("avg_pcp"),
+            # 统一输出百分数（如 1.96），避免前端再猜小数/百分数
+            "core_avg_pcp": _xgb_pct_to_percent(
+                plate_set.get("core_avg_pcp", stats.get("core_avg_pcp"))
+            ),
+            "avg_pcp": _xgb_pct_to_percent(plate_set.get("avg_pcp")),
             "rise_count": plate_set.get("rise_count", stats.get("rise_count")),
             "fall_count": plate_set.get("fall_count", stats.get("fall_count")),
             "stay_count": plate_set.get("stay_count", stats.get("stay_count")),
@@ -3180,6 +3195,7 @@ def zt_plate_stocks(
             "industrial_chains": chains_out,
             "total": len(items),
             "items": items,
+            "pct_unit": "percent",
         }
     )
 

@@ -487,12 +487,15 @@ export type BoardListItem = {
   turnoverRate: number | null;
   riseCount: number | null;
   fallCount: number | null;
+  stayCount?: number | null;
+  limitUpCount?: number | null;
   leadingStock: string | null;
   leadingStockChangePercent: number | null;
   source?: BoardDataSource | string;
   sources?: string[];
   platecode?: string | null;
   zjjlr?: number | null;
+  fundFlow?: number | null;
   mainNetInflow?: number | null;
   mainNetInflowPercent?: number | null;
   leadingStockCode?: string | null;

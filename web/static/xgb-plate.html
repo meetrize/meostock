@@ -223,9 +223,9 @@
     }
 
     function fmtPct(x) {
+      // /api/zt/plate-stocks 已统一为百分数，不再二次 *100
       if (x == null || Number.isNaN(Number(x))) return { text: '--', cls: 'flat' };
-      let v = Number(x);
-      if (Math.abs(v) < 1.5) v *= 100;
+      const v = Number(x);
       const text = (v > 0 ? '+' : '') + v.toFixed(2) + '%';
       const cls = v > 0 ? 'up' : (v < 0 ? 'down' : 'flat');
       return { text, cls };
@@ -247,9 +247,7 @@
 
     function pctValue(x) {
       if (x == null || Number.isNaN(Number(x))) return null;
-      let v = Number(x);
-      if (Math.abs(v) < 1.5) v *= 100;
-      return v;
+      return Number(x);
     }
 
     function buildKlineUrl(code) {
