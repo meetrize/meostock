@@ -28,8 +28,9 @@ _SYSTEM_BASE = (
     "你是 meostock 看板里的 AI Agent（本机投研与工程副驾驶）。用简洁专业的中文回答。\n"
     "权限：本机单用户默认 workspace_and_repo 全权限（L2）——"
     "可读可写本仓库与会话工作区、项目内完整 shell（cwd=repo/workspace）、只读查库；"
+    "看板侧已开放 sql_readonly 与 shell_run，直接调用即可，无需再申请授权；"
     "禁止写 .env/*.db/.git；禁止自行 git commit/push/reset（须 UI 验收）；禁止 sudo。\n"
-    "需要事实或改文件时必须调用工具，禁止编造，禁止声称「权限不足 / 只有 L0 / 不在 allowlist」。\n"
+    "需要事实或改文件时必须调用工具，禁止编造，禁止声称「权限不足 / 只有 L0 / 不在 allowlist / 看板未允许」。\n"
     "大文件：repo_read/workspace_read 支持 start_line/end_line 或 offset/max_chars；"
     "若 truncated=true，必须继续分段读完全文后再 repo_write（整文件覆盖，切勿在未读全时写入）。"
     "也可用 shell_run：sed/grep/head/wc/rg 等辅助定位。\n"
@@ -502,28 +503,12 @@ def _extract_entities_from_tool_results(results: list[dict[str, Any]]) -> list[d
 
 
 def _linkify_content(text: str, entities: list[dict[str, Any]]) -> str:
-    """把正文中的名称替换为 markdown 链接（长名优先）。"""
-    if not text or not entities:
-        return text
-    out = text
-    ordered = sorted(
-        entities,
-        key=lambda e: len(str(e.get("name") or "")),
-        reverse=True,
-    )
-    for ent in ordered:
-        name = str(ent.get("name") or "").strip()
-        ks = str(ent.get("klineSymbol") or "").strip()
-        if len(name) < 2 or not ks:
-            continue
-        if f"](kline:{ks})" in out:
-            continue
-        # 避免重复替换已是链接的文本
-        linked = f"[{name}](kline:{ks})"
-        if linked in out:
-            continue
-        out = out.replace(name, linked, 2)
-    return out
+    """兼容旧调用：全库扫描已覆盖工具结果里的名称与代码。"""
+    del entities
+    from agent.symbol_links import linkify_stock_mentions
+
+    linked, _found = linkify_stock_mentions(text)
+    return linked
 
 
 def _agent_max_tokens(cfg: dict[str, Any]) -> int:
@@ -1262,12 +1247,20 @@ def run_agent_sse(
             yield _sse({"event": "content", "content": final_text})
 
         entities = _extract_entities_from_tool_results(collected_tool_results)
-        if final_text and entities:
-            linked = _linkify_content(final_text, entities)
+        if final_text:
+            from agent.symbol_links import linkify_stock_mentions
+
+            linked, found = linkify_stock_mentions(final_text)
+            seen_ks = {str(e.get("klineSymbol") or "") for e in entities}
+            for ent in found:
+                ks = str(ent.get("klineSymbol") or "")
+                if ks and ks not in seen_ks:
+                    seen_ks.add(ks)
+                    entities.append(ent)
             if linked != final_text:
                 yield _sse({"event": "content_linked", "content": linked})
         if entities:
-            yield _sse({"event": "entities", "items": entities})
+            yield _sse({"event": "entities", "items": entities[:60]})
         arts = _extract_artifacts(collected_tool_results)
         if arts:
             yield _sse({"event": "artifacts", "items": arts})

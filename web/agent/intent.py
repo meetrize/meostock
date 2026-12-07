@@ -102,8 +102,9 @@ def resolve_intent(
         "permission": _DEFAULT_PERM,
         "systemExtra": (
             "本机 Agent 默认具备 meostock 本仓库全权限（L2）。"
-            "可读写仓库（禁 .env/*.db/.git）、隔离工作区、项目内完整 shell（grep/sed/构建等）、"
-            "冒烟与准备验收。改仓库后应 run_smoke_test；commit/push 须经 UI 人工验收。"
+            "看板侧已开放 sql_readonly 与 shell_run（只读查库 + 项目内完整 shell），直接调用即可。"
+            "可读写仓库（禁 .env/*.db/.git）、隔离工作区、冒烟与准备验收。"
+            "改仓库后应 run_smoke_test；commit/push 须经 UI 人工验收。"
             "大文件用 repo_read 的 start_line/offset 分段读全再写。"
             "前端重新发布：改源码后执行 shell_run ./scripts/build_dashboard.sh。"
         ),

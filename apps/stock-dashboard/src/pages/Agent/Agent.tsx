@@ -1146,7 +1146,7 @@ export function Agent() {
               <Bot className={styles.emptyIcon} size={36} />
               <h2>查库 · Coding · 自升级</h2>
               <p>
-                精选提示词可直接发送。工程类任务写入隔离工作区；改本仓库需 smoke
+                已开放只读 SQL（sql_readonly）与项目内 shell（shell_run）。精选提示词可直接发送；工程类任务写入隔离工作区；改本仓库需 smoke
                 通过后由你验收再 commit/push。
               </p>
               <div className={styles.promptGrid}>

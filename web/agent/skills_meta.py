@@ -33,7 +33,7 @@ def _load() -> list[dict[str, Any]]:
                 "tools": [str(t) for t in (data.get("tools") or []) if t],
                 "prompt": str(data.get("prompt") or ""),
                 "userHint": str(data.get("userHint") or data.get("user_hint") or ""),
-                "permission": str(data.get("permission") or "L0"),
+                "permission": str(data.get("permission") or "L2"),
             }
         )
     return out
