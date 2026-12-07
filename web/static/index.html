@@ -671,6 +671,11 @@
       border: 1px solid var(--line);
       pointer-events: none;
       z-index: 20;
+      opacity: 1;
+      transition: opacity 0.35s ease;
+    }
+    .status.status-out {
+      opacity: 0;
     }
 
     /* Modal */
@@ -3469,13 +3474,40 @@
       return params.map(Number).filter((n) => Number.isFinite(n) && n > 0);
     }
 
+    let statusHideTimer = 0;
+    let statusFadeTimer = 0;
+
     function setStatus(text) {
       const el = document.getElementById("status");
       if (!el) return;
       const msg = text == null ? "" : String(text);
+      if (statusHideTimer) {
+        clearTimeout(statusHideTimer);
+        statusHideTimer = 0;
+      }
+      if (statusFadeTimer) {
+        clearTimeout(statusFadeTimer);
+        statusFadeTimer = 0;
+      }
       el.textContent = msg;
-      // 空文案时隐藏左下角提示，避免「加载更早 …」等过程态残留
-      el.hidden = !msg.trim();
+      el.classList.remove("status-out");
+      // 空文案时隐藏左下角提示，避免过程态残留挡住 K 线
+      const visible = !!msg.trim();
+      el.hidden = !visible;
+      if (!visible) return;
+      const failed = /失败|错误|无效|无法|未找到|暂不支持/.test(msg);
+      const busy = !failed && /加载|…|\.\.\./.test(msg);
+      // 结果态很快收起；加载中稍长，避免请求未完成就消失后无反馈
+      const hold = failed ? 3800 : busy ? 6000 : 1800;
+      statusHideTimer = window.setTimeout(() => {
+        statusHideTimer = 0;
+        if (el.textContent !== msg) return;
+        el.classList.add("status-out");
+        statusFadeTimer = window.setTimeout(() => {
+          statusFadeTimer = 0;
+          if (el.textContent === msg) el.hidden = true;
+        }, 360);
+      }, hold);
     }
 
     function featureColor() {
