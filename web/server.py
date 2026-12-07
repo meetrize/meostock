@@ -125,7 +125,7 @@ except Exception as _news_exc:  # noqa: BLE001
 
     logging.getLogger("uvicorn.error").warning("news proxy disabled: %s", _news_exc)
 
-# 上市公司全称 + 风鸟实际控制人
+# 上市公司全称 + 理杏仁实际控制人
 try:
     from company.api import router as _company_router
 

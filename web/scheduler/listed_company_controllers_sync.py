@@ -1,8 +1,9 @@
-"""全 A 实际控制人夜间同步（风鸟 → SQLite）。"""
+"""全 A 实际控制人夜间同步（理杏仁 → SQLite）。"""
 
 from __future__ import annotations
 
 import logging
+import random
 import threading
 import time
 from typing import Any
@@ -12,7 +13,13 @@ from company.api import fetch_actual_controllers
 
 _log = logging.getLogger("scheduler.listed-company-controllers")
 
+
+class SyncCancelled(Exception):
+    """用户请求停止同步。"""
+
+
 _sync_lock = threading.Lock()
+_cancel = threading.Event()
 _progress: dict[str, Any] = {
     "active": False,
     "phase": "",
@@ -54,13 +61,58 @@ def _set_progress(**kwargs: Any) -> None:
     _progress.update(kwargs)
 
 
+def _check_cancel() -> None:
+    if _cancel.is_set():
+        raise SyncCancelled("用户停止")
+
+
+def cancel_listed_company_controllers_sync() -> dict[str, Any]:
+    if not _progress.get("active"):
+        return {"ok": True, "cancelled": False, "message": "当前无进行中的任务"}
+    _cancel.set()
+    _set_progress(
+        phase="cancelling",
+        message="正在停止…",
+        current_name="停止中",
+    )
+    return {"ok": True, "cancelled": True, "message": "已请求停止，等待当前股票结束"}
+
+
+def _sleep_interruptible(seconds: float) -> None:
+    left = max(0.0, float(seconds))
+    while left > 0:
+        _check_cancel()
+        step = min(0.25, left)
+        time.sleep(step)
+        left -= step
+
+
+def _human_gap(requested: int, *, next_short: int, next_long: int) -> tuple[float, str, int, int]:
+    """模拟人工浏览：常规 2–5 秒，偶尔短停，隔一段再歇一会儿。"""
+    gap = random.uniform(1.8, 4.6)
+    kind = "idle"
+    if requested > 0 and requested >= next_long:
+        gap += random.uniform(22.0, 48.0)
+        kind = "rest"
+        next_long = requested + random.randint(28, 52)
+        next_short = requested + random.randint(8, 16)
+    elif requested > 0 and requested >= next_short:
+        gap += random.uniform(8.0, 18.0)
+        kind = "pause"
+        next_short = requested + random.randint(8, 16)
+    elif random.random() < 0.16:
+        gap += random.uniform(1.2, 3.8)
+        kind = "hesitate"
+    return gap, kind, next_short, next_long
+
+
 def run_listed_company_controllers_sync(
     *,
-    delay: float = 0.2,
+    delay: float | None = None,
     max_stocks: int | None = None,
     force: bool = False,
 ) -> dict[str, Any]:
-    """遍历 A 股代码表，拉风鸟实控人并落库。
+    """遍历 A 股代码表，拉理杏仁实控人并落库。
 
     force=False：20 小时内已成功同步的跳过。
     max_stocks：单轮上限（None=全市场）。
@@ -69,6 +121,7 @@ def run_listed_company_controllers_sync(
         return {"ok": False, "error": "busy", "progress": get_progress()}
 
     started = time.time()
+    _cancel.clear()
     try:
         # 立刻标 active，避免建表/列股票池时前端仍显示空闲
         _set_progress(
@@ -94,6 +147,7 @@ def run_listed_company_controllers_sync(
         )
 
         company_store.ensure_tables()
+        _check_cancel()
         _set_progress(message="读取 A 股代码表…", phase="prepare")
         universe = company_store.list_cn_universe()
         if max_stocks is not None:
@@ -115,8 +169,14 @@ def run_listed_company_controllers_sync(
 
         ok_count = failed = written = skipped = 0
         last_error: str | None = None
+        rate_streak = 0
+        requested = 0
+        next_short_rest = random.randint(8, 14)
+        next_long_rest = random.randint(30, 48)
+        humanize = delay is None or delay > 0
 
         for idx, stock in enumerate(universe):
+            _check_cancel()
             code = stock["code"]
             symbol = stock["symbol"]
             name = stock.get("name") or ""
@@ -158,15 +218,21 @@ def run_listed_company_controllers_sync(
                 last_status=None,
                 last_detail=None,
                 message=(
-                    f"{idx + 1}/{len(universe)} 请求风鸟 "
+                    f"{idx + 1}/{len(universe)} 请求理杏仁 "
                     f"{symbol or code} {name}"
                 ),
             )
+
+            if humanize:
+                _sleep_interruptible(random.uniform(0.25, 1.1))
+                _check_cancel()
 
             try:
                 data = fetch_actual_controllers(symbol=symbol)
             except Exception as exc:  # noqa: BLE001
                 data = {"ok": False, "error": str(exc)}
+
+            _check_cancel()
 
             if data.get("ok"):
                 _set_progress(
@@ -181,6 +247,7 @@ def run_listed_company_controllers_sync(
                 )
                 ok_count += 1
                 written += n
+                rate_streak = 0
                 items_n = (
                     len(data.get("items") or [])
                     if isinstance(data.get("items"), list)
@@ -192,10 +259,10 @@ def run_listed_company_controllers_sync(
                     "ok_count": ok_count,
                     "written": written,
                     "last_status": "ok",
-                    "last_detail": f"写入 {n} 人（接口 {items_n}）",
+                    "last_detail": f"写入 {n} 期快照（接口 {items_n}）",
                     "message": (
                         f"{idx + 1}/{len(universe)} 成功 {symbol or code} {name}"
-                        f" · 控制人 {n}"
+                        f" · 快照 {n}"
                     ),
                 }
                 # 每 25 只刷新一次库内总量，进度条旁「库内成功」会跟着动
@@ -234,9 +301,61 @@ def run_listed_company_controllers_sync(
                     ),
                 )
                 _log.warning("controllers sync fail %s: %s", symbol or code, err)
+                err_l = err.lower()
+                limited = (
+                    "频繁" in err
+                    or "频控" in err
+                    or "too:fast" in err_l
+                    or "rate" in err_l
+                    or "429" in err_l
+                    or "登录" in err
+                    or "401" in err
+                )
+                if limited:
+                    rate_streak += 1
+                    # 连续限频：先停 20 秒；再失败就结束本轮，避免把全市场打成失败
+                    if rate_streak >= 8:
+                        msg = (
+                            f"理杏仁连续限频/登录失败，已停止本轮"
+                            f"（成功 {ok_count} 失败 {failed}）。请稍后重跑，失败票会优先续跑。"
+                        )
+                        _set_progress(message=msg, last_error=err, phase="cancelled")
+                        raise SyncCancelled(msg)
+                    cool = random.uniform(25.0, 55.0) if rate_streak >= 3 else random.uniform(8.0, 18.0)
+                    _set_progress(
+                        phase="idle",
+                        message=f"上游偏快，休息 {cool:.0f}s 后再继续…",
+                    )
+                    _sleep_interruptible(cool)
+                else:
+                    rate_streak = 0
 
-            if delay and delay > 0:
-                time.sleep(delay)
+            requested += 1
+            if humanize:
+                gap, kind, next_short_rest, next_long_rest = _human_gap(
+                    requested,
+                    next_short=next_short_rest,
+                    next_long=next_long_rest,
+                )
+                if delay is not None:
+                    gap = max(gap, float(delay))
+                label = {
+                    "rest": "稍长休息",
+                    "pause": "停顿翻页",
+                    "hesitate": "犹豫一下",
+                    "idle": "浏览间隔",
+                }.get(kind, "浏览间隔")
+                _set_progress(
+                    phase="idle",
+                    message=(
+                        f"{idx + 1}/{len(universe)} {label} {gap:.0f}s"
+                        f" · 下一只前稍等"
+                    ),
+                    last_detail=f"{label} {gap:.1f}s",
+                )
+                _sleep_interruptible(gap)
+            elif delay and delay > 0:
+                _sleep_interruptible(delay)
 
         elapsed = time.time() - started
         stats1 = company_store.sync_stats()
@@ -277,6 +396,36 @@ def run_listed_company_controllers_sync(
             "message": msg,
             "last_error": last_error,
         }
+    except SyncCancelled as exc:
+        stats1 = company_store.sync_stats()
+        reason = str(exc).strip()
+        msg = reason or (
+            f"已停止 · 成功 {_progress.get('ok_count') or 0} "
+            f"失败 {_progress.get('failed') or 0} "
+            f"跳过 {_progress.get('skipped') or 0}"
+        )
+        _set_progress(
+            active=False,
+            phase="cancelled",
+            message=msg,
+            synced_at=time.time(),
+            current_code="",
+            current_name="",
+            universe=stats1.get("universe") or 0,
+            pending=stats1.get("pending") or 0,
+            db_ok=stats1.get("ok") or 0,
+        )
+        _log.info("listed company controllers sync cancelled")
+        return {
+            "ok": True,
+            "cancelled": True,
+            "message": msg,
+            "ok_count": int(_progress.get("ok_count") or 0),
+            "failed": int(_progress.get("failed") or 0),
+            "skipped": int(_progress.get("skipped") or 0),
+            "written": int(_progress.get("written") or 0),
+            "stats": stats1,
+        }
     except Exception as exc:  # noqa: BLE001
         _log.exception("listed company controllers sync crashed")
         _set_progress(
@@ -289,4 +438,5 @@ def run_listed_company_controllers_sync(
         )
         return {"ok": False, "error": str(exc), "progress": get_progress()}
     finally:
+        _cancel.clear()
         _sync_lock.release()

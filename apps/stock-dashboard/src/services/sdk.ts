@@ -1508,25 +1508,29 @@ export async function getZtStockPanel(
 // ========== 上市公司 / 实际控制人 ==========
 
 export type ActualControllerItem = {
-  type?: number | null;
   controller_name?: string | null;
-  controller_id?: string | null;
-  benefit_type?: string | null;
+  actual_controller_name?: string | null;
+  actual_controller_types?: string[];
+  actual_controller_type_labels?: string[];
+  direct_controller_name?: string | null;
+  direct_holder_name?: string | null;
+  control_type?: string | null;
+  control_type_label?: string | null;
+  holding_ratio?: number | null;
+  holding_shares?: number | null;
   benefit_ratio?: string | null;
-  vote_ratio?: string | null;
-  ent_status?: string | null;
-  ent_status_risk_level?: string | null;
-  risk_tags?: string[];
-  controlled_company_count?: number | null;
-  benefit_kind?: number | null;
-  controller_type_code?: string | null;
+  report_date?: string | null;
+  declaration_date?: string | null;
 };
 
 export type ActualControllersResult = {
   ok: boolean;
   company_name?: string;
-  order_no?: string;
+  stock_code?: string;
+  stock_name?: string;
+  stock_id?: number | null;
   total?: number;
+  record_count?: number;
   items: ActualControllerItem[];
   cached?: boolean;
   source?: string;
@@ -1534,6 +1538,14 @@ export type ActualControllersResult = {
   persisted?: boolean;
   synced_at?: number | null;
   error?: string;
+  actual_controller_name?: string | null;
+  direct_controller_name?: string | null;
+  control_type_label?: string | null;
+  holding_ratio?: number | null;
+  holding_shares?: number | null;
+  benefit_ratio?: string | null;
+  report_date?: string | null;
+  declaration_date?: string | null;
   profile?: {
     company_name?: string;
     short_name?: string;
@@ -1546,8 +1558,12 @@ export type ActualControllersResult = {
 
 export type UltimateControllerInfo = {
   name: string;
-  controller_id?: string | null;
   benefit_ratio?: string | null;
+  holding_ratio?: number | null;
+  type_labels?: string[];
+  direct_controller_name?: string | null;
+  control_type_label?: string | null;
+  report_date?: string | null;
 };
 
 /**
@@ -1582,8 +1598,12 @@ export async function getUltimateControllersByCodes(
       if (!name) continue;
       out[code] = {
         name,
-        controller_id: info.controller_id ?? null,
         benefit_ratio: info.benefit_ratio ?? null,
+        holding_ratio: info.holding_ratio ?? null,
+        type_labels: Array.isArray(info.type_labels) ? info.type_labels : [],
+        direct_controller_name: info.direct_controller_name ?? null,
+        control_type_label: info.control_type_label ?? null,
+        report_date: info.report_date ?? null,
       };
     }
   }
@@ -1591,7 +1611,7 @@ export async function getUltimateControllersByCodes(
 }
 
 /**
- * 按股票代码查上市公司全称 + 风鸟实际控制人（服务端聚合）
+ * 按股票代码查上市公司实际控制人（库优先，缺库查理杏仁）
  */
 export async function getActualControllersByCode(
   code: string
@@ -1616,8 +1636,19 @@ export async function getActualControllersByCode(
   return {
     ok: true,
     company_name: data.company_name,
-    order_no: data.order_no,
+    stock_code: data.stock_code,
+    stock_name: data.stock_name,
+    stock_id: data.stock_id,
     total: Number(data.total) || 0,
+    record_count: Number(data.record_count) || Number(data.total) || 0,
+    actual_controller_name: data.actual_controller_name,
+    direct_controller_name: data.direct_controller_name,
+    control_type_label: data.control_type_label,
+    holding_ratio: data.holding_ratio,
+    holding_shares: data.holding_shares,
+    benefit_ratio: data.benefit_ratio,
+    report_date: data.report_date,
+    declaration_date: data.declaration_date,
     items: Array.isArray(data.items) ? data.items : [],
     cached: Boolean(data.cached),
     source: data.source,

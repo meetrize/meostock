@@ -485,7 +485,7 @@ CREATE INDEX IF NOT EXISTS idx_cninfo_impact_thread
 CREATE INDEX IF NOT EXISTS idx_cninfo_impact_status
   ON cninfo_announcement_impact (judge_status, updated_at);
 
--- A 股上市公司：概况主表 + 实际控制人关联表（一对多）
+-- A 股上市公司：概况主表 + 理杏仁实际控制人快照（一对多，按报告期从新到旧）
 CREATE TABLE IF NOT EXISTS listed_company (
   code TEXT PRIMARY KEY,
   symbol TEXT NOT NULL DEFAULT '',
@@ -501,6 +501,8 @@ CREATE TABLE IF NOT EXISTS listed_company (
   controllers_error TEXT,
   controllers_total INTEGER NOT NULL DEFAULT 0,
   controllers_order_no TEXT,
+  lixinger_stock_id INTEGER,
+  controllers_source TEXT,
   profile_synced_at REAL,
   updated_at REAL NOT NULL
 );
@@ -511,18 +513,17 @@ CREATE INDEX IF NOT EXISTS idx_listed_company_ctrl_sync
 CREATE TABLE IF NOT EXISTS listed_company_controller (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   code TEXT NOT NULL,
-  controller_name TEXT NOT NULL DEFAULT '',
-  controller_id TEXT,
-  type INTEGER,
-  benefit_type TEXT,
-  benefit_ratio TEXT,
-  vote_ratio TEXT,
-  ent_status TEXT,
-  ent_status_risk_level TEXT,
-  risk_tags_json TEXT,
-  controlled_company_count INTEGER,
-  benefit_kind INTEGER,
-  controller_type_code TEXT,
+  actual_controller_name TEXT NOT NULL DEFAULT '',
+  actual_controller_types_json TEXT,
+  actual_controller_type_labels_json TEXT,
+  direct_controller_name TEXT,
+  direct_holder_name TEXT,
+  control_type TEXT,
+  control_type_label TEXT,
+  holding_ratio REAL,
+  holding_shares REAL,
+  report_date TEXT,
+  declaration_date TEXT,
   sort_order INTEGER NOT NULL DEFAULT 0,
   synced_at REAL NOT NULL,
   FOREIGN KEY (code) REFERENCES listed_company(code) ON DELETE CASCADE

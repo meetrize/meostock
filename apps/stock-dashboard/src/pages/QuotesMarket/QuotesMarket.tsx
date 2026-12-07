@@ -3400,11 +3400,21 @@ export function QuotesMarket() {
                               const info = ultimateControllerMap[pureAshareCode(row.code)];
                               const name = info?.name || '';
                               const ratio = info?.benefit_ratio || '';
+                              const typeLabel = (info?.type_labels || []).join(' / ');
+                              const titleParts = [
+                                name,
+                                typeLabel,
+                                info?.control_type_label,
+                                ratio,
+                                info?.direct_controller_name
+                                  ? `直接控制人 ${info.direct_controller_name}`
+                                  : '',
+                              ].filter(Boolean);
                               return (
                                 <td
                                   key={col.key}
                                   className={`${styles.left} ${styles.controllerCol}`}
-                                  title={ratio ? `${name} · ${ratio}` : name || undefined}
+                                  title={titleParts.join(' · ') || undefined}
                                 >
                                   {name || '--'}
                                 </td>

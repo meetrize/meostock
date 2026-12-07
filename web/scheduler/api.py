@@ -264,3 +264,14 @@ def listed_company_controllers_progress() -> JSONResponse:
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": True, "active": False, "message": ""})
     return JSONResponse({"ok": True, **get_progress()})
+
+
+@router.post("/listed-company-controllers/stop")
+def listed_company_controllers_stop() -> JSONResponse:
+    try:
+        from scheduler.listed_company_controllers_sync import (
+            cancel_listed_company_controllers_sync,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
+    return JSONResponse(cancel_listed_company_controllers_sync())

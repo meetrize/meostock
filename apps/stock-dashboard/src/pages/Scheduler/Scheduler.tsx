@@ -122,6 +122,7 @@ export function Scheduler() {
   const [stoppingIrm, setStoppingIrm] = useState(false);
   const [stoppingCninfoSz, setStoppingCninfoSz] = useState(false);
   const [stoppingSseinfoSh, setStoppingSseinfoSh] = useState(false);
+  const [stoppingListedCtrl, setStoppingListedCtrl] = useState(false);
 
   // 顶部条：优先显示正在跑的任务；巨潮等详细进度仍在各自卡片内
   const activeProgress = useMemo(() => {
@@ -378,6 +379,25 @@ export function Scheduler() {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
       setStoppingSseinfoSh(false);
+    }
+  };
+
+  const stopListedCtrl = async () => {
+    if (stoppingListedCtrl) return;
+    setStoppingListedCtrl(true);
+    try {
+      const res = await fetch('/api/scheduler/listed-company-controllers/stop', {
+        method: 'POST',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) throw new Error(data?.error || `停止失败 ${res.status}`);
+      if (data.cancelled) toast.success(data.message || '已请求停止');
+      else toast.info(data.message || '当前无进行中的任务');
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setStoppingListedCtrl(false);
     }
   };
 
@@ -717,7 +737,7 @@ export function Scheduler() {
                     ) : null}
                     {job.job_type === 'listed_company_controllers_sync' ? (
                       <div className={styles.jobHint}>
-                        每天 22:00 全 A 拉风鸟实际控制人落库；个股页优先读库，缺库时实时回填。「立即运行」不改下次排期。
+                        每天 22:00 全 A 拉理杏仁实际控制人落库；请求按人工节奏随机间隔（约 2–5 秒，偶尔停顿更久）。个股页优先读库，缺库时实时回填。可随时停止。
                       </div>
                     ) : null}
                     {job.job_type === 'listed_company_controllers_sync' && p ? (
@@ -727,13 +747,17 @@ export function Scheduler() {
                             <div className={styles.jobProgressTitle}>
                               {p.phase === 'prepare'
                                 ? '准备中'
-                                : p.phase === 'request'
-                                  ? '请求风鸟中'
-                                  : p.phase === 'save'
-                                    ? '写入数据库'
-                                    : p.phase === 'skip'
-                                      ? '跳过已同步'
-                                      : '同步中'}
+                                : p.phase === 'cancelling'
+                                  ? '正在停止'
+                                  : p.phase === 'request'
+                                    ? '请求理杏仁中'
+                                    : p.phase === 'idle'
+                                      ? '随机停顿中'
+                                    : p.phase === 'save'
+                                      ? '写入数据库'
+                                      : p.phase === 'skip'
+                                        ? '跳过已同步'
+                                        : '同步中'}
                               {p.current_code
                                 ? ` · ${p.current_code} ${p.current_name || ''}`.trim()
                                 : ''}
@@ -908,6 +932,16 @@ export function Scheduler() {
                       >
                         <Square size={14} fill="currentColor" />
                         {stoppingSseinfoSh ? '停止中…' : '停止'}
+                      </button>
+                    ) : job.job_type === 'listed_company_controllers_sync' && running ? (
+                      <button
+                        type="button"
+                        className={styles.dangerBtn}
+                        disabled={stoppingListedCtrl}
+                        onClick={() => void stopListedCtrl()}
+                      >
+                        <Square size={14} fill="currentColor" />
+                        {stoppingListedCtrl ? '停止中…' : '停止'}
                       </button>
                     ) : (
                       <button

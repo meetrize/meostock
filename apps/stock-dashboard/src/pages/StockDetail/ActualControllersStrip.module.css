@@ -134,6 +134,15 @@
   color: var(--text-secondary);
 }
 
+.ctrlDirect {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
 .ctrlMeta {
   display: flex;
   flex-wrap: wrap;

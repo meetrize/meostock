@@ -1,4 +1,4 @@
-"""上市公司资料 API：东财公司全称 + 风鸟实际控制人。"""
+"""上市公司资料 API：东财公司全称 + 理杏仁实际控制人 + 风鸟工商/招投标。"""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ _BROWSER_UA = (
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
 )
 
-# 简单进程内缓存：全称长 TTL；风鸟结果短 TTL（上游也有 cached）
+# 简单进程内缓存：全称长 TTL；上游结果短 TTL
 _NAME_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _CTRL_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _BASIC_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
@@ -36,7 +36,7 @@ _NAME_TTL = 24 * 3600
 _CTRL_TTL = 6 * 3600
 _BASIC_TTL = 6 * 3600
 _BID_TTL = 30 * 60
-# 同一股票/企业全称的并发首屏请求合并，避免东财/风鸟冷启动被打爆
+# 同一股票/企业全称的并发首屏请求合并，避免东财/上游冷启动被打爆
 _NAME_LOCKS: dict[str, Lock] = {}
 _NAME_LOCKS_GUARD = Lock()
 _HTTP_RETRIES = 3
@@ -149,7 +149,7 @@ def _http_json(
     headers: dict[str, str] | None = None,
     retries: int = _HTTP_RETRIES,
 ) -> tuple[int, Any]:
-    """带短重试：消化东财/风鸟冷启动偶发空 body、非 JSON。"""
+    """带短重试：消化东财/上游冷启动偶发空 body、非 JSON。"""
     attempts = max(1, int(retries or 1))
     last_status = 502
     last_payload: Any = {"error": "request failed"}
@@ -233,11 +233,15 @@ def fetch_listed_company_profile(symbol: str) -> dict[str, Any]:
                 "raw_keys": list(data.keys())[:12],
             }
 
+        credit_code = str(jbzl.get("gsdj") or "").strip()
+        if credit_code in ("", "--"):
+            credit_code = ""
         out = {
             "ok": True,
             "em_code": em,
             "company_name": company_name,
-            "short_name": short_name,
+            "short_name": short_name if short_name not in ("", "--") else "",
+            "credit_code": credit_code or None,
             "legal_person": str(jbzl.get("frdb") or "").strip() or None,
             "chairman": str(jbzl.get("dsz") or "").strip() or None,
             "industry": str(jbzl.get("sshy") or "").strip() or None,
@@ -248,98 +252,143 @@ def fetch_listed_company_profile(symbol: str) -> dict[str, Any]:
         return out
 
 
+def _spider_err_text(data: Any) -> str:
+    if not isinstance(data, dict):
+        return str(data or "")
+    raw = data.get("error") or data.get("detail") or ""
+    if isinstance(raw, list):
+        return json.dumps(raw, ensure_ascii=False)
+    return str(raw)
+
+
+def _request_lixinger_controllers(keyword: str) -> tuple[int, Any]:
+    url = f"{SPIDER_RELAY_BASE_URL}/api/v1/lixinger/controllers"
+    return _http_json(
+        url,
+        method="POST",
+        body={"keyword": keyword},
+        timeout=max(SPIDER_RELAY_TIMEOUT, 45.0),
+    )
+
+
+def _normalize_lixinger_payload(
+    data: dict[str, Any],
+    *,
+    keyword: str,
+    profile: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    from company import store as company_store
+
+    records = data.get("records") if isinstance(data.get("records"), list) else []
+    items = [company_store.snapshot_item(r) for r in records if isinstance(r, dict)]
+    if not items:
+        items = [company_store.snapshot_item(data)]
+        items = [x for x in items if x.get("actual_controller_name")]
+    latest = items[0] if items else company_store.snapshot_item({})
+    stock_name = str(data.get("stock_name") or "").strip()
+    company_name = (
+        str((profile or {}).get("company_name") or "").strip()
+        or stock_name
+        or keyword
+    )
+    brief = (
+        {
+            "company_name": (profile or {}).get("company_name") or company_name,
+            "short_name": (profile or {}).get("short_name") or stock_name or None,
+            "em_code": (profile or {}).get("em_code"),
+            "credit_code": (profile or {}).get("credit_code"),
+            "legal_person": (profile or {}).get("legal_person"),
+            "chairman": (profile or {}).get("chairman"),
+            "industry": (profile or {}).get("industry"),
+        }
+        if profile
+        else {"company_name": company_name, "short_name": stock_name or None}
+    )
+    return {
+        "ok": True,
+        "keyword": str(data.get("keyword") or keyword),
+        "company_name": company_name,
+        "stock_id": data.get("stock_id"),
+        "stock_code": str(data.get("stock_code") or ""),
+        "stock_name": stock_name,
+        "exchange": data.get("exchange"),
+        "total": int(data.get("record_count") or len(items)),
+        "record_count": int(data.get("record_count") or len(items)),
+        "items": items,
+        "cached": bool(data.get("cached")),
+        "source": "lixinger",
+        "profile": brief,
+        **latest,
+    }
+
+
 def fetch_actual_controllers(
     *,
     company_name: str | None = None,
     symbol: str | None = None,
+    keyword: str | None = None,
 ) -> dict[str, Any]:
-    """按企业全称（或先由代码解析全称）查风鸟实际控制人。"""
-    profile: dict[str, Any] | None = None
-    name = (company_name or "").strip()
-    if not name and symbol:
-        profile = fetch_listed_company_profile(symbol)
-        if not profile.get("ok"):
-            return {
-                "ok": False,
-                "error": profile.get("error") or "无法解析企业全称",
-                "symbol": symbol,
-                "profile": profile,
-            }
-        name = str(profile.get("company_name") or "").strip()
+    """按股票代码 / 简称 / 全称查理杏仁实际控制人。优先用 6 位代码。"""
+    from company import store as company_store
 
-    if len(name) < 2:
+    profile: dict[str, Any] | None = None
+    query = (keyword or "").strip()
+    if not query and symbol:
+        code = company_store.pure_code(symbol)
+        if len(code) == 6:
+            query = code
+    if not query:
+        query = (company_name or "").strip()
+
+    if len(query) < 2:
         return {
             "ok": False,
-            "error": "缺少 company_name 或有效 symbol",
+            "error": "缺少 keyword、company_name 或有效 symbol",
             "error_code": "bad_request",
         }
 
-    cache_key = name
+    cache_key = query.casefold()
     now = time.time()
     hit = _CTRL_CACHE.get(cache_key)
     if hit and hit[0] > now:
         cached = {**hit[1], "cached": True}
-        if profile:
-            cached["profile"] = {
-                "company_name": profile.get("company_name"),
-                "short_name": profile.get("short_name"),
-                "em_code": profile.get("em_code"),
-            }
         return cached
 
-    url = f"{SPIDER_RELAY_BASE_URL}/api/v1/riskbird/actual-controllers"
-    status, data = _http_json(
-        url,
-        method="POST",
-        body={"company_name": name},
-        timeout=SPIDER_RELAY_TIMEOUT,
-    )
-    if status >= 400 or not isinstance(data, dict):
-        err = (
-            data.get("error")
-            or data.get("detail")
-            or f"风鸟实控人查询失败 HTTP {status}"
-        )
-        if isinstance(err, list):
-            err = json.dumps(err, ensure_ascii=False)
+    status, data = _request_lixinger_controllers(query)
+    err_txt = _spider_err_text(data)
+
+    # 没有实际控制人记录：视为成功空结果，避免全市场任务反复重打
+    if status == 404 and "没有实际控制人" in err_txt:
+        out = {
+            "ok": True,
+            "keyword": query,
+            "company_name": (company_name or "").strip(),
+            "stock_code": company_store.pure_code(symbol or query),
+            "stock_name": "",
+            "total": 0,
+            "record_count": 0,
+            "items": [],
+            "cached": False,
+            "source": "lixinger",
+            "empty_reason": err_txt,
+            "profile": {"company_name": company_name} if company_name else None,
+            "actual_controller_name": None,
+        }
+        _CTRL_CACHE[cache_key] = (now + _CTRL_TTL, {**out})
+        return out
+
+    if status >= 400 or not isinstance(data, dict) or data.get("error_code"):
+        err = err_txt or f"理杏仁实控人查询失败 HTTP {status}"
         return {
             "ok": False,
             "error": str(err),
-            "company_name": name,
+            "keyword": query,
+            "company_name": company_name or "",
             "spider_relay": SPIDER_RELAY_BASE_URL,
-            "profile": (
-                {
-                    "company_name": profile.get("company_name"),
-                    "short_name": profile.get("short_name"),
-                    "em_code": profile.get("em_code"),
-                }
-                if profile
-                else None
-            ),
+            "profile": profile,
         }
 
-    items = data.get("items") if isinstance(data.get("items"), list) else []
-    out = {
-        "ok": True,
-        "company_name": str(data.get("company_name") or name),
-        "order_no": str(data.get("order_no") or ""),
-        "total": int(data.get("total") or len(items)),
-        "items": items,
-        "cached": bool(data.get("cached")),
-        "source": "riskbird",
-        "profile": (
-            {
-                "company_name": profile.get("company_name"),
-                "short_name": profile.get("short_name"),
-                "em_code": profile.get("em_code"),
-                "legal_person": profile.get("legal_person"),
-                "chairman": profile.get("chairman"),
-                "industry": profile.get("industry"),
-            }
-            if profile
-            else {"company_name": name}
-        ),
-    }
+    out = _normalize_lixinger_payload(data, keyword=query, profile=profile)
     _CTRL_CACHE[cache_key] = (now + _CTRL_TTL, {**out})
     return out
 
@@ -348,9 +397,10 @@ def resolve_actual_controllers(
     *,
     company_name: str | None = None,
     symbol: str | None = None,
+    keyword: str | None = None,
     force_refresh: bool = False,
 ) -> dict[str, Any]:
-    """优先读库；缺库时实时拉风鸟并写入（页面回填）。"""
+    """优先读库；缺库时实时查理杏仁并写入（页面回填）。"""
     from company import store as company_store
 
     sym = (symbol or "").strip()
@@ -363,21 +413,24 @@ def resolve_actual_controllers(
         if db_hit is not None:
             return db_hit
 
-    live = fetch_actual_controllers(company_name=company_name, symbol=symbol or None)
-    if live.get("ok") and sym:
+    live = fetch_actual_controllers(
+        company_name=company_name, symbol=symbol or None, keyword=keyword
+    )
+    persist_code = sym or str(live.get("stock_code") or "")
+    if live.get("ok") and persist_code:
         try:
             company_store.save_controllers_success(
-                code=sym, symbol=sym, payload=live
+                code=persist_code, symbol=sym or persist_code, payload=live
             )
             live = {
                 **live,
                 "from_db": False,
                 "persisted": True,
                 "synced_at": time.time(),
-                "source": live.get("source") or "riskbird",
+                "source": live.get("source") or "lixinger",
             }
         except Exception as exc:  # noqa: BLE001
-            _log.warning("controllers persist failed %s: %s", sym, exc)
+            _log.warning("controllers persist failed %s: %s", persist_code, exc)
     return live
 
 
@@ -557,32 +610,34 @@ def fetch_company_bundle(
 ) -> dict[str, Any]:
     """个股页首屏：全称只解析一次，再并行拉工商 / 实控人 / 招投标。
 
-    实控人优先读库；缺库时实时回填并写入。
+    实控人优先读库；缺库时按股票代码查理杏仁并写入。工商/招投标仍走风鸟。
     """
     profile = fetch_listed_company_profile(symbol)
-    if not profile.get("ok"):
-        return {
-            "ok": False,
-            "error": profile.get("error") or "无法解析企业全称",
-            "profile": profile,
-            "basic_info": {"ok": False, "error": profile.get("error"), "items": None},
-            "actual_controllers": {"ok": False, "error": profile.get("error"), "items": []},
-            "bid_notices": {"ok": False, "error": profile.get("error"), "items": [], "total": 0},
-        }
-
-    name = str(profile.get("company_name") or "").strip()
+    name = str((profile or {}).get("company_name") or "").strip()
 
     def _basic() -> dict[str, Any]:
+        if not name:
+            return {
+                "ok": False,
+                "error": (profile or {}).get("error") or "无法解析企业全称",
+            }
         return fetch_basic_info(company_name=name)
 
     def _ctrl() -> dict[str, Any]:
         return resolve_actual_controllers(
             symbol=symbol,
-            company_name=name,
+            company_name=name or None,
             force_refresh=refresh_controllers,
         )
 
     def _bids() -> dict[str, Any]:
+        if not name:
+            return {
+                "ok": False,
+                "error": (profile or {}).get("error") or "无法解析企业全称",
+                "items": [],
+                "total": 0,
+            }
         return fetch_bid_notices(company_name=name, page=bid_page, size=bid_size)
 
     basic: dict[str, Any] = {"ok": False, "error": "未执行"}
@@ -617,7 +672,8 @@ def fetch_company_bundle(
     ok_any = bool(basic.get("ok") or ctrl.get("ok") or bids.get("ok"))
     return {
         "ok": ok_any,
-        "company_name": name,
+        "company_name": name
+        or str(ctrl.get("company_name") or ctrl.get("stock_name") or ""),
         "profile": brief,
         "basic_info": basic,
         "actual_controllers": ctrl,
@@ -709,7 +765,7 @@ def bid_notices_by_name(payload: dict[str, Any]) -> JSONResponse:
 def ultimate_controllers_map(
     codes: str = Query(..., description="逗号分隔，如 000158,000001 或 sz000158"),
 ) -> JSONResponse:
-    """行情表批量：每只股票只返回排序第一的最终实控人（读库，不打上游）。"""
+    """行情表批量：每只股票只返回最新一条实际控制人（读库，不打上游）。"""
     from company import store as company_store
 
     parts = [p.strip() for p in (codes or "").split(",") if p.strip()]
@@ -738,18 +794,17 @@ def actual_controllers_by_code(
 
 @router.post("/actual-controllers")
 def actual_controllers_by_name(payload: dict[str, Any]) -> JSONResponse:
-    """按企业全称直查风鸟（运维/调试；成功时若带 code 可写库）。"""
+    """按代码/简称/全称查理杏仁（运维/调试；成功时若能解析代码则写库）。"""
     body = payload or {}
+    keyword = str(body.get("keyword") or "").strip()
     name = str(body.get("company_name") or "").strip()
     code = str(body.get("code") or body.get("symbol") or "").strip() or None
     refresh = bool(body.get("refresh"))
-    if code:
-        data = resolve_actual_controllers(
-            symbol=code,
-            company_name=name or None,
-            force_refresh=refresh,
-        )
-    else:
-        data = fetch_actual_controllers(company_name=name)
+    data = resolve_actual_controllers(
+        symbol=code,
+        company_name=name or None,
+        keyword=keyword or None,
+        force_refresh=refresh,
+    )
     status = 200 if data.get("ok") else (400 if data.get("error_code") == "bad_request" else 502)
     return JSONResponse(data, status_code=status)

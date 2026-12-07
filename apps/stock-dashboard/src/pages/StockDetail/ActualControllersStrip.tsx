@@ -58,24 +58,16 @@ const SKIP_EXTRA_KEYS = new Set([
   ...BASIC_INFO_FIELDS.map((f) => f.key),
 ]);
 
-function dedupeControllers(items: ActualControllerItem[]): ActualControllerItem[] {
-  const seen = new Set<string>();
-  const out: ActualControllerItem[] = [];
-  for (const item of items) {
-    const key = `${item.controller_id || ''}|${item.controller_name || ''}|${item.benefit_ratio || ''}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(item);
-  }
-  return out;
+function controllerName(item: ActualControllerItem | null | undefined): string {
+  return String(item?.actual_controller_name || item?.controller_name || '').trim();
 }
 
-function riskLevelClass(level: string | null | undefined): string {
-  const v = String(level || '').toLowerCase();
-  if (v === 'red') return styles.riskRed;
-  if (v === 'yellow' || v === 'orange') return styles.riskYellow;
-  if (v === 'green') return styles.riskGreen;
-  return '';
+function formatHoldingShares(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(Number(value))) return '';
+  const n = Number(value);
+  if (Math.abs(n) >= 1e8) return `${(n / 1e8).toFixed(2).replace(/\.00$/, '')}亿股`;
+  if (Math.abs(n) >= 1e4) return `${(n / 1e4).toFixed(2).replace(/\.00$/, '')}万股`;
+  return `${n}股`;
 }
 
 function formatBasicValue(value: unknown): string {
@@ -207,10 +199,9 @@ export function ActualControllersStrip({ code }: { code: string }) {
     bids?.company_name ||
     '';
 
-  const controllers = useMemo(
-    () => dedupeControllers(ctrl?.items || []).slice(0, 4),
-    [ctrl?.items]
-  );
+  const controllers = useMemo(() => ctrl?.items || [], [ctrl?.items]);
+  const latest = controllers[0] || null;
+  const history = controllers.slice(1, 8);
 
   const basicRows = useMemo(() => {
     if (!basic?.ok) return [];
@@ -311,12 +302,12 @@ export function ActualControllersStrip({ code }: { code: string }) {
         )}
       </div>
 
-      {controllers.length > 0 ? (
+      {latest ? (
         <div className={styles.ctrlBlock}>
           <div className={styles.ctrlHeader}>
             <span className={styles.label}>实际控制人</span>
-            {ctrl?.total && ctrl.total > controllers.length ? (
-              <span className={styles.muted}>等 {ctrl.total} 方</span>
+            {ctrl?.record_count && ctrl.record_count > 1 ? (
+              <span className={styles.muted}>{ctrl.record_count} 期</span>
             ) : null}
             {ctrl?.synced_at ? (
               <span className={styles.muted} title={ctrl.from_db ? '来自本地库' : '刚回填入库'}>
@@ -327,39 +318,66 @@ export function ActualControllersStrip({ code }: { code: string }) {
             ) : null}
           </div>
           <ul className={styles.ctrlList}>
-            {controllers.map((item, index) => {
-              const name = String(item.controller_name || '—');
-              const ratio = String(item.benefit_ratio || '').trim();
-              const tags = Array.isArray(item.risk_tags) ? item.risk_tags.slice(0, 2) : [];
+            <li className={styles.ctrlItem}>
+              <div className={styles.ctrlMain}>
+                <span className={styles.ctrlName} title={controllerName(latest) || '—'}>
+                  {controllerName(latest) || '—'}
+                </span>
+                {latest.benefit_ratio ? (
+                  <span className={styles.ratio}>{latest.benefit_ratio}</span>
+                ) : null}
+              </div>
+              <div className={styles.ctrlMeta}>
+                {(latest.actual_controller_type_labels || []).map((tag) => (
+                  <span key={tag} className={styles.metaChip}>
+                    {tag}
+                  </span>
+                ))}
+                {latest.control_type_label ? (
+                  <span className={styles.metaChip}>{latest.control_type_label}</span>
+                ) : null}
+                {latest.report_date ? (
+                  <span className={styles.metaChip}>报告期 {latest.report_date}</span>
+                ) : null}
+                {formatHoldingShares(latest.holding_shares) ? (
+                  <span className={styles.metaChip}>
+                    {formatHoldingShares(latest.holding_shares)}
+                  </span>
+                ) : null}
+              </div>
+              {latest.direct_controller_name ? (
+                <div className={styles.ctrlDirect} title={latest.direct_controller_name}>
+                  直接控制人 {latest.direct_controller_name}
+                </div>
+              ) : null}
+            </li>
+            {history.map((item, index) => {
+              const name = controllerName(item) || '—';
               return (
                 <li
-                  key={`${item.controller_id || name}-${index}`}
+                  key={`${item.report_date || name}-${index}`}
                   className={styles.ctrlItem}
                 >
                   <div className={styles.ctrlMain}>
                     <span className={styles.ctrlName} title={name}>
                       {name}
                     </span>
-                    {ratio ? <span className={styles.ratio}>{ratio}</span> : null}
+                    {item.benefit_ratio ? (
+                      <span className={styles.ratio}>{item.benefit_ratio}</span>
+                    ) : null}
                   </div>
                   <div className={styles.ctrlMeta}>
-                    {item.benefit_type ? (
-                      <span className={styles.metaChip}>{item.benefit_type}</span>
+                    {item.report_date ? (
+                      <span className={styles.metaChip}>{item.report_date}</span>
                     ) : null}
-                    {item.ent_status ? (
-                      <span
-                        className={`${styles.metaChip} ${riskLevelClass(
-                          item.ent_status_risk_level
-                        )}`}
-                      >
-                        {item.ent_status}
-                      </span>
-                    ) : null}
-                    {tags.map((tag) => (
-                      <span key={tag} className={`${styles.metaChip} ${styles.riskTag}`}>
+                    {(item.actual_controller_type_labels || []).slice(0, 2).map((tag) => (
+                      <span key={tag} className={styles.metaChip}>
                         {tag}
                       </span>
                     ))}
+                    {item.control_type_label ? (
+                      <span className={styles.metaChip}>{item.control_type_label}</span>
+                    ) : null}
                   </div>
                 </li>
               );

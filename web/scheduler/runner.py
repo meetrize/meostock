@@ -118,7 +118,8 @@ def _register_handlers() -> None:
             run_listed_company_controllers_sync,
         )
 
-        return run_listed_company_controllers_sync(delay=0.2, force=False)
+        # 人工节奏：请求间隔随机，并穿插更长停顿
+        return run_listed_company_controllers_sync(force=False)
 
     jobs_mod.register_handler(
         "listed_company_controllers_sync", listed_company_controllers_handler

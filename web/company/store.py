@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS listed_company (
   controllers_error TEXT,
   controllers_total INTEGER NOT NULL DEFAULT 0,
   controllers_order_no TEXT,
+  lixinger_stock_id INTEGER,
+  controllers_source TEXT,
   profile_synced_at REAL,
   updated_at REAL NOT NULL
 );
@@ -35,18 +37,17 @@ CREATE INDEX IF NOT EXISTS idx_listed_company_ctrl_sync
 CREATE TABLE IF NOT EXISTS listed_company_controller (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   code TEXT NOT NULL,
-  controller_name TEXT NOT NULL DEFAULT '',
-  controller_id TEXT,
-  type INTEGER,
-  benefit_type TEXT,
-  benefit_ratio TEXT,
-  vote_ratio TEXT,
-  ent_status TEXT,
-  ent_status_risk_level TEXT,
-  risk_tags_json TEXT,
-  controlled_company_count INTEGER,
-  benefit_kind INTEGER,
-  controller_type_code TEXT,
+  actual_controller_name TEXT NOT NULL DEFAULT '',
+  actual_controller_types_json TEXT,
+  actual_controller_type_labels_json TEXT,
+  direct_controller_name TEXT,
+  direct_holder_name TEXT,
+  control_type TEXT,
+  control_type_label TEXT,
+  holding_ratio REAL,
+  holding_shares REAL,
+  report_date TEXT,
+  declaration_date TEXT,
   sort_order INTEGER NOT NULL DEFAULT 0,
   synced_at REAL NOT NULL,
   FOREIGN KEY (code) REFERENCES listed_company(code) ON DELETE CASCADE
@@ -62,7 +63,70 @@ def ensure_tables() -> None:
     conn = get_conn()
     with _lock:
         conn.executescript(_TABLE_SQL)
+        _migrate_listed_company(conn)
+        _migrate_controller_table(conn)
         conn.commit()
+
+
+def _table_columns(conn: Any, table: str) -> set[str]:
+    rows = conn.execute(f"PRAGMA table_info({table})").fetchall()
+    names: set[str] = set()
+    for row in rows:
+        name = row["name"] if hasattr(row, "keys") else row[1]
+        names.add(str(name))
+    return names
+
+
+def _migrate_listed_company(conn: Any) -> None:
+    cols = _table_columns(conn, "listed_company")
+    if not cols:
+        return
+    if "lixinger_stock_id" not in cols:
+        conn.execute("ALTER TABLE listed_company ADD COLUMN lixinger_stock_id INTEGER")
+    if "controllers_source" not in cols:
+        conn.execute("ALTER TABLE listed_company ADD COLUMN controllers_source TEXT")
+
+
+def _migrate_controller_table(conn: Any) -> None:
+    cols = _table_columns(conn, "listed_company_controller")
+    if not cols:
+        return
+    if "actual_controller_name" in cols:
+        return
+    conn.execute("DROP TABLE IF EXISTS listed_company_controller")
+    conn.execute(
+        """
+        UPDATE listed_company
+        SET controllers_ok = 0,
+            controllers_total = 0,
+            controllers_error = 'schema migrated to lixinger',
+            controllers_source = NULL
+        """
+    )
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS listed_company_controller (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          code TEXT NOT NULL,
+          actual_controller_name TEXT NOT NULL DEFAULT '',
+          actual_controller_types_json TEXT,
+          actual_controller_type_labels_json TEXT,
+          direct_controller_name TEXT,
+          direct_holder_name TEXT,
+          control_type TEXT,
+          control_type_label TEXT,
+          holding_ratio REAL,
+          holding_shares REAL,
+          report_date TEXT,
+          declaration_date TEXT,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          synced_at REAL NOT NULL,
+          FOREIGN KEY (code) REFERENCES listed_company(code) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_listed_company_controller_code
+          ON listed_company_controller (code, sort_order);
+        """
+    )
 
 
 def pure_code(raw: str) -> str:
@@ -90,8 +154,76 @@ def market_symbol(code: str, symbol_hint: str | None = None) -> str:
     return f"sz{pure}"
 
 
+def format_holding_ratio(ratio: Any) -> str | None:
+    if ratio is None or ratio == "":
+        return None
+    try:
+        pct = float(ratio) * 100.0
+    except (TypeError, ValueError):
+        return None
+    text = f"{pct:.4f}".rstrip("0").rstrip(".")
+    return f"{text}%"
+
+
+def snapshot_item(raw: dict[str, Any] | None) -> dict[str, Any]:
+    rec = raw if isinstance(raw, dict) else {}
+    types = rec.get("actual_controller_types")
+    labels = rec.get("actual_controller_type_labels")
+    if not isinstance(types, list):
+        types = []
+    if not isinstance(labels, list):
+        labels = []
+    types = [str(x) for x in types if str(x).strip()]
+    labels = [str(x) for x in labels if str(x).strip()]
+    name = str(
+        rec.get("actual_controller_name") or rec.get("controller_name") or ""
+    ).strip()
+    ratio = rec.get("holding_ratio")
+    try:
+        holding_ratio = float(ratio) if ratio is not None and ratio != "" else None
+    except (TypeError, ValueError):
+        holding_ratio = None
+    shares = rec.get("holding_shares")
+    try:
+        holding_shares: int | float | None = (
+            float(shares) if shares is not None and shares != "" else None
+        )
+        if holding_shares is not None and float(holding_shares).is_integer():
+            holding_shares = int(holding_shares)
+    except (TypeError, ValueError):
+        holding_shares = None
+    return {
+        "controller_name": name,
+        "actual_controller_name": name or None,
+        "actual_controller_types": types,
+        "actual_controller_type_labels": labels,
+        "direct_controller_name": str(rec.get("direct_controller_name") or "").strip()
+        or None,
+        "direct_holder_name": str(rec.get("direct_holder_name") or "").strip() or None,
+        "control_type": str(rec.get("control_type") or "").strip() or None,
+        "control_type_label": str(rec.get("control_type_label") or "").strip() or None,
+        "holding_ratio": holding_ratio,
+        "holding_shares": holding_shares,
+        "benefit_ratio": format_holding_ratio(holding_ratio),
+        "report_date": str(rec.get("report_date") or "").strip() or None,
+        "declaration_date": str(rec.get("declaration_date") or "").strip() or None,
+    }
+
+
 def _row_to_dict(row: Any) -> dict[str, Any]:
     return {k: row[k] for k in row.keys()}
+
+
+def _loads_list(raw: Any) -> list[str]:
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, json.JSONDecodeError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return [str(x) for x in parsed if str(x).strip()]
 
 
 def get_company(code: str) -> dict[str, Any] | None:
@@ -124,31 +256,24 @@ def list_controllers(code: str) -> list[dict[str, Any]]:
         ).fetchall()
     out: list[dict[str, Any]] = []
     for r in rows:
-        tags_raw = r["risk_tags_json"]
-        tags: list[str] = []
-        if tags_raw:
-            try:
-                parsed = json.loads(tags_raw)
-                if isinstance(parsed, list):
-                    tags = [str(x) for x in parsed if str(x).strip()]
-            except json.JSONDecodeError:
-                tags = []
-        out.append(
+        item = snapshot_item(
             {
-                "type": r["type"],
-                "controller_name": r["controller_name"],
-                "controller_id": r["controller_id"],
-                "benefit_type": r["benefit_type"],
-                "benefit_ratio": r["benefit_ratio"],
-                "vote_ratio": r["vote_ratio"],
-                "ent_status": r["ent_status"],
-                "ent_status_risk_level": r["ent_status_risk_level"],
-                "risk_tags": tags,
-                "controlled_company_count": r["controlled_company_count"],
-                "benefit_kind": r["benefit_kind"],
-                "controller_type_code": r["controller_type_code"],
+                "actual_controller_name": r["actual_controller_name"],
+                "actual_controller_types": _loads_list(r["actual_controller_types_json"]),
+                "actual_controller_type_labels": _loads_list(
+                    r["actual_controller_type_labels_json"]
+                ),
+                "direct_controller_name": r["direct_controller_name"],
+                "direct_holder_name": r["direct_holder_name"],
+                "control_type": r["control_type"],
+                "control_type_label": r["control_type_label"],
+                "holding_ratio": r["holding_ratio"],
+                "holding_shares": r["holding_shares"],
+                "report_date": r["report_date"],
+                "declaration_date": r["declaration_date"],
             }
         )
+        out.append(item)
     return out
 
 
@@ -162,6 +287,7 @@ def get_controllers_payload(code: str) -> dict[str, Any] | None:
     if not ok and not items:
         return None
 
+    latest = items[0] if items else snapshot_item({})
     profile = {
         "company_name": company.get("company_name") or None,
         "short_name": company.get("short_name") or None,
@@ -172,15 +298,21 @@ def get_controllers_payload(code: str) -> dict[str, Any] | None:
     }
     return {
         "ok": True,
-        "company_name": company.get("company_name") or "",
-        "order_no": company.get("controllers_order_no") or "",
+        "company_name": company.get("company_name")
+        or company.get("short_name")
+        or "",
+        "stock_code": company.get("code") or "",
+        "stock_name": company.get("short_name") or "",
+        "stock_id": company.get("lixinger_stock_id"),
         "total": int(company.get("controllers_total") or len(items)),
+        "record_count": len(items),
         "items": items,
         "cached": True,
-        "source": "db",
+        "source": company.get("controllers_source") or "db",
         "profile": profile,
         "synced_at": company.get("controllers_synced_at"),
         "from_db": True,
+        **latest,
     }
 
 
@@ -254,62 +386,73 @@ def save_controllers_success(
     symbol: str | None = None,
     payload: dict[str, Any],
 ) -> int:
-    """成功写入：整批替换关联表控制人。返回写入条数。"""
+    """成功写入：整批替换关联表快照。返回写入条数。"""
     ensure_tables()
     pure = pure_code(code)
     if not pure:
         return 0
     now = time.time()
     profile = payload.get("profile") if isinstance(payload.get("profile"), dict) else {}
+    short_from_api = str(payload.get("stock_name") or "").strip()
+    if short_from_api and isinstance(profile, dict):
+        profile = {**profile, "short_name": profile.get("short_name") or short_from_api}
     upsert_company_profile(
         code=pure,
-        symbol=symbol,
+        symbol=symbol or payload.get("exchange"),
         profile=profile,
-        company_name=str(payload.get("company_name") or profile.get("company_name") or ""),
+        company_name=str(
+            payload.get("company_name")
+            or profile.get("company_name")
+            or payload.get("stock_name")
+            or ""
+        ),
     )
-    items = payload.get("items") if isinstance(payload.get("items"), list) else []
-    total = int(payload.get("total") or len(items))
-    order_no = str(payload.get("order_no") or "") or None
+    raw_items = payload.get("items") if isinstance(payload.get("items"), list) else []
+    if not raw_items and isinstance(payload.get("records"), list):
+        raw_items = payload.get("records") or []
+    items = [snapshot_item(x) for x in raw_items if isinstance(x, dict)]
+    if not items and payload.get("actual_controller_name"):
+        items = [snapshot_item(payload)]
+    total = int(payload.get("record_count") or payload.get("total") or len(items))
+    stock_id = payload.get("stock_id")
+    try:
+        stock_id_int = int(stock_id) if stock_id is not None else None
+    except (TypeError, ValueError):
+        stock_id_int = None
 
     conn = get_conn()
     with _lock:
         conn.execute("DELETE FROM listed_company_controller WHERE code = ?", (pure,))
         written = 0
-        for idx, raw in enumerate(items):
-            if not isinstance(raw, dict):
-                continue
-            name = str(raw.get("controller_name") or "").strip()
-            tags = raw.get("risk_tags")
-            tags_json = None
-            if isinstance(tags, list):
-                tags_json = json.dumps(
-                    [str(x) for x in tags if str(x).strip()],
-                    ensure_ascii=False,
-                )
+        for idx, item in enumerate(items):
             conn.execute(
                 """
                 INSERT INTO listed_company_controller(
-                  code, controller_name, controller_id, type,
-                  benefit_type, benefit_ratio, vote_ratio,
-                  ent_status, ent_status_risk_level, risk_tags_json,
-                  controlled_company_count, benefit_kind, controller_type_code,
+                  code, actual_controller_name,
+                  actual_controller_types_json, actual_controller_type_labels_json,
+                  direct_controller_name, direct_holder_name,
+                  control_type, control_type_label,
+                  holding_ratio, holding_shares,
+                  report_date, declaration_date,
                   sort_order, synced_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     pure,
-                    name,
-                    str(raw.get("controller_id") or "").strip() or None,
-                    raw.get("type"),
-                    str(raw.get("benefit_type") or "").strip() or None,
-                    str(raw.get("benefit_ratio") or "").strip() or None,
-                    str(raw.get("vote_ratio") or "").strip() or None,
-                    str(raw.get("ent_status") or "").strip() or None,
-                    str(raw.get("ent_status_risk_level") or "").strip() or None,
-                    tags_json,
-                    raw.get("controlled_company_count"),
-                    raw.get("benefit_kind"),
-                    str(raw.get("controller_type_code") or "").strip() or None,
+                    str(item.get("actual_controller_name") or ""),
+                    json.dumps(item.get("actual_controller_types") or [], ensure_ascii=False),
+                    json.dumps(
+                        item.get("actual_controller_type_labels") or [],
+                        ensure_ascii=False,
+                    ),
+                    item.get("direct_controller_name"),
+                    item.get("direct_holder_name"),
+                    item.get("control_type"),
+                    item.get("control_type_label"),
+                    item.get("holding_ratio"),
+                    item.get("holding_shares"),
+                    item.get("report_date"),
+                    item.get("declaration_date"),
                     idx,
                     now,
                 ),
@@ -322,11 +465,23 @@ def save_controllers_success(
                 controllers_ok = 1,
                 controllers_error = NULL,
                 controllers_total = ?,
-                controllers_order_no = ?,
+                lixinger_stock_id = COALESCE(?, lixinger_stock_id),
+                controllers_source = 'lixinger',
+                short_name = CASE
+                  WHEN ? != '' THEN ?
+                  ELSE short_name END,
                 updated_at = ?
             WHERE code = ?
             """,
-            (now, total, order_no, now, pure),
+            (
+                now,
+                total,
+                stock_id_int,
+                short_from_api,
+                short_from_api,
+                now,
+                pure,
+            ),
         )
         conn.commit()
     return written
@@ -439,10 +594,9 @@ def sync_stats() -> dict[str, int]:
 
 
 def get_ultimate_controllers_map(codes: list[str]) -> dict[str, dict[str, Any]]:
-    """批量取每只股票排序第一的控制人（视为最终实控人）。
+    """批量取每只股票最新一条实际控制人。
 
-    返回 { "000158": { "name": "...", "benefit_ratio": "...", "controller_id": "..." } }
-    已成功同步但无控制人的 code 不会出现在 map 中。
+    返回 { "000158": { "name": "...", "benefit_ratio": "48.06%", ... } }
     """
     ensure_tables()
     pures: list[str] = []
@@ -461,9 +615,12 @@ def get_ultimate_controllers_map(codes: list[str]) -> dict[str, dict[str, Any]]:
         rows = conn.execute(
             f"""
             SELECT c.code AS code,
-                   c.controller_name AS controller_name,
-                   c.controller_id AS controller_id,
-                   c.benefit_ratio AS benefit_ratio,
+                   c.actual_controller_name AS actual_controller_name,
+                   c.actual_controller_type_labels_json AS type_labels_json,
+                   c.direct_controller_name AS direct_controller_name,
+                   c.control_type_label AS control_type_label,
+                   c.holding_ratio AS holding_ratio,
+                   c.report_date AS report_date,
                    c.sort_order AS sort_order,
                    c.id AS id
             FROM listed_company_controller c
@@ -480,12 +637,19 @@ def get_ultimate_controllers_map(codes: list[str]) -> dict[str, dict[str, Any]]:
         code = str(r["code"] or "")
         if not code or code in out:
             continue
-        name = str(r["controller_name"] or "").strip()
+        name = str(r["actual_controller_name"] or "").strip()
         if not name:
             continue
+        ratio = r["holding_ratio"]
+        labels = _loads_list(r["type_labels_json"])
         out[code] = {
             "name": name,
-            "controller_id": str(r["controller_id"] or "").strip() or None,
-            "benefit_ratio": str(r["benefit_ratio"] or "").strip() or None,
+            "benefit_ratio": format_holding_ratio(ratio),
+            "holding_ratio": float(ratio) if ratio is not None else None,
+            "type_labels": labels,
+            "direct_controller_name": str(r["direct_controller_name"] or "").strip()
+            or None,
+            "control_type_label": str(r["control_type_label"] or "").strip() or None,
+            "report_date": str(r["report_date"] or "").strip() or None,
         }
     return out
