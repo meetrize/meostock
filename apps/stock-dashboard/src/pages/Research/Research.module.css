@@ -41,6 +41,34 @@
   font-size: var(--font-size-xs, 0.75rem);
 }
 
+.sourceToggle {
+  display: inline-flex;
+  gap: 0;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.sourceToggle button {
+  appearance: none;
+  border: 0;
+  background: var(--bg-secondary);
+  color: var(--text-tertiary);
+  padding: 4px 10px;
+  font-size: var(--font-size-xs, 0.75rem);
+  cursor: pointer;
+}
+
+.sourceToggle button + button {
+  border-left: 1px solid var(--border-primary);
+}
+
+.sourceToggle button.active {
+  background: color-mix(in srgb, var(--color-accent) 18%, var(--bg-secondary));
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
 .regimeBar {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));

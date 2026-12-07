@@ -57,11 +57,19 @@
     .stats .rise { color: var(--red); }
     .stats .fall { color: var(--green); }
     .stats .stay { color: var(--muted); }
-    .desc, .meta-card, .chart-card, .chains {
+    .desc, .meta-card, .chart-card, .chains, .leaders {
       margin: 0 0 12px; padding: 10px 12px;
       background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
     }
-    .desc.empty, .chains.empty { display: none; }
+    .desc.empty, .chains.empty, .leaders.empty { display: none; }
+    .leaders {
+      display: flex; flex-wrap: wrap; gap: 10px 24px;
+      color: var(--muted); font-variant-numeric: tabular-nums;
+    }
+    .leaders .group { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+    .leaders .group b { color: var(--text); font-weight: 650; margin-right: 4px; }
+    .leaders a { color: var(--text); text-decoration: none; }
+    .leaders a:hover { color: var(--blue); text-decoration: underline; }
     .meta-grid {
       display: flex; flex-wrap: wrap; gap: 8px 16px;
       color: var(--muted); font-variant-numeric: tabular-nums;
@@ -130,6 +138,11 @@
     .up { color: var(--red); }
     .down { color: var(--green); }
     .flat { color: var(--muted); }
+    .pct-src {
+      display: inline-block; margin-left: 4px; padding: 0 4px;
+      border-radius: 3px; font-size: 10px; font-weight: 500;
+      background: var(--chip); color: var(--muted); vertical-align: middle;
+    }
     .links a { color: var(--blue); margin-right: 8px; text-decoration: none; }
     .links a:hover { text-decoration: underline; }
     .err { color: var(--red); padding: 20px; }
@@ -148,7 +161,9 @@
       <span class="stats" id="stats"></span>
       <span class="pill muted" id="status">准备中…</span>
     </div>
+    <div class="desc empty" id="surgeDesc"></div>
     <div class="desc empty" id="desc"></div>
+    <div class="leaders empty" id="leaders"></div>
     <div class="meta-card" id="metaCard">
       <div class="meta-grid" id="metaGrid"></div>
     </div>
@@ -326,6 +341,11 @@
         const pct = fmtPct(r.change_percent);
         const sina = toSinaAshareSymbol(sym || code);
         const zt = '/zt/' + encodeURIComponent(code) + '?bg=ffffff';
+        const src = r.change_percent_source === 'xgb'
+          ? '<span class="pct-src" title="涨跌幅来自选股宝 tip">选</span>'
+          : (r.change_percent_source === 'local'
+            ? '<span class="pct-src" title="涨跌幅来自本站行情缓存">本</span>'
+            : '');
         const tags =
           (r.is_new ? '<span class="tag">新</span>' : '') +
           (r.core_flag != null && Number(r.core_flag) >= 100 ? '<span class="tag">核心</span>' : '');
@@ -338,10 +358,14 @@
               esc(name) + '</a>' + tags + '</td>' +
             '<td class="code">' + esc(code) + '</td>' +
             '<td class="num">' + esc(fmtPrice(r.price)) + '</td>' +
-            '<td class="num ' + pct.cls + '">' + esc(pct.text) + '</td>' +
+            '<td class="num ' + pct.cls + '" title="' +
+              (r.change_percent_source === 'xgb' ? '选股宝 tip' :
+                r.change_percent_source === 'local' ? '本站缓存' : '') +
+            '">' + esc(pct.text) + src + '</td>' +
             '<td>' + desc + '</td>' +
             '<td class="links">' +
               '<a href="#" onclick="openKline(\'' + esc(sym || code) + '\');return false;">K线</a>' +
+              '<a href="/dashboard/news?symbol=' + encodeURIComponent(code) + '" target="_blank" rel="noopener">资讯</a>' +
               '<a href="' + esc(zt) + '" target="_blank" rel="noopener">涨因</a>' +
               (sina
                 ? '<a href="https://finance.sina.com.cn/realstock/company/' + encodeURIComponent(sina) + '/nc.shtml" target="_blank" rel="noopener">新浪</a>'
@@ -561,6 +585,52 @@
       } else {
         descEl.textContent = '';
         descEl.classList.add('empty');
+      }
+
+      const surgeEl = document.getElementById('surgeDesc');
+      fetch('/api/zt/surge/plates', { cache: 'no-store' })
+        .then((r) => r.json())
+        .then((j) => {
+          const hit = (j.items || []).find((p) => String(p.id) === String(plateId));
+          const text = hit && hit.description ? String(hit.description).trim() : '';
+          if (text) {
+            surgeEl.textContent = '盘中催化：' + text;
+            surgeEl.classList.remove('empty');
+          } else {
+            surgeEl.textContent = '';
+            surgeEl.classList.add('empty');
+          }
+        })
+        .catch(() => {
+          surgeEl.textContent = '';
+          surgeEl.classList.add('empty');
+        });
+
+      const leadersEl = document.getElementById('leaders');
+      const topLeaders = Array.isArray(data.top_leaders) ? data.top_leaders : [];
+      const bottomLeaders = Array.isArray(data.bottom_leaders) ? data.bottom_leaders : [];
+      function leaderChips(list) {
+        return list.map((it) => {
+          const code = it.code || codeOf(it.symbol);
+          const pct = fmtPct(it.change_percent);
+          const label = (it.name || code || '--') + ' ' + pct.text;
+          return '<a href="#" class="' + pct.cls + '" onclick="openKline(\'' +
+            esc(it.symbol || code) + '\');return false;">' + esc(label) + '</a>';
+        }).join('');
+      }
+      const leaderParts = [];
+      if (topLeaders.length) {
+        leaderParts.push('<div class="group"><b>领涨</b>' + leaderChips(topLeaders) + '</div>');
+      }
+      if (bottomLeaders.length) {
+        leaderParts.push('<div class="group"><b>领跌</b>' + leaderChips(bottomLeaders) + '</div>');
+      }
+      if (leaderParts.length) {
+        leadersEl.innerHTML = leaderParts.join('');
+        leadersEl.classList.remove('empty');
+      } else {
+        leadersEl.innerHTML = '';
+        leadersEl.classList.add('empty');
       }
 
       const metaBits = [];

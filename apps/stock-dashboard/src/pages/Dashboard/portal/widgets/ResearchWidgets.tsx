@@ -4,6 +4,12 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import {
+  getResearchThermoSource,
+  getXgbMarketIndicator,
+  setResearchThermoSource,
+  type ResearchThermoSource,
+} from '@/services/sdk';
 import { selectAllCodes, watchlistStore } from '@/services/watchlistStore';
 import { formatPercent, getChangeColorClass } from '@/utils/format';
 import styles from '../widgetContent.module.css';
@@ -112,13 +118,81 @@ export function ResearchRegimeWidget() {
 }
 
 export function ResearchMarketThermometerWidget() {
-  const { data, error } = useJson<Thermo>('/api/research/market-thermometer');
-  const stage = STAGE_LABEL[data?.stage || ''] || data?.stage || '—';
+  const [source, setSource] = useState<ResearchThermoSource>(() => getResearchThermoSource());
+  const [data, setData] = useState<Thermo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      if (source === 'xgb') {
+        const points = await getXgbMarketIndicator({ force: true });
+        const last = points.length ? points[points.length - 1] : null;
+        const ratio =
+          last?.limit_up_broken_ratio != null
+            ? `${(Number(last.limit_up_broken_ratio) * 100).toFixed(1)}%`
+            : '—';
+        setData({
+          temperature:
+            last?.market_temperature != null
+              ? Number(Number(last.market_temperature).toFixed(1))
+              : null,
+          stage: 'xgb',
+          stage_def: '选股宝盘中情绪',
+          breadth: {
+            rise: last?.rise_count ?? undefined,
+            fall: last?.fall_count ?? undefined,
+            limit_up: last?.limit_up_count ?? undefined,
+            limit_down: last?.limit_down_count ?? undefined,
+          },
+          factors: [
+            {
+              id: 'xgb_broken',
+              name: '炸板',
+              detail: `${last?.limit_up_broken_count ?? '—'} · 率 ${ratio}`,
+            },
+          ],
+        });
+      } else {
+        const res = await fetch('/api/research/market-thermometer');
+        const j = await res.json();
+        if (!res.ok || j?.ok === false) throw new Error(j?.error || `HTTP ${res.status}`);
+        setData(j as Thermo);
+      }
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, [source]);
+
+  useEffect(() => {
+    void load();
+    const t = window.setInterval(() => void load(), 60_000);
+    return () => window.clearInterval(t);
+  }, [load]);
+
+  const stage =
+    data?.stage === 'xgb'
+      ? '选股宝'
+      : STAGE_LABEL[data?.stage || ''] || data?.stage || '—';
+
   return (
     <div className={styles.listPanel}>
       <div className={styles.listHeaderRow}>
         <strong>温度 {data?.temperature ?? '—'}</strong>
         <span>{stage}</span>
+      </div>
+      <div className={styles.statMeta}>
+        <button
+          type="button"
+          className={styles.inlineLink}
+          onClick={() => {
+            const next = source === 'local' ? 'xgb' : 'local';
+            setResearchThermoSource(next);
+            setSource(next);
+          }}
+        >
+          源：{source === 'xgb' ? '选股宝' : '本机'}（点切换）
+        </button>
       </div>
       <p className={styles.listSub}>{data?.stage_def || '加载中…'}</p>
       <div className={styles.statMeta}>

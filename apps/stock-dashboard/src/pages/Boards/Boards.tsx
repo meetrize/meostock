@@ -31,6 +31,7 @@ import {
   getEmBoardSyncProgress,
   startXgbConceptSync,
   getXgbConceptSyncProgress,
+  getXgbSurgePlates,
   type BoardConceptSyncProgress,
   type BoardDataSource,
   type BoardListItem,
@@ -144,6 +145,7 @@ export function Boards() {
   const [syncing, setSyncing] = useState(false);
   const [syncKind, setSyncKind] = useState<SyncKind>(null);
   const [syncProgress, setSyncProgress] = useState<BoardConceptSyncProgress | null>(null);
+  const [surgeById, setSurgeById] = useState<Record<string, string>>({});
 
   const resolveSyncKind = (
     thsP: BoardConceptSyncProgress,
@@ -220,6 +222,26 @@ export function Boards() {
   useEffect(() => {
     void load(false);
   }, [load]);
+
+  useEffect(() => {
+    if (boardType !== 'concept' || platform !== 'xuangubao') return;
+    let cancelled = false;
+    void getXgbSurgePlates()
+      .then((list) => {
+        if (cancelled) return;
+        const map: Record<string, string> = {};
+        for (const p of list) {
+          if (p.id && p.description) map[p.id] = p.description;
+        }
+        setSurgeById(map);
+      })
+      .catch(() => {
+        if (!cancelled) setSurgeById({});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [boardType, platform]);
 
   useEffect(() => {
     void refreshStats();
@@ -991,6 +1013,16 @@ export function Boards() {
                           {formatPercent(item.leadingStockChangePercent)}
                         </span>
                       </div>
+                      {(() => {
+                        const pid = String(item.code || '').replace(/^xgb:/i, '');
+                        const cat = surgeById[pid];
+                        if (!cat) return null;
+                        return (
+                          <div className={styles.surgeLine} title={cat}>
+                            {cat}
+                          </div>
+                        );
+                      })()}
                     </>
                   ) : hasThsFundsFields(item) ? (
                     <>

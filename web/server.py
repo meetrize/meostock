@@ -2646,15 +2646,24 @@ def fupan_demo() -> FileResponse:
 
 _XGB_POOL_PAGE = STATIC_DIR / "xgb-pool.html"
 _XGB_PLATE_PAGE = STATIC_DIR / "xgb-plate.html"
-_XGB_POOL_NAMES = frozenset(
-    {
-        "limit_up",
-        "limit_down",
-        "yesterday_limit_up",
-        "stock_chance",
-        "limit_up_broken",
-    }
-)
+try:
+    from xuangubao.pools import POOL_NAMES as _XGB_POOL_NAMES
+except Exception:  # noqa: BLE001
+    _XGB_POOL_NAMES = frozenset(
+        {
+            "limit_up",
+            "limit_down",
+            "yesterday_limit_up",
+            "stock_chance",
+            "limit_up_broken",
+            "continuous_limit_up",
+            "almost_limit_up",
+            "almost_limit_down",
+            "near_amount_inflow",
+            "near_amount_outflow",
+            "new_stock",
+        }
+    )
 _NO_CACHE_HTML = {
     "Cache-Control": "no-cache, no-store, must-revalidate",
     "Pragma": "no-cache",
@@ -2667,10 +2676,24 @@ _NO_CACHE_HTML = {
 @app.get("/limit-down/", response_model=None)
 @app.get("/yesterday-limit-up", response_model=None)
 @app.get("/yesterday-limit-up/", response_model=None)
+@app.get("/limit-up-broken", response_model=None)
+@app.get("/limit-up-broken/", response_model=None)
+@app.get("/continuous-limit-up", response_model=None)
+@app.get("/continuous-limit-up/", response_model=None)
+@app.get("/almost-limit-up", response_model=None)
+@app.get("/almost-limit-up/", response_model=None)
+@app.get("/almost-limit-down", response_model=None)
+@app.get("/almost-limit-down/", response_model=None)
+@app.get("/near-inflow", response_model=None)
+@app.get("/near-inflow/", response_model=None)
+@app.get("/near-outflow", response_model=None)
+@app.get("/near-outflow/", response_model=None)
+@app.get("/new-stock", response_model=None)
+@app.get("/new-stock/", response_model=None)
 @app.get("/xgb-pool", response_model=None)
 @app.get("/xgb-pool/", response_model=None)
 def xgb_pool_page() -> FileResponse:
-    """选股宝同系列池页（涨停/跌停/昨涨停），按概念分组表格。"""
+    """选股宝同系列池页（涨停/跌停/昨涨停/炸板/扩展池等），按概念分组表格。"""
     # 避免局域网浏览器强缓存旧脚本（缺 nav 翻页）
     return FileResponse(_XGB_POOL_PAGE, headers=dict(_NO_CACHE_HTML))
 
@@ -2825,9 +2848,9 @@ def ace_cdn_proxy(path: str, request: Request) -> Response:
     )
 
 
-def _xuangubao_pool(pool_name: str) -> JSONResponse:
+def _xuangubao_pool(pool_name: str, *, date: str | None = None) -> JSONResponse:
     try:
-        items = _xuangubao_pool_items(pool_name)
+        items = _xuangubao_pool_items(pool_name, date=date)
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, ValueError) as e:
         return JSONResponse({"ok": False, "error": str(e), "pool": pool_name}, status_code=502)
     return JSONResponse(
@@ -2835,8 +2858,10 @@ def _xuangubao_pool(pool_name: str) -> JSONResponse:
             "ok": True,
             "source": "xuangubao",
             "pool": pool_name,
+            "date": date,
             "total": len(items),
             "items": items,
+            "empty": len(items) == 0,
         }
     )
 
@@ -2849,7 +2874,11 @@ def zt_limit_up() -> JSONResponse:
 
 @app.get("/api/zt/pool")
 def zt_xuangubao_pool(
-    pool: str = Query("limit_up", description="limit_up | limit_down | yesterday_limit_up | stock_chance | limit_up_broken"),
+    pool: str = Query(
+        "limit_up",
+        description="白名单 pool_name，见 /api/zt/pool 错误回显",
+    ),
+    date: str | None = Query(None, description="可选历史日 YYYY-MM-DD"),
 ) -> JSONResponse:
     """代理选股宝 flash-api 同系列 pool_name。"""
     key = (pool or "limit_up").strip().lower()
@@ -2862,7 +2891,13 @@ def zt_xuangubao_pool(
             },
             status_code=400,
         )
-    return _xuangubao_pool(key)
+    day = (date or "").strip() or None
+    if day and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        return JSONResponse(
+            {"ok": False, "error": "date 须为 YYYY-MM-DD", "error_code": "bad_date"},
+            status_code=400,
+        )
+    return _xuangubao_pool(key, date=day)
 
 
 def _xgb_yahoo_to_cn(symbol: str) -> str:
@@ -2896,32 +2931,46 @@ def _xgb_pct_to_percent(raw: Any) -> float | None:
     return v
 
 
+def _xgb_leader_items(block: Any, *, limit: int = 5) -> list[dict[str, Any]]:
+    """规范化 top_n / bottom_n 股票列表（百分数涨跌幅）。"""
+    items = block.get("items") if isinstance(block, dict) else None
+    if not isinstance(items, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for it in items[: max(0, limit)]:
+        if not isinstance(it, dict):
+            continue
+        sym = str(it.get("symbol") or "").strip()
+        if not sym:
+            continue
+        name = str(it.get("stock_chi_name") or "").strip()
+        pct = _xgb_pct_to_percent(it.get("change_percent"))
+        pure = re.sub(r"\D", "", sym.split(".")[0]) if sym else ""
+        out.append(
+            {
+                "symbol": sym,
+                "code": pure or None,
+                "name": name or None,
+                "change_percent": pct,
+            }
+        )
+    return out
+
+
 def _xgb_collect_named_stocks(row: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """从 top_n_stocks / bottom_n_stocks 收集 symbol → {name, change_percent}。"""
     out: dict[str, dict[str, Any]] = {}
     for key in ("top_n_stocks", "bottom_n_stocks"):
-        block = row.get(key)
-        items = block.get("items") if isinstance(block, dict) else None
-        if not isinstance(items, list):
-            continue
-        for it in items:
-            if not isinstance(it, dict):
-                continue
+        for it in _xgb_leader_items(row.get(key), limit=20):
             sym = str(it.get("symbol") or "").strip()
             if not sym:
                 continue
-            name = str(it.get("stock_chi_name") or "").strip()
-            pct = _xgb_pct_to_percent(it.get("change_percent"))
             cur = out.setdefault(sym, {})
+            name = it.get("name")
             if name and not cur.get("name"):
                 cur["name"] = name
-            if pct is not None and cur.get("change_percent") is None:
-                cur["change_percent"] = pct
-            if it.get("price_change") is not None and cur.get("price_change") is None:
-                try:
-                    cur["price_change"] = float(it.get("price_change"))
-                except (TypeError, ValueError):
-                    pass
+            if it.get("change_percent") is not None and cur.get("change_percent") is None:
+                cur["change_percent"] = it["change_percent"]
     return out
 
 
@@ -3105,6 +3154,7 @@ def zt_plate_stocks(
         price = None
         # 涨跌幅优先选股宝 tip（与题材页一致），本地缓存仅兜底
         chg = tip.get("change_percent")
+        chg_source: str | None = "xgb" if chg is not None else None
         if isinstance(q, dict):
             name = str(q.get("name") or "").strip()
             if q.get("price") is not None:
@@ -3115,6 +3165,7 @@ def zt_plate_stocks(
             if chg is None and q.get("changePercent") is not None:
                 try:
                     chg = float(q.get("changePercent"))
+                    chg_source = "local"
                 except (TypeError, ValueError):
                     pass
         if not name:
@@ -3139,6 +3190,7 @@ def zt_plate_stocks(
                 "name": name or None,
                 "price": price,
                 "change_percent": chg,
+                "change_percent_source": chg_source,
                 "core_flag": it.get("core_flag"),
                 "is_new": bool(it.get("is_new")),
                 "stock_desc": str(it.get("desc") or "").strip() or None,
@@ -3193,6 +3245,8 @@ def zt_plate_stocks(
             "create_name": plate_set.get("create_name") or None,
             "update_name": plate_set.get("update_name") or None,
             "industrial_chains": chains_out,
+            "top_leaders": _xgb_leader_items(stats.get("top_n_stocks"), limit=5),
+            "bottom_leaders": _xgb_leader_items(stats.get("bottom_n_stocks"), limit=5),
             "total": len(items),
             "items": items,
             "pct_unit": "percent",
@@ -3274,56 +3328,31 @@ def zt_plate_kline(
 
 
 # 选股宝池短缓存：跌停侧偶发 10s+ timed out，避免行情页 softReload 反复打穿
-_XGB_POOL_CACHE: dict[str, tuple[float, list[Any]]] = {}
-_XGB_POOL_CACHE_TTL_OK = 120.0
-_XGB_POOL_CACHE_TTL_EMPTY = 30.0
-_XGB_POOL_TIMEOUT = 4.0
-
-
-def _xuangubao_pool_items(pool_name: str) -> list[Any]:
-    now = time.time()
-    cached = _XGB_POOL_CACHE.get(pool_name)
-    if cached and cached[0] > now:
-        return list(cached[1])
-
-    url = f"{XUANGUBAO_POOL}?{urllib.parse.urlencode({'pool_name': pool_name})}"
+def _xuangubao_pool_items(pool_name: str, *, date: str | None = None) -> list[Any]:
+    """股池拉取：优先 web.xuangubao.pools（白名单+短缓存）。"""
     try:
+        from xuangubao.pools import fetch_pool_items
+
+        return fetch_pool_items(pool_name, date=date)
+    except ValueError:
+        raise
+    except Exception:
+        # 兼容旧路径兜底（无 date）
+        url = f"{XUANGUBAO_POOL}?{urllib.parse.urlencode({'pool_name': pool_name})}"
+        if date:
+            url += "&" + urllib.parse.urlencode({"date": date})
         raw = _http_get_text(
             url,
-            timeout=_XGB_POOL_TIMEOUT,
+            timeout=8.0,
             headers={
                 "User-Agent": "Mozilla/5.0 (compatible; mootdx-fupan/0.1)",
                 "Accept": "application/json",
                 "Referer": "https://xuangubao.cn/",
             },
         )
-    except (urllib.error.URLError, TimeoutError, OSError):
-        # 超时：若有过期缓存先顶用，否则空池（别把涨停原因列拖到默认 15s）
-        if cached:
-            return list(cached[1])
-        _XGB_POOL_CACHE[pool_name] = (now + _XGB_POOL_CACHE_TTL_EMPTY, [])
-        return []
-
-    payload = json.loads(raw)
-    if not isinstance(payload, dict):
-        raise ValueError(f"unexpected upstream payload for {pool_name}")
-    items = payload.get("data")
-    # 上游偶发 timed out：code=50000 且 data={}，按空池处理，避免拖垮整页原因列
-    if isinstance(items, list):
-        out = list(items)
-        _XGB_POOL_CACHE[pool_name] = (now + _XGB_POOL_CACHE_TTL_OK, out)
-        return out
-    code = payload.get("code")
-    msg = str(payload.get("message") or payload.get("msg") or "").strip()
-    if code in (50000, "50000") or "timed out" in msg.lower() or items == {}:
-        if cached:
-            return list(cached[1])
-        _XGB_POOL_CACHE[pool_name] = (now + _XGB_POOL_CACHE_TTL_EMPTY, [])
-        return []
-    raise ValueError(
-        f"unexpected upstream payload for {pool_name}"
-        + (f": {msg}" if msg else "")
-    )
+        payload = json.loads(raw)
+        items = payload.get("data") if isinstance(payload, dict) else None
+        return list(items) if isinstance(items, list) else []
 
 
 def _xgb_yahoo_symbol(symbol: str) -> str | None:
@@ -3507,6 +3536,83 @@ def _feedgen_stock_messages_fallback(
         "next_mark": "" if next_cursor is None else str(next_cursor),
         "total": len(messages),
     }
+
+
+@app.get("/api/zt/surge/plates")
+def zt_surge_plates() -> JSONResponse:
+    """选股宝盘中异动·题材催化。"""
+    try:
+        from xuangubao.surge import fetch_surge_plates
+
+        data = fetch_surge_plates()
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=502)
+    return JSONResponse(
+        {
+            "ok": True,
+            "source": "xuangubao",
+            "updatedAt": data.get("timestamp") or data.get("manual_updated_at"),
+            "items": data.get("items") or [],
+        }
+    )
+
+
+@app.get("/api/zt/surge/stocks")
+def zt_surge_stocks(
+    normal: int = Query(1, description="1=normal=true（上游无此参数时常空）"),
+) -> JSONResponse:
+    """选股宝盘中异动·个股（fields 行已规范化为对象，涨幅为百分数）。"""
+    try:
+        from xuangubao.surge import fetch_surge_stocks
+
+        data = fetch_surge_stocks(normal=bool(int(normal)))
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=502)
+    return JSONResponse(
+        {
+            "ok": True,
+            "source": "xuangubao",
+            "total": int(data.get("total") or 0),
+            "items": data.get("items") or [],
+        }
+    )
+
+
+@app.get("/api/zt/market-indicator")
+def zt_market_indicator(
+    fields: str | None = Query(
+        None,
+        description="逗号分隔白名单字段；默认涨跌家数/涨停炸板/温度",
+    ),
+    date: str | None = Query(None, description="可选 YYYY-MM-DD"),
+) -> JSONResponse:
+    """选股宝 market_indicator/line 情绪时序。"""
+    day = (date or "").strip() or None
+    if day and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        return JSONResponse(
+            {"ok": False, "error": "date 须为 YYYY-MM-DD", "error_code": "bad_date"},
+            status_code=400,
+        )
+    try:
+        from xuangubao.indicator import fetch_market_indicator
+
+        data = fetch_market_indicator(fields=fields, date=day)
+    except ValueError as e:
+        return JSONResponse(
+            {"ok": False, "error": str(e), "error_code": "bad_fields"},
+            status_code=400,
+        )
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=502)
+    return JSONResponse(
+        {
+            "ok": True,
+            "source": "xuangubao",
+            "fields": data.get("fields") or [],
+            "date": data.get("date"),
+            "points": data.get("points") or [],
+        }
+    )
 
 
 @app.get("/api/xgb/stocks/messages")

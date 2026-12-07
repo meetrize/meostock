@@ -270,7 +270,19 @@ export function Sidebar({ collapsed = false, onNavigate }: SidebarProps) {
   };
 
   const isNavActive = (item: NavItem): boolean => {
-    const poolPaths = ['/limit-up', '/limit-down', '/yesterday-limit-up'];
+    const poolPaths = [
+      '/limit-up',
+      '/limit-down',
+      '/yesterday-limit-up',
+      '/limit-up-broken',
+      '/xgb-surge',
+      '/continuous-limit-up',
+      '/almost-limit-up',
+      '/almost-limit-down',
+      '/near-inflow',
+      '/near-outflow',
+      '/new-stock',
+    ];
     if (item.path === '/') return location.pathname === '/';
     if (item.path === '/limit-up') {
       return poolPaths.some((p) => location.pathname === p || location.pathname.startsWith(p + '/'));

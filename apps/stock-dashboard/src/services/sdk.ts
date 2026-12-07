@@ -109,6 +109,7 @@ const DEFAULT_TTL = {
   blockTrade: 3600000, // 大宗交易 1h
   margin: 21600000, // 融资融券 6h
   marketSnapshot: 60000, // 全市场快照 60s（约 10+ 请求/次，Dashboard/Scanner/analysis 共享）
+  xgbSurge: 25000,
 };
 
 function normalizeSearchResult(item: SDKSearchResult): AppSearchResult {
@@ -1267,6 +1268,118 @@ export async function getXgbConceptSyncProgress(): Promise<BoardConceptSyncProgr
   const res = await fetch('/api/scheduler/xgb-concept/progress');
   const data = await res.json().catch(() => ({}));
   return (data || {}) as BoardConceptSyncProgress;
+}
+
+export type XgbSurgePlate = {
+  id: string;
+  name: string;
+  description: string;
+};
+
+export type XgbSurgeStock = {
+  symbol: string;
+  code: string;
+  name: string | null;
+  price: number | null;
+  changePercent: number | null;
+  description: string | null;
+  upLimit: boolean;
+  plates: Array<{ id: string; name: string; hot_spot?: unknown }>;
+};
+
+export async function getXgbSurgePlates(options?: { force?: boolean }): Promise<XgbSurgePlate[]> {
+  const key = getCacheKey('getXgbSurgePlates');
+  if (options?.force) cache.delete(key);
+  return withCache(key, DEFAULT_TTL.xgbSurge, async () => {
+    const res = await fetch('/api/zt/surge/plates', { cache: 'no-store' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.ok) throw new Error(data?.error || `surge plates ${res.status}`);
+    return (Array.isArray(data.items) ? data.items : []) as XgbSurgePlate[];
+  });
+}
+
+export async function getXgbSurgeStocks(options?: { force?: boolean }): Promise<XgbSurgeStock[]> {
+  const key = getCacheKey('getXgbSurgeStocks');
+  if (options?.force) cache.delete(key);
+  return withCache(key, DEFAULT_TTL.xgbSurge, async () => {
+    const res = await fetch('/api/zt/surge/stocks?normal=1', { cache: 'no-store' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.ok) throw new Error(data?.error || `surge stocks ${res.status}`);
+    return (Array.isArray(data.items) ? data.items : []) as XgbSurgeStock[];
+  });
+}
+
+export type XgbMarketIndicatorPoint = {
+  timestamp?: number;
+  rise_count?: number | null;
+  fall_count?: number | null;
+  limit_up_count?: number | null;
+  limit_down_count?: number | null;
+  limit_up_broken_count?: number | null;
+  limit_up_broken_ratio?: number | null;
+  market_temperature?: number | null;
+};
+
+export async function getXgbMarketIndicator(options?: {
+  force?: boolean;
+  date?: string;
+}): Promise<XgbMarketIndicatorPoint[]> {
+  const key = getCacheKey('getXgbMarketIndicator', options?.date || '');
+  if (options?.force) cache.delete(key);
+  return withCache(key, DEFAULT_TTL.xgbSurge, async () => {
+    const qs = options?.date ? `?date=${encodeURIComponent(options.date)}` : '';
+    const res = await fetch(`/api/zt/market-indicator${qs}`, { cache: 'no-store' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.ok) throw new Error(data?.error || `market-indicator ${res.status}`);
+    return (Array.isArray(data.points) ? data.points : []) as XgbMarketIndicatorPoint[];
+  });
+}
+
+export type XgbPoolItem = {
+  symbol?: string;
+  code?: string;
+  name?: string;
+  stock_chi_name?: string;
+  change_percent?: number;
+  [key: string]: unknown;
+};
+
+/** 选股宝白名单股池：`/api/zt/pool?pool=` */
+export async function getXgbPool(
+  pool: string,
+  options?: { force?: boolean; date?: string }
+): Promise<XgbPoolItem[]> {
+  const key = getCacheKey('getXgbPool', pool, options?.date || '');
+  if (options?.force) cache.delete(key);
+  return withCache(key, DEFAULT_TTL.xgbSurge, async () => {
+    const qs = new URLSearchParams({ pool });
+    if (options?.date) qs.set('date', options.date);
+    const res = await fetch(`/api/zt/pool?${qs}`, { cache: 'no-store' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.ok) throw new Error(data?.error || `xgb pool ${res.status}`);
+    return (Array.isArray(data.items) ? data.items : []) as XgbPoolItem[];
+  });
+}
+
+const THERMO_SOURCE_KEY = 'meostock.research.thermoSource';
+
+export type ResearchThermoSource = 'local' | 'xgb';
+
+export function getResearchThermoSource(): ResearchThermoSource {
+  try {
+    const v = localStorage.getItem(THERMO_SOURCE_KEY);
+    return v === 'xgb' ? 'xgb' : 'local';
+  } catch {
+    return 'local';
+  }
+}
+
+export function setResearchThermoSource(source: ResearchThermoSource): void {
+  try {
+    localStorage.setItem(THERMO_SOURCE_KEY, source);
+  } catch {
+    /* ignore */
+  }
 }
 
 export async function getBoardConceptsStats(): Promise<{

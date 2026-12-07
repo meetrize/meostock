@@ -5,6 +5,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Loading } from '@/components/common';
+import {
+  getResearchThermoSource,
+  getXgbMarketIndicator,
+  setResearchThermoSource,
+  type ResearchThermoSource,
+  type XgbMarketIndicatorPoint,
+} from '@/services/sdk';
 import styles from './Research.module.css';
 
 type HealthPayload = { ok?: boolean; version?: string; phase?: string };
@@ -147,6 +154,9 @@ function fmtPct(v?: number | null) {
 export function Research() {
   const [health, setHealth] = useState<HealthPayload | null>(null);
   const [thermo, setThermo] = useState<ThermoPayload | null>(null);
+  const [thermoSource, setThermoSource] = useState<ResearchThermoSource>(() =>
+    getResearchThermoSource()
+  );
   const [themes, setThemes] = useState<ThemesPayload | null>(null);
   const [risk, setRisk] = useState<RiskPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -193,13 +203,54 @@ export function Research() {
     disclaimer?: string;
   } | null>(null);
 
+  const mapXgbThermo = useCallback((points: XgbMarketIndicatorPoint[]): ThermoPayload => {
+    const last = points.length ? points[points.length - 1] : null;
+    const ratio =
+      last?.limit_up_broken_ratio != null && Number.isFinite(Number(last.limit_up_broken_ratio))
+        ? `${(Number(last.limit_up_broken_ratio) * 100).toFixed(1)}%`
+        : '—';
+    return {
+      ok: true,
+      temperature:
+        last?.market_temperature != null && Number.isFinite(Number(last.market_temperature))
+          ? Number(Number(last.market_temperature).toFixed(1))
+          : null,
+      stage: 'xgb',
+      stage_def: '选股宝盘中情绪（market_indicator 最新点）',
+      breadth: {
+        rise: last?.rise_count ?? undefined,
+        fall: last?.fall_count ?? undefined,
+        limit_up: last?.limit_up_count ?? undefined,
+        limit_down: last?.limit_down_count ?? undefined,
+      },
+      factors: [
+        {
+          id: 'xgb_broken',
+          name: '炸板',
+          detail: `${last?.limit_up_broken_count ?? '—'} · 率 ${ratio}`,
+        },
+        {
+          id: 'xgb_temp',
+          name: '温度',
+          detail: String(last?.market_temperature ?? '—'),
+        },
+      ],
+      northbound_note: '北向等因子未映射',
+      disclaimer: '选股宝情绪源；非本站规则温度计',
+    };
+  }, []);
+
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
+      const thermoPromise =
+        thermoSource === 'xgb'
+          ? getXgbMarketIndicator({ force: true }).then(mapXgbThermo)
+          : fetch('/api/research/market-thermometer').then((res) => res.json());
       const [h, t, th, r, rv, bh] = await Promise.all([
         fetch('/api/research/health').then((res) => res.json()),
-        fetch('/api/research/market-thermometer').then((res) => res.json()),
+        thermoPromise,
         fetch('/api/research/themes/leaders?limit=10').then((res) => res.json()),
         fetch('/api/research/portfolio/risk').then((res) => res.json()),
         fetch('/api/research/review/report').then((res) => res.json()),
@@ -217,7 +268,7 @@ export function Research() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [mapXgbThermo, thermoSource]);
 
   useEffect(() => {
     void refresh();
@@ -440,10 +491,36 @@ export function Research() {
         <section className={styles.panel}>
           <div className={styles.panelHead}>
             <h2 className={styles.panelTitle}>大盘温度</h2>
-            <span className={styles.badge}>
-              {STAGE_LABEL[thermo.stage || ''] || thermo.stage || '—'} ·{' '}
-              {thermo.temperature != null ? `${thermo.temperature}` : '—'}
-            </span>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <div className={styles.sourceToggle} role="group" aria-label="温度数据源">
+                <button
+                  type="button"
+                  className={thermoSource === 'local' ? styles.active : undefined}
+                  onClick={() => {
+                    setResearchThermoSource('local');
+                    setThermoSource('local');
+                  }}
+                >
+                  本机
+                </button>
+                <button
+                  type="button"
+                  className={thermoSource === 'xgb' ? styles.active : undefined}
+                  onClick={() => {
+                    setResearchThermoSource('xgb');
+                    setThermoSource('xgb');
+                  }}
+                >
+                  选股宝
+                </button>
+              </div>
+              <span className={styles.badge}>
+                {STAGE_LABEL[thermo.stage || ''] ||
+                  (thermo.stage === 'xgb' ? '选股宝' : thermo.stage) ||
+                  '—'}{' '}
+                · {thermo.temperature != null ? `${thermo.temperature}` : '—'}
+              </span>
+            </div>
           </div>
           <p className={styles.panelHint}>{thermo.stage_def}</p>
           <div className={styles.regimeBar}>

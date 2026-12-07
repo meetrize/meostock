@@ -40,6 +40,9 @@ const XgbPool = lazy(() =>
 const XgbPlate = lazy(() =>
   import('@/pages/XgbPool').then((mod) => ({ default: mod.XgbPlate }))
 );
+const XgbSurge = lazy(() =>
+  import('@/pages/XgbSurge').then((mod) => ({ default: mod.XgbSurge }))
+);
 const ZtHistory = lazy(() =>
   import('@/pages/ZtHistory').then((mod) => ({ default: mod.ZtHistory }))
 );
@@ -166,6 +169,38 @@ const browserRouter = createBrowserRouter(
         {
           path: 'yesterday-limit-up',
           element: withSuspense(<XgbPool />),
+        },
+        {
+          path: 'limit-up-broken',
+          element: withSuspense(<XgbPool />),
+        },
+        {
+          path: 'continuous-limit-up',
+          element: withSuspense(<XgbPool />),
+        },
+        {
+          path: 'almost-limit-up',
+          element: withSuspense(<XgbPool />),
+        },
+        {
+          path: 'almost-limit-down',
+          element: withSuspense(<XgbPool />),
+        },
+        {
+          path: 'near-inflow',
+          element: withSuspense(<XgbPool />),
+        },
+        {
+          path: 'near-outflow',
+          element: withSuspense(<XgbPool />),
+        },
+        {
+          path: 'new-stock',
+          element: withSuspense(<XgbPool />),
+        },
+        {
+          path: 'xgb-surge',
+          element: withSuspense(<XgbSurge />),
         },
         {
           path: 'plate/:plateId',

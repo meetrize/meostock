@@ -24,6 +24,7 @@ import {
   getConceptConstituents,
   getIndustryConstituents,
   getStockChanges,
+  getXgbPool,
   getZTPool,
 } from '@/services/sdk';
 import { normalizeStockCode, parseStockCode } from '@/utils/format';
@@ -123,6 +124,8 @@ export function Scanner() {
   const [rankingField, setRankingField] = useState<RankingField>('amount');
   const [poolTopN, setPoolTopN] = useState(20);
   const [ztPoolType, setZtPoolType] = useState<ZTPoolType>('strong');
+  /** 炸板池数据源：默认 stock-sdk，可选选股宝 */
+  const [brokenPoolSource, setBrokenPoolSource] = useState<'sdk' | 'xgb'>('sdk');
   const [stockChangeType, setStockChangeType] =
     useState<StockChangeType>('rocket_launch');
   const [isScanning, setIsScanning] = useState(false);
@@ -226,6 +229,23 @@ export function Scanner() {
   }, []);
 
   const resolveZTPoolSource = useCallback(async (): Promise<ScannerStockPoolItem[]> => {
+    if (ztPoolType === 'broken' && brokenPoolSource === 'xgb') {
+      const items = await getXgbPool('limit_up_broken', { force: true });
+      return items.slice(0, poolTopN).map((item) => {
+        const raw = String(item.symbol || item.code || '');
+        // 选股宝多为 600325.SS / 000001.SZ
+        const yahoo = raw.match(/^(\d{6})\.(SS|SH|SZ|BJ)$/i);
+        const routeCode = yahoo
+          ? `${yahoo[2].toUpperCase() === 'SZ' ? 'sz' : yahoo[2].toUpperCase() === 'BJ' ? 'bj' : 'sh'}${yahoo[1]}`
+          : normalizeStockCode(raw);
+        const name = String(item.stock_chi_name || item.name || '').trim() || raw;
+        return {
+          code: parseStockCode(routeCode).symbol || yahoo?.[1] || raw,
+          routeCode,
+          name,
+        };
+      });
+    }
     const items = await getZTPool(ztPoolType);
     return items.slice(0, poolTopN).map((item) => {
       const routeCode = normalizeStockCode(item.code);
@@ -235,7 +255,7 @@ export function Scanner() {
         name: item.name,
       };
     });
-  }, [poolTopN, ztPoolType]);
+  }, [brokenPoolSource, poolTopN, ztPoolType]);
 
   const resolveStockChangePool = useCallback(async (): Promise<ScannerStockPoolItem[]> => {
     const items = await getStockChanges(stockChangeType);
@@ -488,6 +508,17 @@ export function Scanner() {
                     onChange={(key) => setZtPoolType(key as ZTPoolType)}
                     size="sm"
                   />
+                  {ztPoolType === 'broken' ? (
+                    <Tabs
+                      items={[
+                        { key: 'sdk', label: '东财/SDK' },
+                        { key: 'xgb', label: '选股宝炸板' },
+                      ]}
+                      activeKey={brokenPoolSource}
+                      onChange={(key) => setBrokenPoolSource(key as 'sdk' | 'xgb')}
+                      size="sm"
+                    />
+                  ) : null}
                   <div className={styles.topNGroup}>
                     {TOP_N_OPTIONS.map((value) => (
                       <button
@@ -499,7 +530,11 @@ export function Scanner() {
                       </button>
                     ))}
                   </div>
-                  <p className={styles.helperText}>来源于 stock-sdk v2 涨停池/强势股动态股票池</p>
+                  <p className={styles.helperText}>
+                    {ztPoolType === 'broken' && brokenPoolSource === 'xgb'
+                      ? '炸板池来自选股宝 limit_up_broken'
+                      : '来源于 stock-sdk v2 涨停池/强势股动态股票池'}
+                  </p>
                 </div>
               )}
 

@@ -474,7 +474,7 @@
     <div id="root"><div class="empty">加载中…</div></div>
     <p class="note">
       字段说明见 <code>docs/xuangubao-limit-up-pool-api.md</code>。
-      同系列：<code>/limit-up</code> · <code>/limit-down</code> · <code>/yesterday-limit-up</code>。
+      同系列：<code>/limit-up</code> · <code>/limit-down</code> · <code>/yesterday-limit-up</code> · <code>/limit-up-broken</code>。
       悬停名称/代码可看新浪分时与日K；点击名称打开 K 线；「多面板」按当前排序开 3×3；历史模式下点名称看涨跌停履历；「涨因」打开 <code>/zt/{code}</code>。
     </p>
   </div>
@@ -509,11 +509,60 @@
         defaultSort: 'timeline', reasonLabel: '涨停原因',
         countLabel: '昨涨停', boardLabel: '连板',
       },
+      limit_up_broken: {
+        id: 'limit_up_broken', title: '炸板', short: '炸板', path: '/limit-up-broken',
+        dash: '/dashboard/limit-up-broken', mode: 'up',
+        defaultSort: 'break_limit_up_times', reasonLabel: '涨停原因',
+        countLabel: '炸板', boardLabel: '连板',
+      },
+      continuous_limit_up: {
+        id: 'continuous_limit_up', title: '连板', short: '连板', path: '/continuous-limit-up',
+        dash: '/dashboard/continuous-limit-up', mode: 'up',
+        defaultSort: 'limit_up_days', reasonLabel: '涨停原因',
+        countLabel: '连板', boardLabel: '连板',
+      },
+      almost_limit_up: {
+        id: 'almost_limit_up', title: '接近涨停', short: '近涨停', path: '/almost-limit-up',
+        dash: '/dashboard/almost-limit-up', mode: 'up',
+        defaultSort: 'change_percent', reasonLabel: '涨停原因',
+        countLabel: '近涨停', boardLabel: '连板',
+      },
+      almost_limit_down: {
+        id: 'almost_limit_down', title: '接近跌停', short: '近跌停', path: '/almost-limit-down',
+        dash: '/dashboard/almost-limit-down', mode: 'down',
+        defaultSort: 'change_percent', reasonLabel: '原因',
+        countLabel: '近跌停', boardLabel: '连跌',
+      },
+      near_amount_inflow: {
+        id: 'near_amount_inflow', title: '资金流入', short: '流入', path: '/near-inflow',
+        dash: '/dashboard/near-inflow', mode: 'up',
+        defaultSort: 'change_percent', reasonLabel: '涨停原因',
+        countLabel: '流入', boardLabel: '连板',
+      },
+      near_amount_outflow: {
+        id: 'near_amount_outflow', title: '资金流出', short: '流出', path: '/near-outflow',
+        dash: '/dashboard/near-outflow', mode: 'up',
+        defaultSort: 'change_percent', reasonLabel: '涨停原因',
+        countLabel: '流出', boardLabel: '连板',
+      },
+      new_stock: {
+        id: 'new_stock', title: '新股', short: '新股', path: '/new-stock',
+        dash: '/dashboard/new-stock', mode: 'up',
+        defaultSort: 'change_percent', reasonLabel: '涨停原因',
+        countLabel: '新股', boardLabel: '连板',
+      },
     };
     const PATH_TO_POOL = {
       '/limit-up': 'limit_up',
       '/limit-down': 'limit_down',
       '/yesterday-limit-up': 'yesterday_limit_up',
+      '/limit-up-broken': 'limit_up_broken',
+      '/continuous-limit-up': 'continuous_limit_up',
+      '/almost-limit-up': 'almost_limit_up',
+      '/almost-limit-down': 'almost_limit_down',
+      '/near-inflow': 'near_amount_inflow',
+      '/near-outflow': 'near_amount_outflow',
+      '/new-stock': 'new_stock',
       '/xgb-pool': 'limit_up',
     };
 
@@ -1274,12 +1323,20 @@
         render: (it) => esc(fmtTime(it.last_limit_down)),
       },
       {
-        id: 'first_break_limit_up', label: '首次开板', def: false,
+        id: 'break_limit_up_times', label: '开板次数',
+        def: poolId === 'limit_up_broken',
+        sortType: 'num', getSort: (it) => Number(it.break_limit_up_times) || 0,
+        render: (it) => esc(String(it.break_limit_up_times || 0)),
+      },
+      {
+        id: 'first_break_limit_up', label: '首次开板',
+        def: poolId === 'limit_up_broken',
         sortType: 'time', getSort: (it) => numOrNeg(it.first_break_limit_up),
         render: (it) => esc(fmtTime(it.first_break_limit_up)),
       },
       {
-        id: 'last_break_limit_up', label: '末次开板', def: false,
+        id: 'last_break_limit_up', label: '末次开板',
+        def: poolId === 'limit_up_broken',
         sortType: 'time', getSort: (it) => numOrNeg(it.last_break_limit_up),
         render: (it) => esc(fmtTime(it.last_break_limit_up)),
       },
