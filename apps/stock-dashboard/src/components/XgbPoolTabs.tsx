@@ -1,5 +1,10 @@
 /**
  * 涨停相关页顶部标签 + 更多池
+ *
+ * 「更多池」仅保留上游可区分 / 本站可派生的池：
+ * - 连板：涨停池 limit_up_days≥2（本站派生）
+ * - 新股：选股宝 new_stock
+ * 接近涨跌停 / 资金进出等 pool_name 实测 ≡ limit_up，已下线入口。
  */
 
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
@@ -17,10 +22,6 @@ const TABS = [
 
 export const MORE_POOLS = [
   { to: '/continuous-limit-up', label: '连板', pool: 'continuous_limit_up' },
-  { to: '/almost-limit-up', label: '接近涨停', pool: 'almost_limit_up' },
-  { to: '/almost-limit-down', label: '接近跌停', pool: 'almost_limit_down' },
-  { to: '/near-inflow', label: '资金流入', pool: 'near_amount_inflow' },
-  { to: '/near-outflow', label: '资金流出', pool: 'near_amount_outflow' },
   { to: '/new-stock', label: '新股', pool: 'new_stock' },
 ] as const;
 

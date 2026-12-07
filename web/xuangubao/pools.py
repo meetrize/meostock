@@ -1,4 +1,8 @@
-"""股池 pool/detail 白名单与短缓存。"""
+"""股池 pool/detail 白名单与短缓存。
+
+注意：上游对未知 `pool_name` 也会 HTTP 200 并返回与 `limit_up` 相同集合，
+因此白名单只保留已用集合哈希验证过的真实池；「连板」为本站派生视图。
+"""
 
 from __future__ import annotations
 
@@ -10,27 +14,55 @@ from .client import flash_get
 
 _log = logging.getLogger("xuangubao.pools")
 
-# 产品化白名单：禁止透传任意 pool_name（上游对未知名也可能返回列表）
-POOL_NAMES = frozenset(
+# 上游真实可用（成分集合与 limit_up 可区分）
+UPSTREAM_POOL_NAMES = frozenset(
     {
         "limit_up",
         "limit_down",
         "yesterday_limit_up",
-        "stock_chance",
         "limit_up_broken",
-        "continuous_limit_up",
-        "almost_limit_up",
-        "almost_limit_down",
-        "near_amount_inflow",
-        "near_amount_outflow",
         "new_stock",
+        # 与 limit_up 集合相同，保留兼容旧调用，产品入口已隐藏
+        "stock_chance",
     }
 )
+
+# 本站派生：不直打上游同名（上游 continuous_limit_up ≡ limit_up）
+DERIVED_POOL_NAMES = frozenset({"continuous_limit_up"})
+
+POOL_NAMES = UPSTREAM_POOL_NAMES | DERIVED_POOL_NAMES
+
+POOL_NOTES: dict[str, str] = {
+    "continuous_limit_up": "本站派生：涨停池中 limit_up_days≥2（上游无独立连板池）",
+    "new_stock": "选股宝 new_stock 池",
+    "limit_up_broken": "选股宝炸板池",
+}
 
 _CACHE: dict[str, tuple[float, list[Any]]] = {}
 _TTL_OK = 45.0
 _TTL_EMPTY = 20.0
 _TIMEOUT = 8.0
+
+
+def _filter_continuous(items: list[Any]) -> list[Any]:
+    out: list[Any] = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        try:
+            days = int(it.get("limit_up_days") or 0)
+        except (TypeError, ValueError):
+            days = 0
+        if days >= 2:
+            out.append(it)
+    out.sort(
+        key=lambda x: (
+            -int(x.get("limit_up_days") or 0)
+            if isinstance(x, dict)
+            else 0
+        )
+    )
+    return out
 
 
 def fetch_pool_items(
@@ -48,7 +80,8 @@ def fetch_pool_items(
     if cached and cached[0] > now:
         return list(cached[1])
 
-    params: dict[str, Any] = {"pool_name": key}
+    upstream_key = "limit_up" if key in DERIVED_POOL_NAMES else key
+    params: dict[str, Any] = {"pool_name": upstream_key}
     if date:
         params["date"] = date
 
@@ -67,6 +100,8 @@ def fetch_pool_items(
     items = payload.get("data")
     if isinstance(items, list):
         out = list(items)
+        if key == "continuous_limit_up":
+            out = _filter_continuous(out)
         _CACHE[cache_key] = (now + _TTL_OK, out)
         return out
 

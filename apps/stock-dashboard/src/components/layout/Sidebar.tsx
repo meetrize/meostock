@@ -277,10 +277,6 @@ export function Sidebar({ collapsed = false, onNavigate }: SidebarProps) {
       '/limit-up-broken',
       '/xgb-surge',
       '/continuous-limit-up',
-      '/almost-limit-up',
-      '/almost-limit-down',
-      '/near-inflow',
-      '/near-outflow',
       '/new-stock',
     ];
     if (item.path === '/') return location.pathname === '/';

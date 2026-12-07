@@ -51,26 +51,15 @@
 | `limit_down` | 当前跌停 | 32 |
 | `yesterday_limit_up` | 昨日涨停 | 39 |
 | `limit_up_broken` | 炸板（曾涨停后打开） | 21 |
-| `stock_chance` | 机会池（成分与涨停池不同） | 53 |
+| `stock_chance` | 机会池（复验与 `limit_up` 集合相同，入口已隐藏） | — |
 | `new_stock` | 新股相关 | 1 |
 
-**同 path 另测可用（成分与涨停池不同，命名自字面推断）：**
+**伪独立池（2026-12-07 复验：成分 ≡ `limit_up`，含乱名）：**  
+`almost_limit_*`、`near_amount_*`、上游直打 `continuous_limit_up`、`st_risk`、`strong`/`weak`、`turnover`、`huge_volume`、`abnormal*`、`yidong`、任意未知名。
 
-| `pool_name` | 推断用途 |
-|-------------|---------|
-| `near_amount_inflow` | 近端资金流入相关排序池 |
-| `near_amount_outflow` | 近端资金流出相关排序池 |
-| `continuous_limit_up` | 连板 / 持续涨停倾向（样本多含多板） |
-| `almost_limit_up` | 接近涨停 |
-| `almost_limit_down` | 接近跌停 |
-| `st_risk` | ST / 风险相关 |
-| `strong` / `weak` | 强弱池 |
-| `turnover` | 换手相关 |
-| `huge_volume` | 放量相关 |
-| `abnormal_amount` / `abnormal` | 异动金额 / 异动 |
-| `yidong` | 异动（命名直译） |
+**本站派生：** `continuous_limit_up` = 拉 `limit_up` 后筛 `limit_up_days≥2`（勿直信上游同名）。
 
-**注意：** 任意未知 `pool_name`（如 `foo_bar_not_exist`）也可能返回一串列表（HTTP 200），**不会报错**。接入时务必用已知池名，并用成分哈希校验是否真是目标池。
+**注意：** 任意未知 `pool_name`（如 `foo_bar_not_exist`）也会 HTTP 200 并返回与当日 `limit_up` **同一集合**，**不会报错**。接入时务必用集合对比验证；本站白名单已剔除伪独立池。
 
 单条字段含：`symbol`、`stock_chi_name`、`price`、`change_percent`、`limit_up_days`、`surge_reason`、封单/开板时间线等（详见涨停池细文档）。
 
@@ -269,3 +258,4 @@ https://flash-api.xuangubao.cn/api/market_indicator/line?fields=rise_count,fall_
 | 2026-11-23 | 初版涨停池、个股消息流分文档 |
 | 2026-12-07 | 汇总目录；确认 `surge_stock`、`market_indicator`、扩展 `pool_name`；记录快讯类不可用状态 |
 | 2026-12-07 | M1–M4 落地：异动/情绪/扩展池/题材领跌资讯代理已接入 |
+| 2026-12-07 | 纠偏：接近涨跌停/资金等 pool_name ≡ limit_up；连板改为本站派生；更多池仅留连板+新股 |

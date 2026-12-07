@@ -2657,10 +2657,6 @@ except Exception:  # noqa: BLE001
             "stock_chance",
             "limit_up_broken",
             "continuous_limit_up",
-            "almost_limit_up",
-            "almost_limit_down",
-            "near_amount_inflow",
-            "near_amount_outflow",
             "new_stock",
         }
     )
@@ -2680,20 +2676,12 @@ _NO_CACHE_HTML = {
 @app.get("/limit-up-broken/", response_model=None)
 @app.get("/continuous-limit-up", response_model=None)
 @app.get("/continuous-limit-up/", response_model=None)
-@app.get("/almost-limit-up", response_model=None)
-@app.get("/almost-limit-up/", response_model=None)
-@app.get("/almost-limit-down", response_model=None)
-@app.get("/almost-limit-down/", response_model=None)
-@app.get("/near-inflow", response_model=None)
-@app.get("/near-inflow/", response_model=None)
-@app.get("/near-outflow", response_model=None)
-@app.get("/near-outflow/", response_model=None)
 @app.get("/new-stock", response_model=None)
 @app.get("/new-stock/", response_model=None)
 @app.get("/xgb-pool", response_model=None)
 @app.get("/xgb-pool/", response_model=None)
 def xgb_pool_page() -> FileResponse:
-    """选股宝同系列池页（涨停/跌停/昨涨停/炸板/扩展池等），按概念分组表格。"""
+    """选股宝同系列池页（涨停/跌停/昨涨停/炸板/连板派生/新股），按概念分组表格。"""
     # 避免局域网浏览器强缓存旧脚本（缺 nav 翻页）
     return FileResponse(_XGB_POOL_PAGE, headers=dict(_NO_CACHE_HTML))
 
@@ -2853,17 +2841,26 @@ def _xuangubao_pool(pool_name: str, *, date: str | None = None) -> JSONResponse:
         items = _xuangubao_pool_items(pool_name, date=date)
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, ValueError) as e:
         return JSONResponse({"ok": False, "error": str(e), "pool": pool_name}, status_code=502)
-    return JSONResponse(
-        {
-            "ok": True,
-            "source": "xuangubao",
-            "pool": pool_name,
-            "date": date,
-            "total": len(items),
-            "items": items,
-            "empty": len(items) == 0,
-        }
-    )
+    note = None
+    try:
+        from xuangubao.pools import POOL_NOTES
+
+        note = POOL_NOTES.get(pool_name)
+    except Exception:  # noqa: BLE001
+        note = None
+    payload: dict[str, Any] = {
+        "ok": True,
+        "source": "xuangubao",
+        "pool": pool_name,
+        "date": date,
+        "total": len(items),
+        "items": items,
+        "empty": len(items) == 0,
+    }
+    if note:
+        payload["note"] = note
+        payload["derived"] = pool_name == "continuous_limit_up"
+    return JSONResponse(payload)
 
 
 @app.get("/api/zt/limit-up")

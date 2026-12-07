@@ -179,22 +179,6 @@ const browserRouter = createBrowserRouter(
           element: withSuspense(<XgbPool />),
         },
         {
-          path: 'almost-limit-up',
-          element: withSuspense(<XgbPool />),
-        },
-        {
-          path: 'almost-limit-down',
-          element: withSuspense(<XgbPool />),
-        },
-        {
-          path: 'near-inflow',
-          element: withSuspense(<XgbPool />),
-        },
-        {
-          path: 'near-outflow',
-          element: withSuspense(<XgbPool />),
-        },
-        {
           path: 'new-stock',
           element: withSuspense(<XgbPool />),
         },

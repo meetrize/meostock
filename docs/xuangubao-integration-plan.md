@@ -15,7 +15,7 @@
 | `pool/detail` · `yesterday_limit_up` | 同上 | 昨天涨停页 | ✅ 完整 |
 | `pool/detail` · `limit_up_broken` | `/api/zt/pool` | 炸板 Tab / `/limit-up-broken`；Scanner 仍可走其它源 | ✅ |
 | `pool/detail` · `stock_chance` | **代理白名单已开** | **已明确不做页**（与涨停高度重合） | ⏸️ 有意不做 |
-| `pool/detail` · 扩展池（连板/资金/接近涨跌停/新股） | 白名单已开 | Tabs「更多池」+ 各静态路由 | ✅ |
+| `pool/detail` · 扩展池 | 真实池：`new_stock`；连板为本站派生；接近/资金等伪池已下线 | Tabs「更多池」仅连板+新股 | ✅ 已纠偏 |
 | `pool/limit_up` 短路径 | 未用（等价 detail） | — | 可选 |
 | `plate/rank` | 同步任务内调 | Boards「同步选股宝」 | ✅ |
 | `plate/data` | `/api/zt/plate-data` + list live enrich | Boards 选股宝卡、涨停池概念分组 tip、题材页概况 | ✅ 主路径完整 |

@@ -520,30 +520,7 @@
         dash: '/dashboard/continuous-limit-up', mode: 'up',
         defaultSort: 'limit_up_days', reasonLabel: '涨停原因',
         countLabel: '连板', boardLabel: '连板',
-      },
-      almost_limit_up: {
-        id: 'almost_limit_up', title: '接近涨停', short: '近涨停', path: '/almost-limit-up',
-        dash: '/dashboard/almost-limit-up', mode: 'up',
-        defaultSort: 'change_percent', reasonLabel: '涨停原因',
-        countLabel: '近涨停', boardLabel: '连板',
-      },
-      almost_limit_down: {
-        id: 'almost_limit_down', title: '接近跌停', short: '近跌停', path: '/almost-limit-down',
-        dash: '/dashboard/almost-limit-down', mode: 'down',
-        defaultSort: 'change_percent', reasonLabel: '原因',
-        countLabel: '近跌停', boardLabel: '连跌',
-      },
-      near_amount_inflow: {
-        id: 'near_amount_inflow', title: '资金流入', short: '流入', path: '/near-inflow',
-        dash: '/dashboard/near-inflow', mode: 'up',
-        defaultSort: 'change_percent', reasonLabel: '涨停原因',
-        countLabel: '流入', boardLabel: '连板',
-      },
-      near_amount_outflow: {
-        id: 'near_amount_outflow', title: '资金流出', short: '流出', path: '/near-outflow',
-        dash: '/dashboard/near-outflow', mode: 'up',
-        defaultSort: 'change_percent', reasonLabel: '涨停原因',
-        countLabel: '流出', boardLabel: '连板',
+        note: '本站派生：涨停池中连板天数≥2（上游无独立连板池）',
       },
       new_stock: {
         id: 'new_stock', title: '新股', short: '新股', path: '/new-stock',
@@ -558,10 +535,6 @@
       '/yesterday-limit-up': 'yesterday_limit_up',
       '/limit-up-broken': 'limit_up_broken',
       '/continuous-limit-up': 'continuous_limit_up',
-      '/almost-limit-up': 'almost_limit_up',
-      '/almost-limit-down': 'almost_limit_down',
-      '/near-inflow': 'near_amount_inflow',
-      '/near-outflow': 'near_amount_outflow',
       '/new-stock': 'new_stock',
       '/xgb-pool': 'limit_up',
     };
@@ -633,7 +606,9 @@
       (historyMode ? '历史' + historyDate + ' · ' : '') + pool.title;
     document.getElementById('pageSub').innerHTML = historyMode
       ? '历史快照 <code>/api/zt/history/day?date=' + historyDate + '&amp;pool=' + pool.id + '</code>。'
-      : '数据源 <code>/api/zt/pool?pool=' + pool.id + '</code>。按<strong>概念分组</strong>；表头排序（升序→降序→取消）；拖动表头改列序。';
+      : '数据源 <code>/api/zt/pool?pool=' + pool.id + '</code>' +
+        (pool.note ? ' · ' + pool.note : '') +
+        '。按<strong>概念分组</strong>；表头排序（升序→降序→取消）；拖动表头改列序。';
     document.getElementById('poolNav').innerHTML = Object.values(POOL_META).map((p) =>
       '<a class="pill' + (p.id === poolId ? ' active' : '') + '" href="' + p.path +
         (historyMode ? '?date=' + historyDate : '') + '">' + p.title + '</a>'
