@@ -77,12 +77,27 @@
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
     }
     .chart-card .hint { color: var(--muted); font-weight: 400; font-size: 11px; }
+    .chart-toolbar {
+      display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+      margin: 0 0 8px;
+    }
+    .chart-toolbar .ma-btn {
+      height: 26px; padding: 0 9px; border-radius: 5px;
+      border: 1px solid var(--line); background: var(--panel);
+      color: var(--muted); cursor: pointer; font-size: 11px;
+    }
+    .chart-toolbar .ma-btn.active {
+      border-color: var(--blue); color: var(--blue); background: #eef6fc; font-weight: 600;
+    }
+    .chart-toolbar .tip { color: var(--muted); font-size: 11px; margin-left: 4px; }
     #klineBox {
-      width: 100%; height: 220px; position: relative;
+      width: 100%; height: 360px; position: relative;
       background: #fafbfc; border-radius: 6px; overflow: hidden;
     }
-    #klineBox svg { width: 100%; height: 100%; display: block; }
-    #klineEmpty { color: var(--muted); padding: 24px 8px; }
+    #klineEmpty {
+      color: var(--muted); padding: 24px 8px;
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    }
     .panel {
       background: var(--panel); border: 1px solid var(--line);
       border-radius: 8px; overflow: hidden;
@@ -143,6 +158,14 @@
         <span>概念指数日线</span>
         <span class="hint" id="klineHint">选股宝 index_history</span>
       </h3>
+      <div class="chart-toolbar" id="klineToolbar">
+        <button type="button" class="ma-btn active" data-ma="5">MA5</button>
+        <button type="button" class="ma-btn active" data-ma="10">MA10</button>
+        <button type="button" class="ma-btn active" data-ma="20">MA20</button>
+        <button type="button" class="ma-btn" data-ma="60">MA60</button>
+        <button type="button" class="ma-btn" id="btnResetZoom" title="复位视野">复位</button>
+        <span class="tip">滚轮缩放 · 拖动平移 · 十字光标看 OHLC</span>
+      </div>
       <div id="klineBox"><div id="klineEmpty">加载日线中…</div></div>
     </div>
     <div class="panel">
@@ -154,6 +177,7 @@
     </p>
   </div>
 
+  <script src="/static/klinecharts.min.js"></script>
   <script>
     const params = new URLSearchParams(location.search);
     if (params.get('embed') === '1') document.body.classList.add('embed');
@@ -170,6 +194,8 @@
     let bars = [];
     let sortKey = 'change_percent';
     let sortDir = 'desc';
+    let klineChart = null;
+    let maEnabled = new Set([5, 10, 20]);
 
     function esc(s) {
       return String(s ?? '')
@@ -340,86 +366,169 @@
         '</table>';
     }
 
+    function disposeKlineChart() {
+      if (!klineChart) return;
+      try {
+        if (typeof klinecharts !== 'undefined' && klinecharts.dispose) {
+          klinecharts.dispose(klineChart);
+        } else if (typeof klineChart.dispose === 'function') {
+          klineChart.dispose();
+        }
+      } catch (_) { /* ignore */ }
+      klineChart = null;
+    }
+
+    function toMs(ts) {
+      const n = Number(ts);
+      if (!Number.isFinite(n) || n <= 0) return 0;
+      return n < 1e12 ? n * 1000 : n;
+    }
+
+    function barsForChart() {
+      return bars.map((b) => {
+        const close = Number(b.close);
+        return {
+          timestamp: toMs(b.timestamp),
+          open: Number(b.open ?? close),
+          high: Number(b.high ?? close),
+          low: Number(b.low ?? close),
+          close: close,
+          volume: Number(b.volume || 0),
+        };
+      }).filter((b) => b.timestamp > 0 && Number.isFinite(b.close));
+    }
+
+    function activeMaParams() {
+      return [5, 10, 20, 60].filter((n) => maEnabled.has(n));
+    }
+
+    function syncMaIndicator() {
+      if (!klineChart) return;
+      const params = activeMaParams();
+      const list = (typeof klineChart.getIndicators === 'function' ? klineChart.getIndicators() : []) || [];
+      const hasMa = list.some((ind) => ind && ind.name === 'MA');
+      if (!params.length) {
+        if (hasMa) {
+          try { klineChart.removeIndicator({ paneId: 'candle_pane', name: 'MA' }); } catch (_) {}
+          try { klineChart.removeIndicator({ name: 'MA' }); } catch (_) {}
+        }
+        return;
+      }
+      if (!hasMa) {
+        try {
+          klineChart.createIndicator({ name: 'MA', calcParams: params, paneId: 'candle_pane' }, true);
+        } catch (_) {
+          try { klineChart.createIndicator('MA', true, { id: 'candle_pane', calcParams: params }); } catch (__) {}
+        }
+        return;
+      }
+      list.forEach((ind) => {
+        if (ind && ind.name === 'MA') {
+          try {
+            klineChart.overrideIndicator({ id: ind.id, calcParams: [...params] });
+          } catch (_) {
+            try { klineChart.overrideIndicator({ name: 'MA', calcParams: [...params] }); } catch (__) {}
+          }
+        }
+      });
+    }
+
+    function syncMaButtons() {
+      document.querySelectorAll('#klineToolbar .ma-btn[data-ma]').forEach((btn) => {
+        const n = Number(btn.getAttribute('data-ma'));
+        btn.classList.toggle('active', maEnabled.has(n));
+      });
+    }
+
+    function resetKlineView() {
+      if (!klineChart) return;
+      try {
+        const n = (klineChart.getDataList?.() || []).length || bars.length || 120;
+        const w = Math.max(document.getElementById('klineBox').clientWidth || 640, 320);
+        const space = Math.max(3, Math.min(12, (w - 56) / Math.min(n, 120)));
+        if (typeof klineChart.setBarSpace === 'function') klineChart.setBarSpace(space);
+        if (typeof klineChart.scrollToRealTime === 'function') klineChart.scrollToRealTime();
+      } catch (_) { /* ignore */ }
+    }
+
     function renderKline() {
       const box = document.getElementById('klineBox');
       const hint = document.getElementById('klineHint');
-      if (!bars.length) {
+      disposeKlineChart();
+      const list = barsForChart();
+      if (!list.length) {
         box.innerHTML = '<div id="klineEmpty">暂无日线（新题材可能只有极少数交易日）</div>';
         hint.textContent = '暂无数据';
         return;
       }
-      const w = Math.max(box.clientWidth || 640, 320);
-      const h = 220;
-      const pad = { t: 12, r: 12, b: 28, l: 48 };
-      const plotW = w - pad.l - pad.r;
-      const plotH = h - pad.t - pad.b;
-      const highs = bars.map((b) => Number(b.high));
-      const lows = bars.map((b) => Number(b.low));
-      let ymin = Math.min(...lows);
-      let ymax = Math.max(...highs);
-      if (!(ymax > ymin)) { ymin -= 1; ymax += 1; }
-      const ypad = (ymax - ymin) * 0.06;
-      ymin -= ypad; ymax += ypad;
-      const n = bars.length;
-      const gap = plotW / Math.max(n, 1);
-      const bodyW = Math.max(2, Math.min(9, gap * 0.62));
+      if (typeof klinecharts === 'undefined' || typeof klinecharts.init !== 'function') {
+        box.innerHTML = '<div id="klineEmpty">klinecharts 未加载</div>';
+        hint.textContent = '图表库缺失';
+        return;
+      }
 
-      function xAt(i) { return pad.l + gap * (i + 0.5); }
-      function yAt(v) { return pad.t + ((ymax - v) / (ymax - ymin)) * plotH; }
-
-      const first = bars[0];
-      const last = bars[bars.length - 1];
-      const firstChg = first && first.close ? ((last.close - first.close) / first.close) * 100 : null;
-      const chgText = firstChg == null ? '' :
-        ((firstChg > 0 ? '+' : '') + firstChg.toFixed(2) + '%');
-      hint.textContent = n + ' 根 · 最新 ' + Number(last.close).toFixed(2) +
+      const first = list[0];
+      const last = list[list.length - 1];
+      const firstChg = first.close ? ((last.close - first.close) / first.close) * 100 : null;
+      const chgText = firstChg == null ? '' : ((firstChg > 0 ? '+' : '') + firstChg.toFixed(2) + '%');
+      hint.textContent = list.length + ' 根 · 最新 ' + Number(last.close).toFixed(2) +
         (chgText ? ' · 区间 ' + chgText : '');
 
-      let candles = '';
-      bars.forEach((b, i) => {
-        const o = Number(b.open), c = Number(b.close), hi = Number(b.high), lo = Number(b.low);
-        const up = c >= o;
-        const color = up ? '#d93025' : '#1b7f4a';
-        const x = xAt(i);
-        const yHigh = yAt(hi), yLow = yAt(lo);
-        const yOpen = yAt(o), yClose = yAt(c);
-        const top = Math.min(yOpen, yClose);
-        const bh = Math.max(1, Math.abs(yClose - yOpen));
-        candles +=
-          '<line x1="' + x + '" y1="' + yHigh + '" x2="' + x + '" y2="' + yLow +
-            '" stroke="' + color + '" stroke-width="1"/>' +
-          '<rect x="' + (x - bodyW / 2) + '" y="' + top + '" width="' + bodyW +
-            '" height="' + bh + '" fill="' + color + '"/>';
+      box.innerHTML = '';
+      const up = '#F92855';
+      const down = '#2DC08E';
+      klineChart = klinecharts.init(box, {
+        locale: 'zh-CN',
+        timezone: 'Asia/Shanghai',
       });
+      klineChart.setStyles({
+        grid: { show: true, horizontal: { show: true }, vertical: { show: false } },
+        candle: {
+          type: 'candle_solid',
+          bar: {
+            upColor: up, downColor: down, noChangeColor: '#888888',
+            upBorderColor: up, downBorderColor: down, noChangeBorderColor: '#888888',
+            upWickColor: up, downWickColor: down, noChangeWickColor: '#888888',
+          },
+          priceMark: {
+            high: { show: true },
+            low: { show: true },
+            last: { show: true, upColor: up, downColor: down, noChangeColor: '#888888' },
+          },
+          tooltip: { showRule: 'follow_cross', showType: 'standard' },
+        },
+        indicator: {
+          tooltip: { showRule: 'always', showType: 'standard' },
+        },
+        yAxis: { show: true, size: 'auto' },
+        crosshair: {
+          show: true,
+          horizontal: { show: true, text: { show: true } },
+          vertical: { show: true, text: { show: true } },
+        },
+      });
+      try {
+        klineChart.setSymbol({ ticker: 'xgb:' + plateId, pricePrecision: 2, volumePrecision: 0 });
+        klineChart.setPeriod({ type: 'day', span: 1 });
+      } catch (_) { /* ignore */ }
 
-      const yTicks = [ymin, (ymin + ymax) / 2, ymax].map((v) => {
-        const y = yAt(v);
-        return '<text x="' + (pad.l - 6) + '" y="' + (y + 3) +
-          '" text-anchor="end" fill="#6b7a90" font-size="10">' +
-          esc(v.toFixed(1)) + '</text>' +
-          '<line x1="' + pad.l + '" y1="' + y + '" x2="' + (w - pad.r) +
-          '" y2="' + y + '" stroke="#e4e8ee" stroke-width="1"/>';
-      }).join('');
+      klineChart.setDataLoader({
+        getBars({ type, callback }) {
+          if (type === 'init') {
+            callback(list, { forward: false, backward: false });
+            return;
+          }
+          callback([], { forward: false, backward: false });
+        },
+      });
+      try { klineChart.resetData?.(); } catch (_) {}
 
-      function fmtDay(ts) {
-        if (!ts) return '';
-        const d = new Date(ts * 1000);
-        const m = String(d.getMonth() + 1).padStart(2, '0');
-        const day = String(d.getDate()).padStart(2, '0');
-        return m + '-' + day;
-      }
-      const xLabels = [0, Math.floor((n - 1) / 2), n - 1].filter((v, i, a) => a.indexOf(v) === i);
-      const xTicks = xLabels.map((i) => {
-        const x = xAt(i);
-        return '<text x="' + x + '" y="' + (h - 8) +
-          '" text-anchor="middle" fill="#6b7a90" font-size="10">' +
-          esc(fmtDay(bars[i].timestamp)) + '</text>';
-      }).join('');
-
-      box.innerHTML =
-        '<svg viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' +
-          yTicks + candles + xTicks +
-        '</svg>';
+      syncMaIndicator();
+      syncMaButtons();
+      requestAnimationFrame(() => {
+        try { klineChart?.resize?.(); } catch (_) {}
+        resetKlineView();
+      });
     }
 
     function applyMeta(data) {
@@ -491,7 +600,7 @@
     async function loadKline() {
       try {
         const res = await fetch(
-          '/api/zt/plate-kline?plate_id=' + encodeURIComponent(plateId) + '&count=180',
+          '/api/zt/plate-kline?plate_id=' + encodeURIComponent(plateId) + '&count=500',
           { cache: 'no-store' }
         );
         const data = await res.json();
@@ -499,6 +608,7 @@
         bars = Array.isArray(data.bars) ? data.bars : [];
         renderKline();
       } catch (e) {
+        disposeKlineChart();
         document.getElementById('klineBox').innerHTML =
           '<div id="klineEmpty">' + esc(e && e.message ? e.message : e) + '</div>';
       }
@@ -547,7 +657,29 @@
       }
       renderTable();
     });
-    window.addEventListener('resize', () => { if (bars.length) renderKline(); });
+    document.getElementById('klineToolbar').addEventListener('click', (ev) => {
+      const resetBtn = ev.target.closest('#btnResetZoom');
+      if (resetBtn) {
+        resetKlineView();
+        return;
+      }
+      const btn = ev.target.closest('.ma-btn[data-ma]');
+      if (!btn) return;
+      const n = Number(btn.getAttribute('data-ma'));
+      if (!Number.isFinite(n)) return;
+      if (maEnabled.has(n)) maEnabled.delete(n);
+      else maEnabled.add(n);
+      syncMaButtons();
+      syncMaIndicator();
+    });
+    let resizeTimer = 0;
+    window.addEventListener('resize', () => {
+      if (!klineChart) return;
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        try { klineChart.resize?.(); } catch (_) {}
+      }, 80);
+    });
 
     void load();
   </script>
