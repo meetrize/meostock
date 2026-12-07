@@ -282,12 +282,14 @@
 | `web/server.py` → `XUANGUBAO_POOL`、`_xuangubao_pool_items` | 上游拉取 |
 | `GET /api/zt/limit-up` | 涨停池代理（兼容） |
 | `GET /api/zt/pool?pool=` | 同系列池代理 |
-| `GET /api/zt/plate-data?plates=&fields=` | 题材概况（`core_avg_pcp` / 涨跌平家数），代理 `flash-api …/api/plate/data` |
+| `GET /api/zt/plate-data?plates=&fields=` | 题材概况（`core_avg_pcp` / 涨跌平家数），代理 `flash-api …/api/plate/data`；`fields` 含 `stocks` 时可返回成分代码 |
+| `GET /api/zt/plate-stocks?plate_id=` | 单题材成分股名单（stocks + 本地行情补名称/涨跌幅） |
 | `GET /api/zt/limit-pool` | `up` / `down` / `both` 或具体 pool_name |
 | `web/zt_history/` · `GET/POST /api/zt/history/*` | 盘后快照落库与查询 |
 | `scheduled_job` → `zt_pool_eod_snapshot` | 15:30 / 16:00 自动落库 |
-| `GET /limit-up` 等 · `web/static/xgb-pool.html` | 概念分组表格页（多池共用；`?date=` 历史） |
-| `GET /dashboard/limit-up` 等 · `/dashboard/zt-history` | 看板实时池 / 历史回放 |
+| `GET /limit-up` 等 · `web/static/xgb-pool.html` | 概念分组表格页（多池共用；`?date=` 历史）；概念名点进成分股页 |
+| `GET /plate/{id}` · `/xgb-plate` · `web/static/xgb-plate.html` | 概念全部成分股 |
+| `GET /dashboard/limit-up` 等 · `/dashboard/plate/{id}` · `/dashboard/zt-history` | 看板实时池 / 成分股 / 历史回放 |
 | `web/static/fupan.html` | 本地复盘 Demo |
 | `GET /ace/{path}` | ace CDN 反代（行业/历史） |
 | `GET /zt/{code}` | 犀利涨停异动页中转 |

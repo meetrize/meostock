@@ -1803,12 +1803,14 @@
           : '';
         const isCollapsed = collapsedGroups.has(g.name);
         const plateAttr = g.plateId ? ' data-plate-id="' + esc(g.plateId) + '"' : '';
-        const themeUrl = g.plateId
-          ? 'https://xuangutong.com.cn/theme/' + encodeURIComponent(g.plateId)
+        // 看板 iframe 内优先进 dashboard 壳；独立打开走 /plate/{id}
+        const plateUrl = g.plateId
+          ? ((document.body.classList.contains('embed') ? '/dashboard/plate/' : '/plate/') +
+              encodeURIComponent(g.plateId))
           : '';
-        const nameHtml = themeUrl
-          ? '<a class="group-name-link" href="' + themeUrl + '" target="_blank" rel="noopener" ' +
-              'onclick="event.stopPropagation()" title="打开选股宝主题页">' + esc(g.name) + '</a>'
+        const nameHtml = plateUrl
+          ? '<a class="group-name-link" href="' + plateUrl + '" target="_blank" rel="noopener" ' +
+              'onclick="event.stopPropagation()" title="查看本概念全部成分股">' + esc(g.name) + '</a>'
           : esc(g.name);
         const statsHtml = g.plateId
           ? '<span class="plate-stats" data-plate-stats="' + esc(g.plateId) + '">' +

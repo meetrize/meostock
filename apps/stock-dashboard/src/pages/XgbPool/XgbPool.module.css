@@ -9,6 +9,26 @@
   background: var(--bg-primary);
 }
 
+.plateBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.backLink {
+  margin-right: var(--spacing-md, 12px);
+  font-size: 13px;
+  color: var(--text-secondary, #6b7a90);
+  text-decoration: none;
+}
+
+.backLink:hover {
+  color: var(--accent, #1a6fb5);
+}
+
 .frame {
   flex: 1;
   min-height: 0;

@@ -37,6 +37,9 @@ const FupanReview = lazy(() =>
 const XgbPool = lazy(() =>
   import('@/pages/XgbPool').then((mod) => ({ default: mod.XgbPool }))
 );
+const XgbPlate = lazy(() =>
+  import('@/pages/XgbPool').then((mod) => ({ default: mod.XgbPlate }))
+);
 const ZtHistory = lazy(() =>
   import('@/pages/ZtHistory').then((mod) => ({ default: mod.ZtHistory }))
 );
@@ -163,6 +166,10 @@ const browserRouter = createBrowserRouter(
         {
           path: 'yesterday-limit-up',
           element: withSuspense(<XgbPool />),
+        },
+        {
+          path: 'plate/:plateId',
+          element: withSuspense(<XgbPlate />),
         },
         {
           path: 'zt-history',

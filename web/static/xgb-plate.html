@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>概念成分股</title>
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --panel: #fff;
+      --line: #e4e8ee;
+      --text: #1a2332;
+      --muted: #6b7a90;
+      --red: #d93025;
+      --orange: #c26400;
+      --blue: #1a6fb5;
+      --green: #1b7f4a;
+      --chip: #eef3f8;
+      --head: #eef1f5;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 12px;
+      line-height: 1.4;
+    }
+    .wrap { max-width: none; margin: 0; padding: 12px 12px 40px; }
+    body.embed .wrap { padding: 8px 10px 24px; }
+    body.embed .note { display: none !important; }
+    h1 { margin: 0 0 4px; font-size: 18px; font-weight: 650; }
+    .sub { color: var(--muted); margin-bottom: 10px; font-size: 12px; }
+    .sub code { background: var(--chip); padding: 1px 5px; border-radius: 3px; }
+    .toolbar {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+      margin-bottom: 10px;
+    }
+    button, .pill, a.pill {
+      height: 30px; padding: 0 11px; border-radius: 6px;
+      border: 1px solid var(--line); background: var(--panel);
+      color: var(--text); cursor: pointer; font-size: 12px;
+      display: inline-flex; align-items: center; text-decoration: none;
+      gap: 6px;
+    }
+    button:hover, a.pill:hover { border-color: var(--blue); color: var(--blue); }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    .pill.muted { color: var(--muted); cursor: default; }
+    .stats {
+      display: inline-flex; flex-wrap: wrap; gap: 8px 12px; align-items: center;
+      font-variant-numeric: tabular-nums;
+    }
+    .stats .pcp.up { color: var(--red); font-weight: 650; }
+    .stats .pcp.down { color: var(--green); font-weight: 650; }
+    .stats .pcp.flat { color: var(--muted); }
+    .stats .rise { color: var(--red); }
+    .stats .fall { color: var(--green); }
+    .stats .stay { color: var(--muted); }
+    .desc {
+      margin: 0 0 12px; padding: 10px 12px;
+      background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+      color: var(--text); line-height: 1.55;
+    }
+    .desc.empty { display: none; }
+    .panel {
+      background: var(--panel); border: 1px solid var(--line);
+      border-radius: 8px; overflow: hidden;
+    }
+    table {
+      width: 100%; border-collapse: collapse;
+      font-variant-numeric: tabular-nums;
+    }
+    thead th {
+      position: sticky; top: 0; z-index: 2;
+      background: var(--head); border-bottom: 1px solid var(--line);
+      padding: 8px 10px; text-align: left; font-weight: 600;
+      white-space: nowrap; cursor: pointer; user-select: none;
+    }
+    thead th.num, tbody td.num { text-align: right; }
+    thead th .arrow { color: var(--muted); margin-left: 4px; font-size: 10px; }
+    tbody td {
+      padding: 7px 10px; border-bottom: 1px solid var(--line);
+      vertical-align: middle;
+    }
+    tbody tr:hover { background: #f7fafc; }
+    .name a { color: var(--text); text-decoration: none; font-weight: 600; }
+    .name a:hover { color: var(--blue); text-decoration: underline; }
+    .code { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .up { color: var(--red); }
+    .down { color: var(--green); }
+    .flat { color: var(--muted); }
+    .links a { color: var(--blue); margin-right: 8px; text-decoration: none; }
+    .links a:hover { text-decoration: underline; }
+    .err { color: var(--red); padding: 20px; }
+    .empty { color: var(--muted); padding: 16px; }
+    .note { margin-top: 10px; color: var(--muted); font-size: 11px; line-height: 1.6; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1 id="pageTitle">概念成分股</h1>
+    <div class="sub" id="pageSub">加载中…</div>
+    <div class="toolbar">
+      <a class="pill" id="btnBack" href="/dashboard/limit-up">← 涨停池</a>
+      <button id="btnRefresh" type="button">刷新</button>
+      <a class="pill" id="btnXgb" href="#" target="_blank" rel="noopener" style="display:none">选股宝主题</a>
+      <span class="stats" id="stats"></span>
+      <span class="pill muted" id="status">准备中…</span>
+    </div>
+    <div class="desc empty" id="desc"></div>
+    <div class="panel">
+      <div id="root"><div class="empty">加载中…</div></div>
+    </div>
+    <p class="note">
+      成分股来自选股宝 <code>/api/plate/data?fields=stocks</code>（本站 <code>/api/zt/plate-stocks</code>）。
+      行情优先本地缓存；名称/涨跌幅缺失时用题材摘要补齐。
+    </p>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    if (params.get('embed') === '1') document.body.classList.add('embed');
+
+    function plateIdFromLocation() {
+      const q = params.get('plate_id') || params.get('plate') || params.get('id');
+      if (q && /^\d+$/.test(q)) return q;
+      const m = location.pathname.match(/\/plate\/(\d+)\/?$/);
+      return m ? m[1] : '';
+    }
+
+    const plateId = plateIdFromLocation();
+    let rows = [];
+    let sortKey = 'change_percent';
+    let sortDir = 'desc';
+
+    function esc(s) {
+      return String(s ?? '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function codeOf(sym) {
+      return String(sym || '').replace(/\.(SS|SH|SZ|BJ)$/i, '');
+    }
+
+    function toSinaAshareSymbol(sym) {
+      const pure = codeOf(sym);
+      if (!/^\d{6}$/.test(pure)) return '';
+      const raw = String(sym || '').toUpperCase();
+      let market = '';
+      if (/\.(SS|SH)$/.test(raw) || raw.startsWith('SH') || raw.startsWith('SS')) market = 'sh';
+      else if (/\.SZ$/.test(raw) || raw.startsWith('SZ')) market = 'sz';
+      else if (/\.BJ$/.test(raw) || raw.startsWith('BJ')) market = 'bj';
+      else if (pure.startsWith('6')) market = 'sh';
+      else if (pure.startsWith('0') || pure.startsWith('3')) market = 'sz';
+      else if (pure.startsWith('4') || pure.startsWith('8') || pure.startsWith('92')) market = 'bj';
+      else return '';
+      return market + pure;
+    }
+
+    function fmtPct(x) {
+      if (x == null || Number.isNaN(Number(x))) return { text: '--', cls: 'flat' };
+      let v = Number(x);
+      if (Math.abs(v) < 1.5) v *= 100;
+      const text = (v > 0 ? '+' : '') + v.toFixed(2) + '%';
+      const cls = v > 0 ? 'up' : (v < 0 ? 'down' : 'flat');
+      return { text, cls };
+    }
+
+    function fmtPrice(x) {
+      if (x == null || Number.isNaN(Number(x))) return '--';
+      return Number(x).toFixed(2);
+    }
+
+    function pctValue(x) {
+      if (x == null || Number.isNaN(Number(x))) return null;
+      let v = Number(x);
+      if (Math.abs(v) < 1.5) v *= 100;
+      return v;
+    }
+
+    function buildKlineUrl(code) {
+      const qs = new URLSearchParams({ symbol: code, period: '1d' });
+      const list = rows.map((r) => codeOf(r.symbol || r.code)).filter(Boolean);
+      let index = list.indexOf(code);
+      if (index < 0) index = 0;
+      if (list.length >= 2) {
+        const navId = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        try {
+          localStorage.setItem('klineNav:' + navId, JSON.stringify({ symbols: list, i: index }));
+        } catch (_) { /* ignore */ }
+        qs.set('nav', navId);
+        try {
+          void fetch('/api/kline-nav', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: navId, symbols: list, i: index }),
+            keepalive: true,
+          });
+        } catch (_) { /* ignore */ }
+      }
+      return window.location.origin + '/?' + qs.toString();
+    }
+
+    window.openKline = function (sym) {
+      const code = codeOf(sym);
+      if (!code) return;
+      window.open(buildKlineUrl(code), '_blank', 'noopener');
+    };
+
+    function sortRows() {
+      const dir = sortDir === 'asc' ? 1 : -1;
+      rows.sort((a, b) => {
+        let av;
+        let bv;
+        if (sortKey === 'name') {
+          av = String(a.name || '');
+          bv = String(b.name || '');
+          return av.localeCompare(bv, 'zh') * dir;
+        }
+        if (sortKey === 'code' || sortKey === 'symbol') {
+          av = String(a.code || codeOf(a.symbol) || '');
+          bv = String(b.code || codeOf(b.symbol) || '');
+          return av.localeCompare(bv) * dir;
+        }
+        if (sortKey === 'price') {
+          av = a.price == null ? -Infinity : Number(a.price);
+          bv = b.price == null ? -Infinity : Number(b.price);
+          return (av - bv) * dir;
+        }
+        av = pctValue(a.change_percent);
+        bv = pctValue(b.change_percent);
+        if (av == null) av = -Infinity;
+        if (bv == null) bv = -Infinity;
+        return (av - bv) * dir;
+      });
+    }
+
+    function thLabel(key, label) {
+      const arrow = sortKey === key ? (sortDir === 'asc' ? '▲' : '▼') : '';
+      return '<th data-sort="' + key + '"' + (key === 'price' || key === 'change_percent' ? ' class="num"' : '') + '>' +
+        esc(label) + (arrow ? '<span class="arrow">' + arrow + '</span>' : '') + '</th>';
+    }
+
+    function renderTable() {
+      sortRows();
+      if (!rows.length) {
+        document.getElementById('root').innerHTML = '<div class="empty">该概念暂无成分股</div>';
+        return;
+      }
+      const body = rows.map((r) => {
+        const sym = r.symbol || '';
+        const code = r.code || codeOf(sym);
+        const name = r.name || code || '--';
+        const pct = fmtPct(r.change_percent);
+        const sina = toSinaAshareSymbol(sym || code);
+        const zt = '/zt/' + encodeURIComponent(code) + '?bg=ffffff';
+        return (
+          '<tr>' +
+            '<td class="name"><a href="#" onclick="openKline(\'' + esc(sym || code) + '\');return false;">' +
+              esc(name) + '</a></td>' +
+            '<td class="code">' + esc(code) + '</td>' +
+            '<td class="num">' + esc(fmtPrice(r.price)) + '</td>' +
+            '<td class="num ' + pct.cls + '">' + esc(pct.text) + '</td>' +
+            '<td class="links">' +
+              '<a href="#" onclick="openKline(\'' + esc(sym || code) + '\');return false;">K线</a>' +
+              '<a href="' + esc(zt) + '" target="_blank" rel="noopener">涨因</a>' +
+              (sina
+                ? '<a href="https://finance.sina.com.cn/realstock/company/' + encodeURIComponent(sina) + '/nc.shtml" target="_blank" rel="noopener">新浪</a>'
+                : '') +
+            '</td>' +
+          '</tr>'
+        );
+      }).join('');
+      document.getElementById('root').innerHTML =
+        '<table>' +
+          '<thead><tr>' +
+            thLabel('name', '名称') +
+            thLabel('code', '代码') +
+            thLabel('price', '最新价') +
+            thLabel('change_percent', '涨跌幅') +
+            '<th>链接</th>' +
+          '</tr></thead>' +
+          '<tbody>' + body + '</tbody>' +
+        '</table>';
+    }
+
+    function applyMeta(data) {
+      const name = data.plate_name || ('题材 ' + plateId);
+      document.title = name + ' · 成分股';
+      document.getElementById('pageTitle').textContent = name;
+      const n = (data.items && data.items.length) || 0;
+      document.getElementById('pageSub').innerHTML =
+        'plate_id <code>' + esc(plateId) + '</code> · 共 <b>' + n + '</b> 只成分股' +
+        (data.source ? ' · 源 ' + esc(data.source) : '');
+
+      const pcp = fmtPct(data.core_avg_pcp);
+      const rise = data.rise_count != null ? String(data.rise_count) : '--';
+      const fall = data.fall_count != null ? String(data.fall_count) : '--';
+      const stay = data.stay_count != null ? String(data.stay_count) : '--';
+      const lim = data.limit_up_count != null ? String(data.limit_up_count) : '--';
+      document.getElementById('stats').innerHTML =
+        '<span class="pcp ' + pcp.cls + '">' + esc(pcp.text) + '</span>' +
+        '<span class="rise">涨 ' + esc(rise) + '</span>' +
+        '<span class="fall">跌 ' + esc(fall) + '</span>' +
+        '<span class="stay">平 ' + esc(stay) + '</span>' +
+        '<span class="rise">板 ' + esc(lim) + '</span>';
+
+      const desc = (data.desc || '').trim();
+      const descEl = document.getElementById('desc');
+      if (desc) {
+        descEl.textContent = desc;
+        descEl.classList.remove('empty');
+      } else {
+        descEl.textContent = '';
+        descEl.classList.add('empty');
+      }
+
+      const xgb = document.getElementById('btnXgb');
+      xgb.href = 'https://xuangutong.com.cn/theme/' + encodeURIComponent(plateId);
+      xgb.style.display = '';
+    }
+
+    async function load() {
+      const status = document.getElementById('status');
+      if (!plateId) {
+        status.textContent = '缺少 plate_id';
+        document.getElementById('root').innerHTML =
+          '<div class="err">请通过 /plate/{id} 或 ?plate_id= 打开</div>';
+        return;
+      }
+      status.textContent = '加载中…';
+      document.getElementById('btnRefresh').disabled = true;
+      try {
+        const res = await fetch('/api/zt/plate-stocks?plate_id=' + encodeURIComponent(plateId), {
+          cache: 'no-store',
+        });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || '加载失败');
+        rows = Array.isArray(data.items) ? data.items.slice() : [];
+        applyMeta(data);
+        renderTable();
+        status.textContent = '已更新 ' + new Date().toLocaleTimeString();
+      } catch (e) {
+        status.textContent = '失败';
+        document.getElementById('root').innerHTML =
+          '<div class="err">' + esc(e && e.message ? e.message : e) + '</div>';
+      } finally {
+        document.getElementById('btnRefresh').disabled = false;
+      }
+    }
+
+    document.getElementById('btnRefresh').addEventListener('click', () => { void load(); });
+    document.getElementById('root').addEventListener('click', (ev) => {
+      const th = ev.target.closest('th[data-sort]');
+      if (!th) return;
+      const key = th.getAttribute('data-sort');
+      if (!key) return;
+      if (sortKey === key) sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+      else {
+        sortKey = key;
+        sortDir = key === 'name' || key === 'code' ? 'asc' : 'desc';
+      }
+      renderTable();
+    });
+
+    void load();
+  </script>
+</body>
+</html>
