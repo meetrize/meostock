@@ -744,6 +744,11 @@ export function Scheduler() {
                       <div className={styles.jobHint}>
                         每天 22:00 增量同步（20 小时内已成功的跳过）。「全量同步」重拉全部 A 股；「同步补充」只补还没有实际控制人的股票。请求按人工节奏随机间隔，可随时停止。
                       </div>
+                    ) : job.job_type === 'cn_ytd_secondary_recalc' ? (
+                      <div className={styles.jobHint}>
+                        把 A 股「年初至今」改成纯二级市场口径：年内新股按上市首日收盘起算（不含打新）。快照同步与收盘日
+                        K 补全后会自动跑；新股日 K 刚入库、或排名看起来含发行价时，可点「立即运行」手动重算。
+                      </div>
                     ) : null}
                     {job.job_type === 'listed_company_controllers_sync' && p ? (
                       <div className={running ? styles.jobProgressLive : styles.jobProgressIdle}>

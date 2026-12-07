@@ -27,7 +27,8 @@ TOOL_DEFS: list[dict[str, Any]] = [
             "name": "sql_readonly",
             "description": (
                 "对本地库执行只读 SQL（仅 SELECT/WITH/EXPLAIN），单次最多 12 秒。"
-                "今年涨幅用 quote_snapshot.change_percent_ytd（百分数，400=400%），"
+                "今年涨幅用 quote_snapshot.change_percent_ytd（百分数，400=400%；"
+                "A 股已改为二级市场口径：年内新股按上市首日收盘起算，不含打新），"
                 "market='cn'，不要扫描 kline_bar 全表。"
             ),
             "parameters": {

@@ -91,6 +91,11 @@ def _register_handlers() -> None:
 
         return run_cn_daily_eod_patch(force_snapshot=True, skip_non_trade_day=True)
 
+    def cn_ytd_secondary_handler() -> dict[str, Any]:
+        from cache.models import correct_change_percent_ytd_secondary
+
+        return correct_change_percent_ytd_secondary("cn")
+
     def _portal_eod(lane: str):
         def _handler() -> dict[str, Any]:
             from scheduler.portal_kline_eod import run_portal_kline_eod
@@ -110,6 +115,7 @@ def _register_handlers() -> None:
     jobs_mod.register_handler("irm_sseinfo_sh_track", irm_sseinfo_sh_handler)
     jobs_mod.register_handler("zt_pool_eod_snapshot", zt_eod_handler)
     jobs_mod.register_handler("cn_daily_eod_patch", cn_daily_eod_handler)
+    jobs_mod.register_handler("cn_ytd_secondary_recalc", cn_ytd_secondary_handler)
     for _lane in ("cn", "asia", "eu", "us", "crypto"):
         jobs_mod.register_handler(f"portal_kline_eod_{_lane}", _portal_eod(_lane))
 

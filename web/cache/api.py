@@ -1476,6 +1476,17 @@ def cache_kline_warmup(body: KlineWarmupBody | None = None) -> JSONResponse:
     )
 
 
+@router.post("/ytd-secondary/recalc")
+def cache_ytd_secondary_recalc() -> JSONResponse:
+    """手动重算 A 股「年初至今」为二级市场口径（年内新股按上市首日收盘）。"""
+    if not _ENABLED:
+        return JSONResponse({"ok": False, "error": "quote cache disabled"}, status_code=503)
+    from cache.models import correct_change_percent_ytd_secondary
+
+    result = correct_change_percent_ytd_secondary("cn")
+    return JSONResponse(result)
+
+
 @router.post("/kline/bulk-sync")
 def cache_kline_bulk_sync(body: KlineBulkSyncBody | None = None) -> JSONResponse:
     """日 K 入库（约半年）后台执行：cn=全 A 代码表；us=精选 ETF/大盘+近期访问。"""

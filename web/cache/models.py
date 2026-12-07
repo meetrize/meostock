@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from cache.db import _lock, get_conn
 from cache.ttl import normalize_mode
+
+_log = logging.getLogger("quote-cache.models")
+_CST = timezone(timedelta(hours=8))
 
 
 def get_config(key: str, default: str | None = None) -> str | None:
@@ -322,7 +327,117 @@ def replace_snapshot(market: str, rows: list[dict[str, Any]], *, source: str) ->
         except Exception:
             conn.rollback()
             raise
-    return len(payload)
+    n = len(payload)
+    # A 股：年内新股 YTD 改为上市首日收盘起算（剔除发行价打新收益）
+    if market == "cn" and n > 0:
+        try:
+            correct_change_percent_ytd_secondary("cn")
+        except Exception:
+            _log.exception("correct_change_percent_ytd_secondary failed")
+    return n
+
+
+def _calendar_year_start_ms(*, now: float | None = None) -> int:
+    """当前日历年（东八区）起点的毫秒时间戳。"""
+    dt = datetime.fromtimestamp(now if now is not None else time.time(), _CST)
+    return int(datetime(dt.year, 1, 1, tzinfo=_CST).timestamp() * 1000)
+
+
+def correct_change_percent_ytd_secondary(market: str = "cn") -> dict[str, Any]:
+    """将年内新股的 change_percent_ytd 改为「上市首日收盘 → 现价」二级市场口径。
+
+    行情源对年内新股以发行价为基准（含打新/首日效应）。本函数用 kline_bar
+    日 K 首根收盘价重算，使行情页「年初至今」与二级市场直觉一致；上年已上市
+    标的保持源站值不动。无日 K 的新股无法纠正，保留源站值。
+
+    实现注意：按 quote_snapshot 逐票查首根日 K（走主键索引），避免对 kline_bar
+    全表 GROUP BY（约三百万行会卡死）。
+    """
+    if market != "cn":
+        return {"ok": True, "market": market, "corrected": 0, "skipped": "not_cn"}
+    year_start_ms = _calendar_year_start_ms()
+    t0 = time.time()
+    conn = get_conn()
+    with _lock:
+        # 相关子查询走 PK (market,symbol,period,ts)，约 5k 次索引探测，远快于全表聚合
+        rows = conn.execute(
+            """
+            SELECT
+              q.code AS code,
+              q.price AS price,
+              (
+                SELECT k.ts FROM kline_bar k
+                WHERE k.market = q.market
+                  AND k.period = '1d'
+                  AND k.symbol = q.kline_symbol
+                ORDER BY k.ts ASC
+                LIMIT 1
+              ) AS first_ts,
+              (
+                SELECT k.close FROM kline_bar k
+                WHERE k.market = q.market
+                  AND k.period = '1d'
+                  AND k.symbol = q.kline_symbol
+                ORDER BY k.ts ASC
+                LIMIT 1
+              ) AS first_close
+            FROM quote_snapshot q
+            WHERE q.market = ?
+              AND q.price IS NOT NULL
+              AND q.kline_symbol IS NOT NULL
+              AND q.kline_symbol != ''
+            """,
+            (market,),
+        ).fetchall()
+        payload: list[tuple[float, str, str]] = []
+        no_kline = 0
+        old_listings = 0
+        for row in rows:
+            code = str(row["code"] or "")
+            price = row["price"]
+            first_ts = row["first_ts"]
+            first_close = row["first_close"]
+            if not code or price is None:
+                continue
+            if first_ts is None or first_close is None:
+                no_kline += 1
+                continue
+            if int(first_ts) < year_start_ms:
+                old_listings += 1
+                continue
+            fc = float(first_close)
+            if fc <= 0:
+                continue
+            ytd = (float(price) / fc - 1.0) * 100.0
+            payload.append((ytd, market, code))
+        if payload:
+            conn.executemany(
+                """
+                UPDATE quote_snapshot
+                SET change_percent_ytd = ?
+                WHERE market = ? AND code = ?
+                """,
+                payload,
+            )
+            conn.commit()
+    corrected = len(payload)
+    _log.info(
+        "ytd secondary corrected=%s old=%s no_kline=%s elapsed=%.2fs",
+        corrected,
+        old_listings,
+        no_kline,
+        time.time() - t0,
+    )
+    return {
+        "ok": True,
+        "market": market,
+        "corrected": corrected,
+        "old_listings": old_listings,
+        "no_kline": no_kline,
+        "year_start_ms": year_start_ms,
+        "elapsed_sec": round(time.time() - t0, 2),
+        "message": f"年初至今二级口径重算：改写 {corrected} 只年内新股",
+    }
 
 
 def upsert_snapshot_rows(market: str, rows: list[dict[str, Any]], *, source: str) -> int:

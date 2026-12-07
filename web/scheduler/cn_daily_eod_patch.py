@@ -179,6 +179,14 @@ def run_cn_daily_eod_patch(
                 errors.append({"symbol": sym, "error": str(e)[:200]})
             _log.warning("eod patch fail %s: %s", sym, e)
 
+    # 新股首日 K 入库后，把年初至今改成「首日收盘→现价」（剔除发行价打新）
+    ytd_meta: dict[str, Any] = {}
+    try:
+        ytd_meta = models.correct_change_percent_ytd_secondary("cn")
+    except Exception as e:  # noqa: BLE001
+        _log.warning("ytd secondary recalc after eod failed: %s", e)
+        ytd_meta = {"ok": False, "error": str(e)}
+
     return {
         "ok": fail == 0 or ok > 0,
         "trade_day": trade_day.isoformat(),
@@ -192,6 +200,7 @@ def run_cn_daily_eod_patch(
             "source": snap_meta.get("source"),
             "error": snap_meta.get("error"),
         },
+        "ytd_secondary": ytd_meta,
         "errors": errors,
         "elapsed_sec": round(time.time() - t0, 2),
         "message": f"收盘日K补全 {trade_day.isoformat()}：成功{ok} 跳过{skip} 失败{fail}",

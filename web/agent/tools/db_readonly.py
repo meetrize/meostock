@@ -81,7 +81,7 @@ def run_select(sql: str, *, limit: int = 100) -> dict[str, Any]:
                 "ok": False,
                 "error": (
                     "查询超过 12 秒已中断。筛今年涨幅请查 quote_snapshot："
-                    "change_percent_ytd 是百分数（400 表示 400%），"
+                    "change_percent_ytd 是百分数（400 表示 400%；A 股二级市场口径），"
                     "条件 market='cn'，并 JOIN symbol 取名称。"
                     "不要全表扫描 kline_bar。"
                 ),

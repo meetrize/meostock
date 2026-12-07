@@ -109,6 +109,15 @@ DEFAULT_JOBS: list[dict[str, Any]] = [
         "interval_minutes": 30,
         "align_cn_kline_eod": True,
     },
+    {
+        # 依赖日 K 首根；新股入库/日K补全后可点「立即运行」重算。
+        # 快照全量替换与收盘日K任务末尾也会自动跑，本任务主要作手动兜底。
+        "id": "cn_ytd_secondary_recalc",
+        "name": "年初至今二级口径重算",
+        "job_type": "cn_ytd_secondary_recalc",
+        "enabled": 0,
+        "interval_minutes": 1440,
+    },
     # Dashboard portal 曲线：按市场盘后分 lane 补全日 K
     {
         "id": "portal_kline_eod_cn",
