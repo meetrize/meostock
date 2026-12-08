@@ -503,8 +503,8 @@
 }
 
 /* 非概念/涨跌停原因/实控人列：尽量按内容收缩 */
-.table th:not(.conceptCol):not(.limitReasonCol):not(.controllerCol),
-.table td:not(.conceptCol):not(.limitReasonCol):not(.controllerCol) {
+.table th:not(.conceptCol):not(.limitReasonCol):not(.controllerCol):not(.controllerTypeCol),
+.table td:not(.conceptCol):not(.limitReasonCol):not(.controllerCol):not(.controllerTypeCol) {
   width: 1%;
   white-space: nowrap;
 }
@@ -551,6 +551,67 @@
   white-space: normal;
   overflow: visible;
   vertical-align: middle;
+}
+
+.controllerTypeCol {
+  width: 88px;
+  min-width: 80px;
+  max-width: 120px;
+  padding-left: 4px !important;
+  padding-right: 4px !important;
+  white-space: nowrap;
+  overflow: hidden;
+  vertical-align: middle;
+}
+
+.controllerTypeCell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  align-items: center;
+  max-width: 100%;
+}
+
+.controllerTypeTag {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--border-primary);
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.controllerTypeState {
+  color: #c45c26;
+  border-color: color-mix(in srgb, #c45c26 45%, var(--border-primary));
+  background: color-mix(in srgb, #c45c26 12%, transparent);
+}
+
+.controllerTypePerson {
+  color: #3b82f6;
+  border-color: color-mix(in srgb, #3b82f6 45%, var(--border-primary));
+  background: color-mix(in srgb, #3b82f6 12%, transparent);
+}
+
+.controllerTypeForeign {
+  color: #8b5cf6;
+  border-color: color-mix(in srgb, #8b5cf6 45%, var(--border-primary));
+  background: color-mix(in srgb, #8b5cf6 12%, transparent);
+}
+
+.controllerTypeCollective {
+  color: #0d9488;
+  border-color: color-mix(in srgb, #0d9488 45%, var(--border-primary));
+  background: color-mix(in srgb, #0d9488 12%, transparent);
+}
+
+.controllerTypeOther {
+  color: var(--text-secondary, var(--text-muted));
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
 }
 
 .controllerFilterChip {

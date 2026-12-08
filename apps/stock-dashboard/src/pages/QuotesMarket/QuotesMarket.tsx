@@ -544,11 +544,12 @@ const COLUMNS: TushareCol[] = [
   { key: 'suspended', label: '停牌', align: 'right' },
 ];
 
-/** A 股：名称后增加最终实控人 + 概念列（板块模块同源）+ 涨跌停原因（选股宝池） */
+/** A 股：名称后增加最终实控人 + 类型 + 概念列（板块模块同源）+ 涨跌停原因（选股宝池） */
 const CN_COLUMNS: TushareCol[] = [
   { key: 'code', label: '代码', align: 'left' },
   { key: 'name', label: '名称', align: 'left' },
   { key: 'ultimateController', label: '最终实控人', align: 'left' },
+  { key: 'controllerType', label: '实控人类型', align: 'left' },
   { key: 'concept', label: '概念', align: 'left' },
   { key: 'limitReason', label: '涨跌停原因', align: 'left' },
   ...COLUMNS.filter((c) => c.key !== 'code' && c.key !== 'name'),
@@ -1248,6 +1249,10 @@ function formatCell(key: SortKey, row: TopicRow): ReactNode {
     }
     case 'ultimateController': {
       const text = String(row.ultimateController ?? '').trim();
+      return text || '--';
+    }
+    case 'controllerType': {
+      const text = String(row.controllerType ?? '').trim();
       return text || '--';
     }
     case 'changePercent':
@@ -3405,7 +3410,9 @@ export function QuotesMarket() {
                                   ? `${alignCls} ${styles.limitReasonCol}`
                                   : col.key === 'ultimateController'
                                     ? `${alignCls} ${styles.controllerCol}`
-                                    : alignCls
+                                    : col.key === 'controllerType'
+                                      ? `${alignCls} ${styles.controllerTypeCol}`
+                                      : alignCls
                             }
                             onClick={() => handleSort(col.key)}
                           >
@@ -3485,6 +3492,44 @@ export function QuotesMarket() {
                                     activeFilter={controllerFilter}
                                     onPersonClick={handleControllerPersonClick}
                                   />
+                                </td>
+                              );
+                            }
+                            if (col.key === 'controllerType') {
+                              const info = ultimateControllerMap[pureAshareCode(row.code)];
+                              const labels = (info?.type_labels || [])
+                                .map((x) => String(x || '').trim())
+                                .filter(Boolean);
+                              return (
+                                <td
+                                  key={col.key}
+                                  className={`${styles.left} ${styles.controllerTypeCol}`}
+                                  title={labels.join('、') || undefined}
+                                >
+                                  {labels.length ? (
+                                    <span className={styles.controllerTypeCell}>
+                                      {labels.map((label) => (
+                                        <span
+                                          key={label}
+                                          className={`${styles.controllerTypeTag} ${
+                                            label.includes('国有')
+                                              ? styles.controllerTypeState
+                                              : label.includes('自然人')
+                                                ? styles.controllerTypePerson
+                                                : label.includes('外资')
+                                                  ? styles.controllerTypeForeign
+                                                  : label.includes('集体')
+                                                    ? styles.controllerTypeCollective
+                                                    : styles.controllerTypeOther
+                                          }`}
+                                        >
+                                          {label}
+                                        </span>
+                                      ))}
+                                    </span>
+                                  ) : (
+                                    '--'
+                                  )}
                                 </td>
                               );
                             }
