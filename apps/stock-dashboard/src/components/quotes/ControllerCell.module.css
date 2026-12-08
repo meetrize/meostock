@@ -53,7 +53,10 @@
 .panel {
   position: fixed;
   z-index: 9600;
-  width: 300px;
+  box-sizing: border-box;
+  min-width: 300px;
+  width: max-content;
+  max-width: min(640px, calc(100vw - 16px));
   padding: 10px 12px 12px;
   border: 1px solid var(--border-primary);
   border-radius: 8px;
@@ -106,7 +109,7 @@
 
 .row {
   display: grid;
-  grid-template-columns: 96px 1fr;
+  grid-template-columns: 96px max-content;
   gap: 8px;
   align-items: start;
 }
@@ -119,31 +122,47 @@
 
 .row dd {
   margin: 0;
+  min-width: 0;
+  max-width: min(520px, calc(100vw - 130px));
   word-break: break-word;
   font-weight: 500;
 }
 
 .tagList {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 6px 8px;
+  align-items: flex-start;
+  width: max-content;
+  max-width: min(520px, calc(100vw - 130px));
+}
+
+.panelTagWrap {
+  display: inline-flex;
   align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .panelTag {
   display: inline-flex;
   align-items: center;
-  max-width: 100%;
-  height: 20px;
-  padding: 0 6px;
+  max-width: min(500px, calc(100vw - 150px));
+  min-height: 20px;
+  height: auto;
+  padding: 3px 6px;
   border: 1px solid var(--border-primary);
   border-radius: 4px;
   background: color-mix(in srgb, var(--text-primary) 5%, transparent);
   color: var(--text-primary);
   font-size: 11px;
   font-weight: 500;
-  line-height: 1;
-  white-space: nowrap;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  text-align: left;
   cursor: pointer;
   transition: color var(--transition-fast), border-color var(--transition-fast),
     background var(--transition-fast);
@@ -157,6 +176,27 @@
 .panelTagHover {
   border-color: color-mix(in srgb, var(--color-accent, var(--accent, #3b82f6)) 45%, var(--border-primary));
   background: color-mix(in srgb, var(--color-accent, var(--accent, #3b82f6)) 10%, transparent);
+}
+
+.tagSearchBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color var(--transition-fast), background var(--transition-fast);
+}
+
+.tagSearchBtn:hover {
+  color: var(--color-accent, var(--accent, #3b82f6));
+  background: color-mix(in srgb, var(--color-accent, var(--accent, #3b82f6)) 14%, transparent);
 }
 
 .note {

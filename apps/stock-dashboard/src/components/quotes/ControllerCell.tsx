@@ -6,6 +6,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
@@ -22,7 +23,30 @@ type HoverState = {
   person: string;
   top: number;
   left: number;
+  anchorTop: number;
+  anchorBottom: number;
+  anchorLeft: number;
 };
+
+function clampPanelPos(
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+  anchorTop: number,
+  anchorBottom: number
+) {
+  const maxLeft = Math.max(8, window.innerWidth - width - 8);
+  const nextLeft = Math.min(Math.max(8, left), maxLeft);
+  let nextTop = top;
+  if (nextTop + height > window.innerHeight - 8) {
+    nextTop = Math.max(8, anchorTop - height - 6);
+  }
+  if (nextTop < 8) {
+    nextTop = Math.min(anchorBottom + 6, Math.max(8, window.innerHeight - height - 8));
+  }
+  return { left: nextLeft, top: nextTop };
+}
 
 function openGoogleSearch(person: string, companyName: string) {
   const q = [person, companyName].map((s) => s.trim()).filter(Boolean).join(' ');
@@ -36,11 +60,13 @@ function openGoogleSearch(person: string, companyName: string) {
 
 function PersonTagList({
   persons,
+  companyName,
   activeFilter,
   hoverPerson,
   onPersonClick,
 }: {
   persons: string[];
+  companyName: string;
   activeFilter: string | null;
   hoverPerson?: string | null;
   onPersonClick: (person: string, e: ReactMouseEvent) => void;
@@ -52,21 +78,34 @@ function PersonTagList({
         const active = Boolean(activeFilter && activeFilter === person);
         const hovered = Boolean(hoverPerson && hoverPerson === person);
         return (
-          <button
-            key={`${person}-${idx}`}
-            type="button"
-            className={`${styles.panelTag}${active ? ` ${styles.personActive}` : ''}${
-              hovered && !active ? ` ${styles.panelTagHover}` : ''
-            }`}
-            title={`按控制人过滤：${person}`}
-            aria-pressed={active}
-            onClick={(e) => {
-              e.stopPropagation();
-              onPersonClick(person, e);
-            }}
-          >
-            {person}
-          </button>
+          <span key={`${person}-${idx}`} className={styles.panelTagWrap}>
+            <button
+              type="button"
+              className={`${styles.panelTag}${active ? ` ${styles.personActive}` : ''}${
+                hovered && !active ? ` ${styles.panelTagHover}` : ''
+              }`}
+              title={`按控制人过滤：${person}`}
+              aria-pressed={active}
+              onClick={(e) => {
+                e.stopPropagation();
+                onPersonClick(person, e);
+              }}
+            >
+              {person}
+            </button>
+            <button
+              type="button"
+              className={styles.tagSearchBtn}
+              title={`Google 搜索：${person} ${companyName}`.trim()}
+              aria-label={`搜索 ${person}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                openGoogleSearch(person, companyName);
+              }}
+            >
+              <Search size={11} strokeWidth={2.25} />
+            </button>
+          </span>
         );
       })}
     </span>
@@ -77,12 +116,14 @@ function DetailRows({
   person,
   info,
   groupPersons,
+  companyName,
   activeFilter,
   onPersonClick,
 }: {
   person: string;
   info: UltimateControllerInfo;
   groupPersons: string[];
+  companyName: string;
   activeFilter: string | null;
   onPersonClick: (person: string, e: ReactMouseEvent) => void;
 }) {
@@ -101,6 +142,7 @@ function DetailRows({
         <dd>
           <PersonTagList
             persons={groupPersons}
+            companyName={companyName}
             activeFilter={activeFilter}
             hoverPerson={person}
             onPersonClick={onPersonClick}
@@ -131,6 +173,7 @@ function DetailRows({
           <dd>
             <PersonTagList
               persons={directPersons}
+              companyName={companyName}
               activeFilter={activeFilter}
               onPersonClick={onPersonClick}
             />
@@ -185,20 +228,45 @@ export function ControllerCell({
 
   useEffect(() => () => clearHideTimer(), [clearHideTimer]);
 
+  // 面板按内容加宽后，用实测尺寸再夹到视口内
+  useLayoutEffect(() => {
+    if (!hover) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const width = panel.offsetWidth || 300;
+    const height = panel.offsetHeight || 260;
+    const next = clampPanelPos(
+      hover.anchorLeft,
+      hover.anchorBottom + 6,
+      width,
+      height,
+      hover.anchorTop,
+      hover.anchorBottom
+    );
+    if (next.left !== hover.left || next.top !== hover.top) {
+      setHover((prev) => (prev ? { ...prev, ...next } : prev));
+    }
+  }, [hover]);
+
   const showPanel = (person: string, el: HTMLElement) => {
     clearHideTimer();
     const rect = el.getBoundingClientRect();
-    const width = 300;
-    const approxH = 260;
-    const left = Math.min(
-      Math.max(8, rect.left),
-      Math.max(8, window.innerWidth - width - 8)
+    const pos = clampPanelPos(
+      rect.left,
+      rect.bottom + 6,
+      360,
+      280,
+      rect.top,
+      rect.bottom
     );
-    let top = rect.bottom + 6;
-    if (top + approxH > window.innerHeight - 8) {
-      top = Math.max(8, rect.top - approxH - 6);
-    }
-    setHover({ person, top, left });
+    setHover({
+      person,
+      top: pos.top,
+      left: pos.left,
+      anchorTop: rect.top,
+      anchorBottom: rect.bottom,
+      anchorLeft: rect.left,
+    });
   };
 
   if (!persons.length) {
@@ -257,6 +325,7 @@ export function ControllerCell({
               person={hover.person}
               info={info}
               groupPersons={persons}
+              companyName={companyName}
               activeFilter={activeFilter}
               onPersonClick={onPersonClick}
             />
