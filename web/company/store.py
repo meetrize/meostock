@@ -608,6 +608,53 @@ def sync_stats() -> dict[str, int]:
     }
 
 
+def split_controller_persons(name: str) -> list[str]:
+    """将「甲;乙」或「甲；乙」拆成独立实控人姓名。"""
+    text = str(name or "").replace("；", ";").strip()
+    if not text:
+        return []
+    return [p.strip() for p in text.split(";") if p.strip()]
+
+
+def get_codes_by_controller_person(person: str) -> list[str]:
+    """按「最新一条实控人」中的分段姓名精确匹配，返回股票代码列表。
+
+    例如库中为「梁俊丰;梁健锋」，person=梁俊丰 / 梁健锋均可命中。
+    """
+    target = str(person or "").strip()
+    if not target:
+        return []
+    ensure_tables()
+    conn = get_conn()
+    with _lock:
+        rows = conn.execute(
+            """
+            SELECT c.code AS code,
+                   c.actual_controller_name AS actual_controller_name,
+                   c.sort_order AS sort_order,
+                   c.id AS id
+            FROM listed_company_controller c
+            INNER JOIN listed_company lc
+              ON lc.code = c.code AND lc.controllers_ok = 1
+            WHERE TRIM(IFNULL(c.actual_controller_name, '')) != ''
+            ORDER BY c.code ASC, c.sort_order ASC, c.id ASC
+            """
+        ).fetchall()
+
+    out: list[str] = []
+    seen: set[str] = set()
+    for r in rows:
+        code = str(r["code"] or "").strip()
+        if not code or code in seen:
+            continue
+        # 与 ultimate 展示一致：每只股票只看排序第一条
+        seen.add(code)
+        persons = split_controller_persons(str(r["actual_controller_name"] or ""))
+        if target in persons:
+            out.append(code)
+    return out
+
+
 def get_ultimate_controllers_map(codes: list[str]) -> dict[str, dict[str, Any]]:
     """批量取每只股票最新一条实际控制人。
 

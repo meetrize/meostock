@@ -541,16 +541,21 @@
   font-family: var(--font-mono);
 }
 
-/* 最终实控人：单名，固定宽避免翻页抖动 */
+/* 最终实控人：可点分段姓名 + 搜索钮；允许多行完整显示姓名 */
 .controllerCol {
-  width: 120px;
-  min-width: 120px;
-  max-width: 160px;
+  width: 220px;
+  min-width: 200px;
+  max-width: 320px;
   padding-left: 4px !important;
   padding-right: 4px !important;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  vertical-align: middle;
+}
+
+.controllerFilterChip {
+  border-color: color-mix(in srgb, var(--accent, #3b82f6) 40%, var(--border-primary));
+  background: color-mix(in srgb, var(--accent, #3b82f6) 12%, transparent);
 }
 
 /* 概念列固定宽度，避免翻页补概念时先宽后窄抖动 */
@@ -861,7 +866,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  max-width: 160px;
+  max-width: min(280px, 42vw);
   height: 26px;
   padding: 0 4px 0 8px;
   border: 1px solid color-mix(in srgb, var(--color-accent) 45%, var(--border-primary));
@@ -871,7 +876,15 @@
   font-size: var(--font-size-xs);
   white-space: nowrap;
   overflow: hidden;
+  cursor: pointer;
+}
+
+.conceptFilterLabel {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .conceptFilterClose {
@@ -880,7 +893,7 @@
   justify-content: center;
   width: 18px;
   height: 18px;
-  flex-shrink: 0;
+  flex: 0 0 auto;
   border: none;
   border-radius: 3px;
   background: transparent;

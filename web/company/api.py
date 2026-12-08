@@ -781,6 +781,26 @@ def ultimate_controllers_map(
     return JSONResponse({"ok": True, "map": data, "count": len(data)})
 
 
+@router.get("/ultimate-controllers/by-person")
+def ultimate_controllers_by_person(
+    name: str = Query(..., description="实控人姓名（多姓名用分号隔开时按单人匹配）"),
+) -> JSONResponse:
+    """行情过滤：按最新一条实控人中的分段姓名反查股票代码。"""
+    from company import store as company_store
+
+    person = str(name or "").strip()
+    if not person:
+        return JSONResponse({"ok": False, "error": "缺少 name"}, status_code=400)
+    if len(person) > 80:
+        return JSONResponse({"ok": False, "error": "name 过长"}, status_code=400)
+    try:
+        codes = company_store.get_codes_by_controller_person(person)
+    except Exception as exc:  # noqa: BLE001
+        _log.warning("ultimate-controllers by-person failed: %s", exc)
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
+    return JSONResponse({"ok": True, "name": person, "codes": codes, "count": len(codes)})
+
+
 @router.get("/actual-controllers")
 def actual_controllers_by_code(
     code: str = Query(..., description="如 sz000158；优先读库，缺库时实时回填"),

@@ -47,10 +47,12 @@ import {
   getDomesticFuturesSpotMap,
   getStockConcepts,
   getCodesByConceptNames,
+  getCodesByControllerPerson,
   getUltimateControllersByCodes,
   type StockConceptItem,
   type UltimateControllerInfo,
 } from '@/services/sdk';
+import { ControllerCell } from '@/components/quotes/ControllerCell';
 import { getTableColumns, saveTableColumns } from '@/services/storage';
 import {
   getLimitReasonMap,
@@ -1641,6 +1643,11 @@ export function QuotesMarket() {
   const [ultimateControllerMap, setUltimateControllerMap] = useState<
     Record<string, UltimateControllerInfo>
   >({});
+  /** A 股最终实控人分段姓名过滤（如「梁俊丰;梁健锋」中的单人） */
+  const [controllerFilter, setControllerFilter] = useState<string | null>(null);
+  const [controllerFilterCodes, setControllerFilterCodes] = useState<Set<string> | null>(
+    null
+  );
   const [limitThemeFilter, setLimitThemeFilter] = useState<string | null>(null);
   /** 悬停代码/名称：新浪分时+日 K 预览 */
   const [chartPreview, setChartPreview] = useState<ChartPreviewState | null>(null);
@@ -2223,11 +2230,33 @@ export function QuotesMarket() {
     };
   }, [market, conceptFilters]);
 
+  // 实控人过滤：读库按分段姓名反查（与列展示的「最新一条」一致）
+  useEffect(() => {
+    if (market !== 'cn' || !controllerFilter) {
+      setControllerFilterCodes(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const codes = await getCodesByControllerPerson(controllerFilter);
+        if (cancelled) return;
+        setControllerFilterCodes(new Set(codes));
+      } catch {
+        if (!cancelled) setControllerFilterCodes(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [market, controllerFilter]);
+
   // A 股：涨跌停原因（与自选共用缓存；涨停先到先刷，stale 秒开）
   useEffect(() => {
     if (market !== 'cn') {
       setLimitReasonMap({});
       setLimitThemeFilter(null);
+      setControllerFilter(null);
       return;
     }
     const peeked = peekLimitReasonMap({ allowStale: true });
@@ -2256,12 +2285,17 @@ export function QuotesMarket() {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    // 概念过滤未拿到库反查结果前不落回「仅当前页标签」，避免只显示几条的假结果
+    // 概念/实控人过滤未拿到库反查结果前不落回「仅当前页」，避免假结果
     if (conceptFilters.length && !conceptFilterCodes) return [];
+    if (controllerFilter && !controllerFilterCodes) return [];
     return rows.filter((r) => {
       if (conceptFilters.length && conceptFilterCodes) {
         const pure = pureAshareCode(r.code);
         if (!conceptFilterCodes.has(pure)) return false;
+      }
+      if (controllerFilter && controllerFilterCodes) {
+        const pure = pureAshareCode(r.code);
+        if (!controllerFilterCodes.has(pure)) return false;
       }
       if (limitThemeFilter && limitThemeCodes) {
         const pure = pureAshareCode(r.code);
@@ -2273,7 +2307,16 @@ export function QuotesMarket() {
       const kline = String(r.klineSymbol ?? '').toLowerCase();
       return code.includes(q) || name.includes(q) || kline.includes(q);
     });
-  }, [rows, query, conceptFilters, conceptFilterCodes, limitThemeFilter, limitThemeCodes]);
+  }, [
+    rows,
+    query,
+    conceptFilters,
+    conceptFilterCodes,
+    controllerFilter,
+    controllerFilterCodes,
+    limitThemeFilter,
+    limitThemeCodes,
+  ]);
 
   const allConcepts = useMemo(() => {
     const set = new Set<string>();
@@ -2324,6 +2367,19 @@ export function QuotesMarket() {
 
   const clearLimitThemeFilter = useCallback(() => {
     setLimitThemeFilter(null);
+    setPage(1);
+  }, []);
+
+  const handleControllerPersonClick = useCallback((person: string, e: ReactMouseEvent) => {
+    e.stopPropagation();
+    const n = person.trim();
+    if (!n) return;
+    setControllerFilter((prev) => (prev === n ? null : n));
+    setPage(1);
+  }, []);
+
+  const clearControllerFilter = useCallback(() => {
+    setControllerFilter(null);
     setPage(1);
   }, []);
 
@@ -2631,6 +2687,7 @@ export function QuotesMarket() {
     setShowConceptPicker(false);
     setConceptPickerQuery('');
     setLimitThemeFilter(null);
+    setControllerFilter(null);
     setMarket(next);
   };
 
@@ -2639,35 +2696,50 @@ export function QuotesMarket() {
     return (
       <div className={styles.conceptFilterBar}>
         {limitThemeFilter && (
-          <span
+          <button
+            type="button"
             className={`${styles.conceptFilterChip} ${styles.limitThemeFilterChip}`}
-            title={`涨跌停主题过滤：${limitThemeFilter}`}
+            title={`点击取消涨跌停主题过滤：${limitThemeFilter}`}
+            onClick={clearLimitThemeFilter}
           >
-            涨跌停·{limitThemeFilter}
-            <button
-              type="button"
+            <span className={styles.conceptFilterLabel}>涨跌停·{limitThemeFilter}</span>
+            <span
               className={styles.conceptFilterClose}
-              onClick={clearLimitThemeFilter}
+              aria-hidden
               title="移除涨跌停主题过滤"
-              aria-label={`移除涨跌停主题 ${limitThemeFilter}`}
             >
               <X size={12} />
-            </button>
-          </span>
+            </span>
+          </button>
+        )}
+        {controllerFilter && (
+          <button
+            type="button"
+            className={`${styles.conceptFilterChip} ${styles.controllerFilterChip}`}
+            title={`点击取消实控人过滤：${controllerFilter}`}
+            aria-label={`取消实控人过滤 ${controllerFilter}`}
+            onClick={clearControllerFilter}
+          >
+            <span className={styles.conceptFilterLabel}>实控人·{controllerFilter}</span>
+            <span className={styles.conceptFilterClose} aria-hidden title="移除实控人过滤">
+              <X size={12} />
+            </span>
+          </button>
         )}
         {conceptFilters.map((name) => (
-          <span key={name} className={styles.conceptFilterChip} title={`概念过滤：${name}`}>
-            {name}
-            <button
-              type="button"
-              className={styles.conceptFilterClose}
-              onClick={() => removeConceptFilter(name)}
-              title="移除该概念过滤"
-              aria-label={`移除 ${name}`}
-            >
+          <button
+            key={name}
+            type="button"
+            className={styles.conceptFilterChip}
+            title={`点击移除概念过滤：${name}`}
+            aria-label={`移除概念过滤 ${name}`}
+            onClick={() => removeConceptFilter(name)}
+          >
+            <span className={styles.conceptFilterLabel}>{name}</span>
+            <span className={styles.conceptFilterClose} aria-hidden title="移除该概念过滤">
               <X size={12} />
-            </button>
-          </span>
+            </span>
+          </button>
         ))}
         <div className={styles.conceptAddWrap}>
           <button
@@ -2728,13 +2800,17 @@ export function QuotesMarket() {
               document.body
             )}
         </div>
-        {(conceptFilters.length > 0 || limitThemeFilter) && (
+        {(conceptFilters.length > 0 || limitThemeFilter || controllerFilter) && (
           <span className={styles.conceptFilterHint}>
-            {conceptFilters.length > 0 && !conceptFilterCodes
+            {(conceptFilters.length > 0 && !conceptFilterCodes) ||
+            (controllerFilter && !controllerFilterCodes)
               ? '查询成分中…'
               : [
                   limitThemeFilter && limitThemeCodes
                     ? `涨跌停主题 · ${limitThemeCodes.size} 只`
+                    : null,
+                  controllerFilter && controllerFilterCodes
+                    ? `实控人 · ${controllerFilterCodes.size} 只`
                     : null,
                   conceptFilters.length > 0 && conceptFilterCodes
                     ? conceptFilters.length > 1
@@ -3398,25 +3474,17 @@ export function QuotesMarket() {
                             }
                             if (col.key === 'ultimateController') {
                               const info = ultimateControllerMap[pureAshareCode(row.code)];
-                              const name = info?.name || '';
-                              const ratio = info?.benefit_ratio || '';
-                              const typeLabel = (info?.type_labels || []).join(' / ');
-                              const titleParts = [
-                                name,
-                                typeLabel,
-                                info?.control_type_label,
-                                ratio,
-                                info?.direct_controller_name
-                                  ? `直接控制人 ${info.direct_controller_name}`
-                                  : '',
-                              ].filter(Boolean);
                               return (
                                 <td
                                   key={col.key}
                                   className={`${styles.left} ${styles.controllerCol}`}
-                                  title={titleParts.join(' · ') || undefined}
                                 >
-                                  {name || '--'}
+                                  <ControllerCell
+                                    info={info}
+                                    companyName={String(row.name ?? '').trim()}
+                                    activeFilter={controllerFilter}
+                                    onPersonClick={handleControllerPersonClick}
+                                  />
                                 </td>
                               );
                             }

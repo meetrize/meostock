@@ -1566,6 +1566,35 @@ export type UltimateControllerInfo = {
   report_date?: string | null;
 };
 
+/** 将「甲;乙」拆成可单独过滤/点击的实控人列表 */
+export function splitUltimateControllerPersons(name: string | null | undefined): string[] {
+  const text = String(name || '')
+    .replace(/；/g, ';')
+    .trim();
+  if (!text) return [];
+  return text
+    .split(';')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/**
+ * 行情过滤：按最新一条实控人中的分段姓名反查股票代码
+ */
+export async function getCodesByControllerPerson(name: string): Promise<string[]> {
+  const person = String(name || '').trim();
+  if (!person) return [];
+  const res = await fetch(
+    `/api/company/ultimate-controllers/by-person?name=${encodeURIComponent(person)}`
+  );
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    codes?: string[];
+  };
+  if (!res.ok || !data?.ok || !Array.isArray(data.codes)) return [];
+  return data.codes;
+}
+
 /**
  * 行情批量：读库取每只股票的最终实控人（排序第一），不打上游
  */
