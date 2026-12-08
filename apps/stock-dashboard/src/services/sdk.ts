@@ -1596,6 +1596,23 @@ export async function getCodesByControllerPerson(name: string): Promise<string[]
 }
 
 /**
+ * 行情过滤：按最新一条实控人类型标签反查股票代码（如 国有 / 自然人）
+ */
+export async function getCodesByControllerType(typeLabel: string): Promise<string[]> {
+  const label = String(typeLabel || '').trim();
+  if (!label) return [];
+  const res = await fetch(
+    `/api/company/ultimate-controllers/by-type?label=${encodeURIComponent(label)}`
+  );
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    codes?: string[];
+  };
+  if (!res.ok || !data?.ok || !Array.isArray(data.codes)) return [];
+  return data.codes;
+}
+
+/**
  * 行情批量：读库取每只股票的最终实控人（排序第一），不打上游
  */
 export async function getUltimateControllersByCodes(

@@ -48,6 +48,7 @@ import {
   getStockConcepts,
   getCodesByConceptNames,
   getCodesByControllerPerson,
+  getCodesByControllerType,
   getUltimateControllersByCodes,
   type StockConceptItem,
   type UltimateControllerInfo,
@@ -1653,6 +1654,11 @@ export function QuotesMarket() {
   const [controllerFilterCodes, setControllerFilterCodes] = useState<Set<string> | null>(
     null
   );
+  /** A 股实控人类型过滤（国有 / 自然人 等） */
+  const [controllerTypeFilter, setControllerTypeFilter] = useState<string | null>(null);
+  const [controllerTypeFilterCodes, setControllerTypeFilterCodes] = useState<Set<string> | null>(
+    null
+  );
   const [limitThemeFilter, setLimitThemeFilter] = useState<string | null>(null);
   /** 悬停代码/名称：新浪分时+日 K 预览 */
   const [chartPreview, setChartPreview] = useState<ChartPreviewState | null>(null);
@@ -2256,12 +2262,34 @@ export function QuotesMarket() {
     };
   }, [market, controllerFilter]);
 
+  // 实控人类型过滤：读库按类型标签反查
+  useEffect(() => {
+    if (market !== 'cn' || !controllerTypeFilter) {
+      setControllerTypeFilterCodes(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const codes = await getCodesByControllerType(controllerTypeFilter);
+        if (cancelled) return;
+        setControllerTypeFilterCodes(new Set(codes));
+      } catch {
+        if (!cancelled) setControllerTypeFilterCodes(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [market, controllerTypeFilter]);
+
   // A 股：涨跌停原因（与自选共用缓存；涨停先到先刷，stale 秒开）
   useEffect(() => {
     if (market !== 'cn') {
       setLimitReasonMap({});
       setLimitThemeFilter(null);
       setControllerFilter(null);
+      setControllerTypeFilter(null);
       return;
     }
     const peeked = peekLimitReasonMap({ allowStale: true });
@@ -2293,6 +2321,7 @@ export function QuotesMarket() {
     // 概念/实控人过滤未拿到库反查结果前不落回「仅当前页」，避免假结果
     if (conceptFilters.length && !conceptFilterCodes) return [];
     if (controllerFilter && !controllerFilterCodes) return [];
+    if (controllerTypeFilter && !controllerTypeFilterCodes) return [];
     return rows.filter((r) => {
       if (conceptFilters.length && conceptFilterCodes) {
         const pure = pureAshareCode(r.code);
@@ -2301,6 +2330,10 @@ export function QuotesMarket() {
       if (controllerFilter && controllerFilterCodes) {
         const pure = pureAshareCode(r.code);
         if (!controllerFilterCodes.has(pure)) return false;
+      }
+      if (controllerTypeFilter && controllerTypeFilterCodes) {
+        const pure = pureAshareCode(r.code);
+        if (!controllerTypeFilterCodes.has(pure)) return false;
       }
       if (limitThemeFilter && limitThemeCodes) {
         const pure = pureAshareCode(r.code);
@@ -2319,6 +2352,8 @@ export function QuotesMarket() {
     conceptFilterCodes,
     controllerFilter,
     controllerFilterCodes,
+    controllerTypeFilter,
+    controllerTypeFilterCodes,
     limitThemeFilter,
     limitThemeCodes,
   ]);
@@ -2385,6 +2420,19 @@ export function QuotesMarket() {
 
   const clearControllerFilter = useCallback(() => {
     setControllerFilter(null);
+    setPage(1);
+  }, []);
+
+  const handleControllerTypeClick = useCallback((typeLabel: string, e: ReactMouseEvent) => {
+    e.stopPropagation();
+    const n = typeLabel.trim();
+    if (!n) return;
+    setControllerTypeFilter((prev) => (prev === n ? null : n));
+    setPage(1);
+  }, []);
+
+  const clearControllerTypeFilter = useCallback(() => {
+    setControllerTypeFilter(null);
     setPage(1);
   }, []);
 
@@ -2693,6 +2741,7 @@ export function QuotesMarket() {
     setConceptPickerQuery('');
     setLimitThemeFilter(null);
     setControllerFilter(null);
+    setControllerTypeFilter(null);
     setMarket(next);
   };
 
@@ -2727,6 +2776,20 @@ export function QuotesMarket() {
           >
             <span className={styles.conceptFilterLabel}>控制人·{controllerFilter}</span>
             <span className={styles.conceptFilterClose} aria-hidden title="移除实控人过滤">
+              <X size={12} />
+            </span>
+          </button>
+        )}
+        {controllerTypeFilter && (
+          <button
+            type="button"
+            className={`${styles.conceptFilterChip} ${styles.controllerTypeFilterChip}`}
+            title={`点击取消实控人类型过滤：${controllerTypeFilter}`}
+            aria-label={`取消实控人类型过滤 ${controllerTypeFilter}`}
+            onClick={clearControllerTypeFilter}
+          >
+            <span className={styles.conceptFilterLabel}>类型·{controllerTypeFilter}</span>
+            <span className={styles.conceptFilterClose} aria-hidden title="移除实控人类型过滤">
               <X size={12} />
             </span>
           </button>
@@ -2805,10 +2868,14 @@ export function QuotesMarket() {
               document.body
             )}
         </div>
-        {(conceptFilters.length > 0 || limitThemeFilter || controllerFilter) && (
+        {(conceptFilters.length > 0 ||
+          limitThemeFilter ||
+          controllerFilter ||
+          controllerTypeFilter) && (
           <span className={styles.conceptFilterHint}>
             {(conceptFilters.length > 0 && !conceptFilterCodes) ||
-            (controllerFilter && !controllerFilterCodes)
+            (controllerFilter && !controllerFilterCodes) ||
+            (controllerTypeFilter && !controllerTypeFilterCodes)
               ? '查询成分中…'
               : [
                   limitThemeFilter && limitThemeCodes
@@ -2816,6 +2883,9 @@ export function QuotesMarket() {
                     : null,
                   controllerFilter && controllerFilterCodes
                     ? `控制人 · ${controllerFilterCodes.size} 只`
+                    : null,
+                  controllerTypeFilter && controllerTypeFilterCodes
+                    ? `类型 · ${controllerTypeFilterCodes.size} 只`
                     : null,
                   conceptFilters.length > 0 && conceptFilterCodes
                     ? conceptFilters.length > 1
@@ -3508,24 +3578,31 @@ export function QuotesMarket() {
                                 >
                                   {labels.length ? (
                                     <span className={styles.controllerTypeCell}>
-                                      {labels.map((label) => (
-                                        <span
-                                          key={label}
-                                          className={`${styles.controllerTypeTag} ${
-                                            label.includes('国有')
-                                              ? styles.controllerTypeState
-                                              : label.includes('自然人')
-                                                ? styles.controllerTypePerson
-                                                : label.includes('外资')
-                                                  ? styles.controllerTypeForeign
-                                                  : label.includes('集体')
-                                                    ? styles.controllerTypeCollective
-                                                    : styles.controllerTypeOther
-                                          }`}
-                                        >
-                                          {label}
-                                        </span>
-                                      ))}
+                                      {labels.map((label) => {
+                                        const active = controllerTypeFilter === label;
+                                        return (
+                                          <button
+                                            key={label}
+                                            type="button"
+                                            className={`${styles.controllerTypeTag} ${
+                                              label.includes('国有')
+                                                ? styles.controllerTypeState
+                                                : label.includes('自然人')
+                                                  ? styles.controllerTypePerson
+                                                  : label.includes('外资')
+                                                    ? styles.controllerTypeForeign
+                                                    : label.includes('集体')
+                                                      ? styles.controllerTypeCollective
+                                                      : styles.controllerTypeOther
+                                            }${active ? ` ${styles.controllerTypeTagActive}` : ''}`}
+                                            title={`按实控人类型过滤：${label}`}
+                                            aria-pressed={active}
+                                            onClick={(e) => handleControllerTypeClick(label, e)}
+                                          >
+                                            {label}
+                                          </button>
+                                        );
+                                      })}
                                     </span>
                                   ) : (
                                     '--'

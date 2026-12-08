@@ -804,6 +804,28 @@ def ultimate_controllers_by_person(
     return JSONResponse({"ok": True, "name": person, "codes": codes, "count": len(codes)})
 
 
+@router.get("/ultimate-controllers/by-type")
+def ultimate_controllers_by_type(
+    label: str = Query(..., description="实控人类型标签，如 国有 / 自然人"),
+) -> JSONResponse:
+    """行情过滤：按最新一条实控人类型标签反查股票代码。"""
+    from company import store as company_store
+
+    type_label = str(label or "").strip()
+    if not type_label:
+        return JSONResponse({"ok": False, "error": "缺少 label"}, status_code=400)
+    if len(type_label) > 40:
+        return JSONResponse({"ok": False, "error": "label 过长"}, status_code=400)
+    try:
+        codes = company_store.get_codes_by_controller_type(type_label)
+    except Exception as exc:  # noqa: BLE001
+        _log.warning("ultimate-controllers by-type failed: %s", exc)
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
+    return JSONResponse(
+        {"ok": True, "type": type_label, "codes": codes, "count": len(codes)}
+    )
+
+
 @router.get("/actual-controllers")
 def actual_controllers_by_code(
     code: str = Query(..., description="如 sz000158；优先读库，缺库时实时回填"),

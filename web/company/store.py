@@ -658,6 +658,47 @@ def get_codes_by_controller_person(person: str) -> list[str]:
     return out
 
 
+def get_codes_by_controller_type(type_label: str) -> list[str]:
+    """按「最新一条」实控人类型标签精确匹配，返回股票代码。
+
+    例如 type_labels 为「国有」「自然人」等；多标签时命中其一即可。
+    """
+    target = str(type_label or "").strip()
+    if not target:
+        return []
+    ensure_tables()
+    conn = get_conn()
+    with _lock:
+        rows = conn.execute(
+            """
+            SELECT c.code AS code,
+                   c.actual_controller_type_labels_json AS type_labels_json,
+                   c.sort_order AS sort_order,
+                   c.id AS id
+            FROM listed_company_controller c
+            INNER JOIN listed_company lc
+              ON lc.code = c.code AND lc.controllers_ok = 1
+            ORDER BY c.code ASC, c.sort_order ASC, c.id ASC
+            """
+        ).fetchall()
+
+    out: list[str] = []
+    seen: set[str] = set()
+    for r in rows:
+        code = str(r["code"] or "").strip()
+        if not code or code in seen:
+            continue
+        seen.add(code)
+        labels = [
+            str(x).strip()
+            for x in (_loads_list(r["type_labels_json"]) or [])
+            if str(x).strip()
+        ]
+        if target in labels:
+            out.append(code)
+    return out
+
+
 def get_ultimate_controllers_map(codes: list[str]) -> dict[str, dict[str, Any]]:
     """批量取每只股票最新一条实际控制人。
 
