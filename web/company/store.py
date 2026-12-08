@@ -165,6 +165,52 @@ def format_holding_ratio(ratio: Any) -> str | None:
     return f"{text}%"
 
 
+def _collapse_space_repeated_name(name: str) -> str:
+    """折叠「同一主体用空格重复拼接」的脏数据（理杏仁偶发）。
+
+    例：西藏自治区人民政府国有资产监督管理委员会 × N → 保留一份。
+    """
+    text = re.sub(r"\s+", " ", str(name or "").strip()).rstrip("?").strip()
+    if not text or " " not in text:
+        return text
+    parts = [p for p in text.split(" ") if p]
+    if len(parts) < 2:
+        return text
+    first = parts[0].rstrip("?")
+    if not first:
+        return text
+    cleaned = [p.rstrip("?") for p in parts]
+    if all(p == first for p in cleaned):
+        return first
+    # 前若干段完整重复，末段被截断
+    if len(cleaned) >= 2 and all(p == first for p in cleaned[:-1]):
+        last = cleaned[-1]
+        if first.startswith(last) or last.startswith(first[: max(2, len(last) // 2)]):
+            return first
+    # 同一主体出现 ≥3 次，视为重复脏数据
+    if sum(1 for p in cleaned if p == first) >= 3:
+        return first
+    return text
+
+
+def sanitize_controller_name(name: str) -> str:
+    """清洗实控人姓名：去空格重复拼接；分号多人分别清洗后再拼接。"""
+    text = str(name or "").strip()
+    if not text:
+        return ""
+    if ";" in text or "；" in text:
+        parts = [
+            _collapse_space_repeated_name(p)
+            for p in split_controller_persons(text)
+        ]
+        out: list[str] = []
+        for p in parts:
+            if p and (not out or out[-1] != p):
+                out.append(p)
+        return ";".join(out)
+    return _collapse_space_repeated_name(text)
+
+
 def snapshot_item(raw: dict[str, Any] | None) -> dict[str, Any]:
     rec = raw if isinstance(raw, dict) else {}
     types = rec.get("actual_controller_types")
@@ -175,9 +221,9 @@ def snapshot_item(raw: dict[str, Any] | None) -> dict[str, Any]:
         labels = []
     types = [str(x) for x in types if str(x).strip()]
     labels = [str(x) for x in labels if str(x).strip()]
-    name = str(
-        rec.get("actual_controller_name") or rec.get("controller_name") or ""
-    ).strip()
+    name = sanitize_controller_name(
+        str(rec.get("actual_controller_name") or rec.get("controller_name") or "")
+    )
     ratio = rec.get("holding_ratio")
     try:
         holding_ratio = float(ratio) if ratio is not None and ratio != "" else None
@@ -743,7 +789,7 @@ def get_ultimate_controllers_map(codes: list[str]) -> dict[str, dict[str, Any]]:
         code = str(r["code"] or "")
         if not code or code in out:
             continue
-        name = str(r["actual_controller_name"] or "").strip()
+        name = sanitize_controller_name(str(r["actual_controller_name"] or ""))
         if not name:
             continue
         ratio = r["holding_ratio"]
