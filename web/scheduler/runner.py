@@ -92,9 +92,9 @@ def _register_handlers() -> None:
         return run_cn_daily_eod_patch(force_snapshot=True, skip_non_trade_day=True)
 
     def cn_ytd_secondary_handler() -> dict[str, Any]:
-        from cache.models import correct_change_percent_ytd_secondary
+        from scheduler.ytd_secondary_recalc import run_ytd_secondary_recalc
 
-        return correct_change_percent_ytd_secondary("cn")
+        return run_ytd_secondary_recalc()
 
     def _portal_eod(lane: str):
         def _handler() -> dict[str, Any]:

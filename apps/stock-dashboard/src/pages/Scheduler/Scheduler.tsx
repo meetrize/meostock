@@ -53,6 +53,7 @@ type SyncProgress = {
   pdf_ok?: number;
   pdf_fail?: number;
   errors?: number;
+  corrected?: number;
   current_code?: string;
   current_name?: string;
   current_id?: string;
@@ -102,6 +103,53 @@ function jobProgressKey(jobType: string): string | null {
   if (jobType === 'irm_cninfo_sz_track') return 'irmCninfoSz';
   if (jobType === 'irm_sseinfo_sh_track') return 'irmSseinfoSh';
   if (jobType === 'listed_company_controllers_sync') return 'listedCtrl';
+  if (jobType === 'cn_ytd_secondary_recalc') return 'ytdSecondary';
+  return null;
+}
+
+function jobHintOf(jobType: string): string | null {
+  if (jobType === 'ths_concept_sync') {
+    return '按同花顺个股概念严格对齐成份；列表/详情读库。';
+  }
+  if (jobType === 'em_board_sync') {
+    return '定时只刷东财概念资金流/行业目录；个股 F10 对齐请在板块页点「同步东财概念个股」。';
+  }
+  if (jobType === 'finance_calendar_sync') {
+    return '拉取东财未来约 30 天财经日历（会议/经济数据/其他），增量 upsert 到本地库。';
+  }
+  if (jobType === 'cninfo_announcement_sync') {
+    return '每天 02:00 全市场同步巨潮近两年回填 + 近 14 日增量；「立即运行」不改下次深夜排期。';
+  }
+  if (jobType === 'cninfo_announcement_impact') {
+    return '每天 03:00 对近 14 日待评估公告做四级影响力评估；需已配置 AI 模型才做正文判定。';
+  }
+  if (jobType === 'irm_qa_sync') {
+    return '每天 02:30 全景网回填近两年已回复问答，完成后改近 14 日增量；可随时停止。';
+  }
+  if (jobType === 'irm_cninfo_sz_track') {
+    return '每 2 小时跟踪深证互动易全站当日新问答；标题+日期去重。';
+  }
+  if (jobType === 'irm_sseinfo_sh_track') {
+    return '每 2 小时跟踪上证 e 互动 feeds 当日新问答；标题+日期去重入库。';
+  }
+  if (jobType === 'listed_company_controllers_sync') {
+    return '每天 22:00 增量同步实控人；「全量」重拉全部，「补充」只补缺失。';
+  }
+  if (jobType === 'cn_ytd_secondary_recalc') {
+    return '年初至今改为二级市场口径（年内新股按首日收盘）；快照/收盘日K后自动跑，也可手动重算。';
+  }
+  if (jobType === 'cn_daily_eod_patch') {
+    return 'A 股收盘后用全市场快照补写当日日 K（含指数）。';
+  }
+  if (jobType === 'zt_pool_eod_snapshot') {
+    return '涨跌停池盘后快照入库。';
+  }
+  if (jobType.startsWith('portal_kline_eod_')) {
+    return 'Dashboard portal 面积图日 K：按该市场盘后拉取并写入本地库。';
+  }
+  if (jobType === 'xgb_concept_sync') {
+    return '选股宝概念相关同步。';
+  }
   return null;
 }
 
@@ -119,28 +167,41 @@ export function Scheduler() {
   const [irmCninfoSzProgress, setIrmCninfoSzProgress] = useState<SyncProgress | null>(null);
   const [irmSseinfoShProgress, setIrmSseinfoShProgress] = useState<SyncProgress | null>(null);
   const [listedCtrlProgress, setListedCtrlProgress] = useState<SyncProgress | null>(null);
+  const [ytdSecondaryProgress, setYtdSecondaryProgress] = useState<SyncProgress | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [stoppingIrm, setStoppingIrm] = useState(false);
   const [stoppingCninfoSz, setStoppingCninfoSz] = useState(false);
   const [stoppingSseinfoSh, setStoppingSseinfoSh] = useState(false);
   const [stoppingListedCtrl, setStoppingListedCtrl] = useState(false);
 
-  // 顶部条：优先显示正在跑的任务；巨潮等详细进度仍在各自卡片内
-  const activeProgress = useMemo(() => {
-    if (listedCtrlProgress?.active) return listedCtrlProgress;
-    if (calProgress?.active) return calProgress;
-    if (emProgress?.active) return emProgress;
-    if (thsProgress?.active) return thsProgress;
-    return thsProgress?.message
-      ? thsProgress
-      : emProgress?.message
-        ? emProgress
-        : calProgress?.message
-          ? calProgress
-          : listedCtrlProgress?.message
-            ? listedCtrlProgress
-            : null;
-  }, [calProgress, emProgress, thsProgress, listedCtrlProgress]);
+  // 任一任务在跑时，仅用于刷新按钮旋转；进度条只画在各自卡片内
+  const anyJobActive = useMemo(
+    () =>
+      Boolean(
+        thsProgress?.active ||
+          emProgress?.active ||
+          calProgress?.active ||
+          cninfoProgress?.active ||
+          cninfoImpactProgress?.active ||
+          irmQaProgress?.active ||
+          irmCninfoSzProgress?.active ||
+          irmSseinfoShProgress?.active ||
+          listedCtrlProgress?.active ||
+          ytdSecondaryProgress?.active
+      ),
+    [
+      thsProgress,
+      emProgress,
+      calProgress,
+      cninfoProgress,
+      cninfoImpactProgress,
+      irmQaProgress,
+      irmCninfoSzProgress,
+      irmSseinfoShProgress,
+      listedCtrlProgress,
+      ytdSecondaryProgress,
+    ]
+  );
 
   const load = useCallback(async () => {
     try {
@@ -157,6 +218,7 @@ export function Scheduler() {
         irmCninfoSzRes,
         irmSseinfoShRes,
         listedCtrlRes,
+        ytdRes,
       ] = await Promise.all([
           fetch('/api/scheduler/jobs'),
           fetch('/api/scheduler/runs?limit=30'),
@@ -170,6 +232,7 @@ export function Scheduler() {
           fetch('/api/scheduler/irm-cninfo-sz/progress'),
           fetch('/api/scheduler/irm-sseinfo-sh/progress'),
           fetch('/api/scheduler/listed-company-controllers/progress'),
+          fetch('/api/scheduler/ytd-secondary/progress'),
         ]);
       const jData = await jRes.json().catch(() => ({}));
       const rData = await rRes.json().catch(() => ({}));
@@ -183,6 +246,7 @@ export function Scheduler() {
       const irmCninfoSzData = await irmCninfoSzRes.json().catch(() => ({}));
       const irmSseinfoShData = await irmSseinfoShRes.json().catch(() => ({}));
       const listedCtrlData = await listedCtrlRes.json().catch(() => ({}));
+      const ytdData = await ytdRes.json().catch(() => ({}));
       if (jData?.ok && Array.isArray(jData.jobs)) setJobs(jData.jobs);
       if (rData?.ok && Array.isArray(rData.runs)) setRuns(rData.runs);
       if (thsData?.ok) setThsProgress(thsData);
@@ -193,6 +257,7 @@ export function Scheduler() {
       if (irmCninfoSzData?.ok) setIrmCninfoSzProgress(irmCninfoSzData);
       if (irmSseinfoShData?.ok) setIrmSseinfoShProgress(irmSseinfoShData);
       if (listedCtrlData?.ok) setListedCtrlProgress(listedCtrlData);
+      if (ytdData?.ok) setYtdSecondaryProgress(ytdData);
       if (cninfoData?.ok) {
         const merged: SyncProgress = { ...cninfoData };
         // 用 stats 补全卡片上的全市场回填数（即使任务空闲）
@@ -261,7 +326,7 @@ export function Scheduler() {
       setBusyId(null);
       await load();
 
-      // 财经日历 / 巨潮公告 / 互动问答：轮询进度并给出成功/失败结果提示
+      // 有进度接口的任务：轮询卡片进度并给出成功/失败提示
       if (
         job.job_type === 'finance_calendar_sync' ||
         job.job_type === 'cninfo_announcement_sync' ||
@@ -269,7 +334,10 @@ export function Scheduler() {
         job.job_type === 'irm_qa_sync' ||
         job.job_type === 'irm_cninfo_sz_track' ||
         job.job_type === 'irm_sseinfo_sh_track' ||
-        job.job_type === 'listed_company_controllers_sync'
+        job.job_type === 'listed_company_controllers_sync' ||
+        job.job_type === 'cn_ytd_secondary_recalc' ||
+        job.job_type === 'ths_concept_sync' ||
+        job.job_type === 'em_board_sync'
       ) {
         const progressUrl =
           job.job_type === 'cninfo_announcement_sync'
@@ -284,7 +352,13 @@ export function Scheduler() {
                     ? '/api/scheduler/irm-sseinfo-sh/progress'
                     : job.job_type === 'listed_company_controllers_sync'
                       ? '/api/scheduler/listed-company-controllers/progress'
-                      : '/api/scheduler/finance-calendar/progress';
+                      : job.job_type === 'cn_ytd_secondary_recalc'
+                        ? '/api/scheduler/ytd-secondary/progress'
+                        : job.job_type === 'ths_concept_sync'
+                          ? '/api/scheduler/ths-concept/progress'
+                          : job.job_type === 'em_board_sync'
+                            ? '/api/scheduler/em-board/progress'
+                            : '/api/scheduler/finance-calendar/progress';
         const maxPoll =
           job.job_type === 'cninfo_announcement_sync'
             ? 900
@@ -294,10 +368,12 @@ export function Scheduler() {
                 ? 1200
                 : job.job_type === 'listed_company_controllers_sync'
                   ? 2400
-                  : job.job_type === 'irm_cninfo_sz_track' ||
-                      job.job_type === 'irm_sseinfo_sh_track'
-                    ? 300
-                    : 120;
+                  : job.job_type === 'cn_ytd_secondary_recalc'
+                    ? 90
+                    : job.job_type === 'irm_cninfo_sz_track' ||
+                        job.job_type === 'irm_sseinfo_sh_track'
+                      ? 300
+                      : 120;
         let sawActive = false;
         for (let i = 0; i < maxPoll; i += 1) {
           await new Promise((r) => setTimeout(r, 800));
@@ -312,6 +388,10 @@ export function Scheduler() {
             else if (job.job_type === 'irm_sseinfo_sh_track') setIrmSseinfoShProgress(pData);
             else if (job.job_type === 'listed_company_controllers_sync')
               setListedCtrlProgress(pData);
+            else if (job.job_type === 'cn_ytd_secondary_recalc')
+              setYtdSecondaryProgress(pData);
+            else if (job.job_type === 'ths_concept_sync') setThsProgress(pData);
+            else if (job.job_type === 'em_board_sync') setEmProgress(pData);
             else setCalProgress(pData);
             if (pData.active) sawActive = true;
             if (sawActive && !pData.active) {
@@ -417,6 +497,7 @@ export function Scheduler() {
     if (key === 'irmCninfoSz') return irmCninfoSzProgress;
     if (key === 'irmSseinfoSh') return irmSseinfoShProgress;
     if (key === 'listedCtrl') return listedCtrlProgress;
+    if (key === 'ytdSecondary') return ytdSecondaryProgress;
     return null;
   };
 
@@ -433,51 +514,22 @@ export function Scheduler() {
           </p>
         </div>
         <button type="button" className={styles.refreshBtn} onClick={() => void load()}>
-          <RefreshCw size={14} className={activeProgress?.active ? styles.spin : undefined} />
+          <RefreshCw size={14} className={anyJobActive ? styles.spin : undefined} />
           刷新
         </button>
       </div>
 
-      {activeProgress?.active && (
-        <div className={styles.progressBar}>
-          <div className={styles.progressText}>
-            {activeProgress.current_code
-              ? `当前 ${activeProgress.current_code} ${activeProgress.current_name || ''} · `
-              : ''}
-            {activeProgress.message || '同步中…'}
-            {activeProgress.total ? ` · 本轮 ${activeProgress.done ?? 0}/${activeProgress.total}` : ''}
-            {typeof activeProgress.backfill_pending === 'number' &&
-            typeof activeProgress.universe === 'number' &&
-            activeProgress.universe > 0
-              ? ` · 全市场已回填 ${activeProgress.backfill_done ?? 0}/${activeProgress.universe}`
-              : ''}
-            {typeof activeProgress.tagged === 'number' ? ` · 标注 ${activeProgress.tagged}` : ''}
-          </div>
-          <div className={styles.progressTrack}>
-            <div
-              className={styles.progressFill}
-              style={{
-                width: `${
-                  activeProgress.total
-                    ? Math.min(
-                        100,
-                        Math.round(((activeProgress.done || 0) / activeProgress.total) * 100)
-                      )
-                    : 8
-                }%`,
-              }}
-            />
-          </div>
+      <section className={styles.jobsSection}>
+        <div className={styles.sectionHead}>
+          <h3 className={styles.sectionTitle}>任务列表</h3>
+          <span className={styles.sectionCount}>{jobs.length} 个</span>
         </div>
-      )}
-
-      <Card title="任务列表" padding="md">
         {loading ? (
           <Loading text="加载任务…" />
         ) : jobs.length === 0 ? (
           <Empty title="暂无任务" />
         ) : (
-          <div className={styles.jobList}>
+          <div className={styles.jobGrid}>
             {jobs.map((job, index) => {
               const p = progressFor(job.job_type);
               // 有进度接口的任务以 progress.active 为准，避免重启后库内残留 running 误显「停止」
@@ -490,72 +542,60 @@ export function Scheduler() {
                 : job.last_status === 'running'
                   ? 'idle'
                   : job.last_status || 'idle';
+              const hint = jobHintOf(job.job_type);
               return (
-                <motion.div
+                <motion.article
                   key={job.id}
-                  className={styles.jobCard}
+                  className={`${styles.jobCard}${running ? ` ${styles.jobCardRunning}` : ''}${
+                    job.enabled ? '' : ` ${styles.jobCardOff}`
+                  }`}
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: Math.min(index, 8) * 0.03 }}
                 >
-                  <div className={styles.jobMain}>
-                    <h3 className={styles.jobName}>{job.name}</h3>
-                    <div className={styles.jobMeta}>
-                      <span>类型 {job.job_type}</span>
-                      <span>间隔 {job.interval_minutes} 分钟</span>
-                      <span>状态 {statusLabel}</span>
+                  <header className={styles.jobHead}>
+                    <h3 className={styles.jobName} title={job.job_type}>
+                      {job.name}
+                    </h3>
+                    <div className={styles.jobBadges}>
+                      <span
+                        className={`${styles.statusBadge} ${
+                          running
+                            ? styles.statusRunning
+                            : statusLabel === 'ok' || statusLabel === 'success'
+                              ? styles.statusOk
+                              : statusLabel === 'error' || statusLabel === 'failed'
+                                ? styles.statusErr
+                                : styles.statusIdle
+                        }`}
+                      >
+                        {running ? '运行中' : statusLabel}
+                      </span>
+                      <span
+                        className={`${styles.enableBadge} ${
+                          job.enabled ? styles.enableOn : styles.enableOff
+                        }`}
+                      >
+                        {job.enabled ? '定时开' : '定时关'}
+                      </span>
                     </div>
-                    <div className={styles.jobMeta}>
-                      <span>上次 {fmtTime(job.last_run_at)}</span>
-                      <span>下次 {fmtTime(job.next_run_at)}</span>
+                  </header>
+                  <div className={styles.jobMeta}>
+                    <span>间隔 {job.interval_minutes} 分</span>
+                    <span>上次 {fmtTime(job.last_run_at)}</span>
+                    <span>下次 {fmtTime(job.next_run_at)}</span>
+                  </div>
+                  {hint ? (
+                    <p className={styles.jobHint} title={hint}>
+                      {hint}
+                    </p>
+                  ) : null}
+                  {job.last_error ? (
+                    <div className={styles.jobError} title={job.last_error}>
+                      {job.last_error}
                     </div>
-                    {job.last_error ? (
-                      <div className={styles.jobError}>{job.last_error}</div>
-                    ) : null}
-                    {job.job_type === 'ths_concept_sync' ? (
-                      <div className={styles.jobHint}>
-                        按同花顺个股概念严格对齐成份；列表/详情读库。
-                      </div>
-                    ) : null}
-                    {job.job_type === 'em_board_sync' ? (
-                      <div className={styles.jobHint}>
-                        定时只刷东财概念资金流/行业目录；个股 F10 对齐请在板块页点「同步东财概念个股」。
-                      </div>
-                    ) : null}
-                    {job.job_type === 'finance_calendar_sync' ? (
-                      <div className={styles.jobHint}>
-                        拉取东财未来约 30 天财经日历（会议/经济数据/其他），增量 upsert 到本地库。
-                      </div>
-                    ) : null}
-                    {job.job_type === 'cninfo_announcement_sync' ? (
-                      <div className={styles.jobHint}>
-                        每天 02:00 全市场同步巨潮近两年回填 + 近 14
-                        日增量；「立即运行」不改下次深夜排期。侧栏打开未入库个股仍会按需即时拉取。
-                      </div>
-                    ) : null}
-                    {job.job_type === 'cninfo_announcement_impact' ? (
-                      <div className={styles.jobHint}>
-                        每天 03:00（同步后）对近 14 日全部待评估公告做四级影响力评估（标题全量
-                        + 候选 PDF/LLM）。「立即运行」不改下次深夜排期。需已配置 AI
-                        模型才做正文判定。
-                      </div>
-                    ) : null}
-                    {job.job_type === 'irm_qa_sync' ? (
-                      <div className={styles.jobHint}>
-                        每天 02:30 从全景网（ir.p5w.net）按股票回填近两年已回复问答，完成后改近 14
-                        日增量；独立库 irm_qa.db。「立即运行」不改下次排期，可随时停止。
-                      </div>
-                    ) : null}
-                    {job.job_type === 'irm_cninfo_sz_track' ? (
-                      <div className={styles.jobHint}>
-                        每 2 小时跟踪深证互动易（irm.cninfo.com.cn）全站当日新问答；标题+日期去重，已有则跳过，可补全答复。
-                      </div>
-                    ) : null}
-                    {job.job_type === 'irm_sseinfo_sh_track' ? (
-                      <div className={styles.jobHint}>
-                        每 2 小时跟踪上证 e 互动（sns.sseinfo.com）feeds 当日新问答；翻页至非今日内容，标题+日期去重入库。
-                      </div>
-                    ) : null}
+                  ) : null}
+                  <div className={styles.jobBody}>
                     {(job.job_type === 'irm_qa_sync' ||
                       job.job_type === 'irm_cninfo_sz_track' ||
                       job.job_type === 'irm_sseinfo_sh_track') &&
@@ -740,16 +780,6 @@ export function Scheduler() {
                         )}
                       </div>
                     ) : null}
-                    {job.job_type === 'listed_company_controllers_sync' ? (
-                      <div className={styles.jobHint}>
-                        每天 22:00 增量同步（20 小时内已成功的跳过）。「全量同步」重拉全部 A 股；「同步补充」只补还没有实际控制人的股票。请求按人工节奏随机间隔，可随时停止。
-                      </div>
-                    ) : job.job_type === 'cn_ytd_secondary_recalc' ? (
-                      <div className={styles.jobHint}>
-                        把 A 股「年初至今」改成纯二级市场口径：年内新股按上市首日收盘起算（不含打新）。快照同步与收盘日
-                        K 补全后会自动跑；新股日 K 刚入库、或排名看起来含发行价时，可点「立即运行」手动重算。
-                      </div>
-                    ) : null}
                     {job.job_type === 'listed_company_controllers_sync' && p ? (
                       <div className={running ? styles.jobProgressLive : styles.jobProgressIdle}>
                         {running ? (
@@ -871,26 +901,85 @@ export function Scheduler() {
                         )}
                       </div>
                     ) : null}
-                    {job.job_type === 'cn_daily_eod_patch' ? (
-                      <div className={styles.jobHint}>
-                        A 股收盘后用全市场快照补写当日日 K（含指数），供行情与 portal 曲线读盘。
+                    {(job.job_type === 'ths_concept_sync' ||
+                      job.job_type === 'em_board_sync' ||
+                      job.job_type === 'finance_calendar_sync') &&
+                    p &&
+                    (running || p.message) ? (
+                      <div className={running ? styles.jobProgressLive : styles.jobProgressIdle}>
+                        <div className={styles.jobProgressTitle}>
+                          {running ? '同步中' : '上次同步'}
+                          {p.phase ? ` · ${p.phase}` : ''}
+                        </div>
+                        <div className={styles.jobProgressMeta}>
+                          {p.message || '—'}
+                          {p.total ? ` · ${p.done ?? 0}/${p.total}` : ''}
+                          {typeof p.tagged === 'number' ? ` · 标注 ${p.tagged}` : ''}
+                        </div>
+                        {(running || (p.total && p.total > 0)) && (
+                          <div className={styles.progressTrack}>
+                            <div
+                              className={styles.progressFill}
+                              style={{
+                                width: `${
+                                  p.total
+                                    ? Math.min(
+                                        100,
+                                        Math.round(((p.done || 0) / p.total) * 100)
+                                      )
+                                    : running
+                                      ? 8
+                                      : 0
+                                }%`,
+                              }}
+                            />
+                          </div>
+                        )}
                       </div>
                     ) : null}
-                    {String(job.job_type || '').startsWith('portal_kline_eod_') ? (
-                      <div className={styles.jobHint}>
-                        Dashboard portal 面积图日 K：按该市场盘后拉取并写入本地库（历史读盘、当日/缺口才打网）。
-                      </div>
-                    ) : null}
-                    {job.job_type === 'finance_calendar_sync' && p?.active ? (
-                      <div className={styles.jobHint}>
-                        进度 {p.message || '同步中…'}
-                        {p.total ? ` · ${p.done ?? 0}/${p.total}` : ''}
+                    {job.job_type === 'cn_ytd_secondary_recalc' && p ? (
+                      <div className={running ? styles.jobProgressLive : styles.jobProgressIdle}>
+                        <div className={styles.jobProgressTitle}>
+                          {running ? '重算中' : '上次重算'}
+                          {p.phase ? ` · ${p.phase}` : ''}
+                        </div>
+                        {running && p.current_code ? (
+                          <div className={styles.jobProgressStock}>
+                            <span className={styles.jobProgressStockCode}>{p.current_code}</span>
+                          </div>
+                        ) : null}
+                        <div className={styles.jobProgressMeta}>
+                          {p.message || (running ? '计算中…' : '尚未运行')}
+                          {p.total ? ` · ${p.done ?? 0}/${p.total}` : ''}
+                          {typeof p.corrected === 'number' ? ` · 改写 ${p.corrected}` : ''}
+                        </div>
+                        {(running || (p.total && p.total > 0)) && (
+                          <div className={styles.progressTrack}>
+                            <div
+                              className={styles.progressFill}
+                              style={{
+                                width: `${
+                                  p.total
+                                    ? Math.min(
+                                        100,
+                                        Math.round(((p.done || 0) / p.total) * 100)
+                                      )
+                                    : running
+                                      ? 8
+                                      : 0
+                                }%`,
+                              }}
+                            />
+                          </div>
+                        )}
+                        {p.last_error ? (
+                          <div className={styles.jobError}>{p.last_error}</div>
+                        ) : null}
                       </div>
                     ) : null}
                   </div>
-                  <div className={styles.jobActions}>
+                  <footer className={styles.jobActions}>
                     <label className={styles.intervalBox}>
-                      间隔
                       <input
                         type="number"
                         min={5}
@@ -911,7 +1000,7 @@ export function Scheduler() {
                           void patchJob(job, { interval_minutes: job.interval_minutes })
                         }
                       />
-                      分
+                      <span>分</span>
                     </label>
                     <button
                       type="button"
@@ -920,8 +1009,8 @@ export function Scheduler() {
                       onClick={() => void patchJob(job, { enabled: !job.enabled })}
                       title={job.enabled ? '关闭定时' : '开启定时'}
                     >
-                      {job.enabled ? <ToggleRight size={16} /> : <ToggleLeft size={16} />}
-                      {job.enabled ? '定时开' : '定时关'}
+                      {job.enabled ? <ToggleRight size={14} /> : <ToggleLeft size={14} />}
+                      {job.enabled ? '开' : '关'}
                     </button>
                     {job.job_type === 'irm_qa_sync' && running ? (
                       <button
@@ -930,8 +1019,8 @@ export function Scheduler() {
                         disabled={stoppingIrm}
                         onClick={() => void stopIrmQa()}
                       >
-                        <Square size={14} fill="currentColor" />
-                        {stoppingIrm ? '停止中…' : '停止'}
+                        <Square size={12} fill="currentColor" />
+                        {stoppingIrm ? '停止中' : '停止'}
                       </button>
                     ) : job.job_type === 'irm_cninfo_sz_track' && running ? (
                       <button
@@ -940,8 +1029,8 @@ export function Scheduler() {
                         disabled={stoppingCninfoSz}
                         onClick={() => void stopCninfoSz()}
                       >
-                        <Square size={14} fill="currentColor" />
-                        {stoppingCninfoSz ? '停止中…' : '停止'}
+                        <Square size={12} fill="currentColor" />
+                        {stoppingCninfoSz ? '停止中' : '停止'}
                       </button>
                     ) : job.job_type === 'irm_sseinfo_sh_track' && running ? (
                       <button
@@ -950,8 +1039,8 @@ export function Scheduler() {
                         disabled={stoppingSseinfoSh}
                         onClick={() => void stopSseinfoSh()}
                       >
-                        <Square size={14} fill="currentColor" />
-                        {stoppingSseinfoSh ? '停止中…' : '停止'}
+                        <Square size={12} fill="currentColor" />
+                        {stoppingSseinfoSh ? '停止中' : '停止'}
                       </button>
                     ) : job.job_type === 'listed_company_controllers_sync' && running ? (
                       <button
@@ -960,8 +1049,8 @@ export function Scheduler() {
                         disabled={stoppingListedCtrl}
                         onClick={() => void stopListedCtrl()}
                       >
-                        <Square size={14} fill="currentColor" />
-                        {stoppingListedCtrl ? '停止中…' : '停止'}
+                        <Square size={12} fill="currentColor" />
+                        {stoppingListedCtrl ? '停止中' : '停止'}
                       </button>
                     ) : job.job_type === 'listed_company_controllers_sync' ? (
                       <>
@@ -971,8 +1060,8 @@ export function Scheduler() {
                           disabled={busyId === job.id || Boolean(running)}
                           onClick={() => void runJob(job, 'full')}
                         >
-                          <Play size={14} />
-                          全量同步
+                          <Play size={12} />
+                          全量
                         </button>
                         <button
                           type="button"
@@ -981,8 +1070,8 @@ export function Scheduler() {
                           onClick={() => void runJob(job, 'fill')}
                           title="只同步还没有实际控制人的股票"
                         >
-                          <Play size={14} />
-                          同步补充
+                          <Play size={12} />
+                          补充
                         </button>
                       </>
                     ) : (
@@ -992,17 +1081,17 @@ export function Scheduler() {
                         disabled={busyId === job.id || Boolean(running)}
                         onClick={() => void runJob(job)}
                       >
-                        <Play size={14} />
-                        {running ? '同步中' : '立即运行'}
+                        <Play size={12} />
+                        {running ? '运行中' : '运行'}
                       </button>
                     )}
-                  </div>
-                </motion.div>
+                  </footer>
+                </motion.article>
               );
             })}
           </div>
         )}
-      </Card>
+      </section>
 
       <Card title="最近运行" padding="md">
         {runs.length === 0 ? (

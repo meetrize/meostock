@@ -343,7 +343,11 @@ def _calendar_year_start_ms(*, now: float | None = None) -> int:
     return int(datetime(dt.year, 1, 1, tzinfo=_CST).timestamp() * 1000)
 
 
-def correct_change_percent_ytd_secondary(market: str = "cn") -> dict[str, Any]:
+def correct_change_percent_ytd_secondary(
+    market: str = "cn",
+    *,
+    on_progress: Any | None = None,
+) -> dict[str, Any]:
     """将年内新股的 change_percent_ytd 改为「上市首日收盘 → 现价」二级市场口径。
 
     行情源对年内新股以发行价为基准（含打新/首日效应）。本函数用 kline_bar
@@ -352,65 +356,89 @@ def correct_change_percent_ytd_secondary(market: str = "cn") -> dict[str, Any]:
 
     实现注意：按 quote_snapshot 逐票查首根日 K（走主键索引），避免对 kline_bar
     全表 GROUP BY（约三百万行会卡死）。
+    on_progress：可选回调，接收 done/total/phase/message 等字段供任务卡片展示。
     """
     if market != "cn":
         return {"ok": True, "market": market, "corrected": 0, "skipped": "not_cn"}
+
+    def _emit(**kwargs: Any) -> None:
+        if on_progress is None:
+            return
+        try:
+            on_progress(**kwargs)
+        except Exception:  # noqa: BLE001
+            pass
+
     year_start_ms = _calendar_year_start_ms()
     t0 = time.time()
     conn = get_conn()
     with _lock:
-        # 相关子查询走 PK (market,symbol,period,ts)，约 5k 次索引探测，远快于全表聚合
-        rows = conn.execute(
+        _emit(phase="scan", message="读取 A 股快照…", done=0, total=0)
+        snaps = conn.execute(
             """
-            SELECT
-              q.code AS code,
-              q.price AS price,
-              (
-                SELECT k.ts FROM kline_bar k
-                WHERE k.market = q.market
-                  AND k.period = '1d'
-                  AND k.symbol = q.kline_symbol
-                ORDER BY k.ts ASC
-                LIMIT 1
-              ) AS first_ts,
-              (
-                SELECT k.close FROM kline_bar k
-                WHERE k.market = q.market
-                  AND k.period = '1d'
-                  AND k.symbol = q.kline_symbol
-                ORDER BY k.ts ASC
-                LIMIT 1
-              ) AS first_close
-            FROM quote_snapshot q
-            WHERE q.market = ?
-              AND q.price IS NOT NULL
-              AND q.kline_symbol IS NOT NULL
-              AND q.kline_symbol != ''
+            SELECT code, price, kline_symbol
+            FROM quote_snapshot
+            WHERE market = ?
+              AND price IS NOT NULL
+              AND kline_symbol IS NOT NULL
+              AND kline_symbol != ''
             """,
             (market,),
         ).fetchall()
+        total = len(snaps)
+        _emit(
+            phase="compute",
+            message=f"逐票查首日收盘（共 {total}）…",
+            done=0,
+            total=total,
+        )
         payload: list[tuple[float, str, str]] = []
         no_kline = 0
         old_listings = 0
-        for row in rows:
-            code = str(row["code"] or "")
-            price = row["price"]
-            first_ts = row["first_ts"]
-            first_close = row["first_close"]
-            if not code or price is None:
+        for i, snap in enumerate(snaps):
+            code = str(snap["code"] or "")
+            price = snap["price"]
+            symbol = str(snap["kline_symbol"] or "")
+            if not code or price is None or not symbol:
                 continue
-            if first_ts is None or first_close is None:
+            bar = conn.execute(
+                """
+                SELECT ts, close FROM kline_bar
+                WHERE market = ? AND period = '1d' AND symbol = ?
+                ORDER BY ts ASC
+                LIMIT 1
+                """,
+                (market, symbol),
+            ).fetchone()
+            if bar is None or bar["close"] is None or bar["ts"] is None:
                 no_kline += 1
-                continue
-            if int(first_ts) < year_start_ms:
+            elif int(bar["ts"]) < year_start_ms:
                 old_listings += 1
-                continue
-            fc = float(first_close)
-            if fc <= 0:
-                continue
-            ytd = (float(price) / fc - 1.0) * 100.0
-            payload.append((ytd, market, code))
+            else:
+                fc = float(bar["close"])
+                if fc > 0:
+                    ytd = (float(price) / fc - 1.0) * 100.0
+                    payload.append((ytd, market, code))
+            if on_progress is not None and (i % 80 == 0 or i + 1 == total):
+                _emit(
+                    phase="compute",
+                    done=i + 1,
+                    total=total,
+                    current_code=code or None,
+                    corrected=len(payload),
+                    old_listings=old_listings,
+                    no_kline=no_kline,
+                    message=f"计算中 {i + 1}/{total}",
+                )
         if payload:
+            _emit(
+                phase="write",
+                done=total,
+                total=total,
+                current_code=None,
+                message=f"写入 {len(payload)} 只新股…",
+                corrected=len(payload),
+            )
             conn.executemany(
                 """
                 UPDATE quote_snapshot
@@ -421,12 +449,25 @@ def correct_change_percent_ytd_secondary(market: str = "cn") -> dict[str, Any]:
             )
             conn.commit()
     corrected = len(payload)
+    elapsed = round(time.time() - t0, 2)
+    msg = f"年初至今二级口径重算：改写 {corrected} 只年内新股"
     _log.info(
-        "ytd secondary corrected=%s old=%s no_kline=%s elapsed=%.2fs",
+        "ytd secondary corrected=%s old=%s no_kline=%s scanned=%s elapsed=%.2fs",
         corrected,
         old_listings,
         no_kline,
-        time.time() - t0,
+        total,
+        elapsed,
+    )
+    _emit(
+        phase="done",
+        done=total,
+        total=total,
+        current_code=None,
+        corrected=corrected,
+        old_listings=old_listings,
+        no_kline=no_kline,
+        message=msg,
     )
     return {
         "ok": True,
@@ -434,9 +475,11 @@ def correct_change_percent_ytd_secondary(market: str = "cn") -> dict[str, Any]:
         "corrected": corrected,
         "old_listings": old_listings,
         "no_kline": no_kline,
+        "scanned": total,
+        "total": total,
         "year_start_ms": year_start_ms,
-        "elapsed_sec": round(time.time() - t0, 2),
-        "message": f"年初至今二级口径重算：改写 {corrected} 只年内新股",
+        "elapsed_sec": elapsed,
+        "message": msg,
     }
 
 

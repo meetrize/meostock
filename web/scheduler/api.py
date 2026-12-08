@@ -276,6 +276,15 @@ def listed_company_controllers_progress() -> JSONResponse:
     return JSONResponse({"ok": True, **get_progress()})
 
 
+@router.get("/ytd-secondary/progress")
+def ytd_secondary_progress() -> JSONResponse:
+    try:
+        from scheduler.ytd_secondary_recalc import get_progress
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"ok": True, "active": False, "message": ""})
+    return JSONResponse({"ok": True, **get_progress()})
+
+
 @router.post("/listed-company-controllers/stop")
 def listed_company_controllers_stop() -> JSONResponse:
     try:
