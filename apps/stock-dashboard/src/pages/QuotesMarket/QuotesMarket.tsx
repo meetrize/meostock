@@ -2716,11 +2716,11 @@ export function QuotesMarket() {
           <button
             type="button"
             className={`${styles.conceptFilterChip} ${styles.controllerFilterChip}`}
-            title={`点击取消实控人过滤：${controllerFilter}`}
-            aria-label={`取消实控人过滤 ${controllerFilter}`}
+            title={`点击取消控制人过滤：${controllerFilter}`}
+            aria-label={`取消控制人过滤 ${controllerFilter}`}
             onClick={clearControllerFilter}
           >
-            <span className={styles.conceptFilterLabel}>实控人·{controllerFilter}</span>
+            <span className={styles.conceptFilterLabel}>控制人·{controllerFilter}</span>
             <span className={styles.conceptFilterClose} aria-hidden title="移除实控人过滤">
               <X size={12} />
             </span>
@@ -2810,7 +2810,7 @@ export function QuotesMarket() {
                     ? `涨跌停主题 · ${limitThemeCodes.size} 只`
                     : null,
                   controllerFilter && controllerFilterCodes
-                    ? `实控人 · ${controllerFilterCodes.size} 只`
+                    ? `控制人 · ${controllerFilterCodes.size} 只`
                     : null,
                   conceptFilters.length > 0 && conceptFilterCodes
                     ? conceptFilters.length > 1

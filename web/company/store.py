@@ -617,9 +617,9 @@ def split_controller_persons(name: str) -> list[str]:
 
 
 def get_codes_by_controller_person(person: str) -> list[str]:
-    """按「最新一条实控人」中的分段姓名精确匹配，返回股票代码列表。
+    """按「最新一条」实控人或直接控制人分段姓名精确匹配，返回股票代码。
 
-    例如库中为「梁俊丰;梁健锋」，person=梁俊丰 / 梁健锋均可命中。
+    例如实控人为「梁俊丰;梁健锋」、直接控制人为「甲;乙」时，任一分段均可命中。
     """
     target = str(person or "").strip()
     if not target:
@@ -631,12 +631,14 @@ def get_codes_by_controller_person(person: str) -> list[str]:
             """
             SELECT c.code AS code,
                    c.actual_controller_name AS actual_controller_name,
+                   c.direct_controller_name AS direct_controller_name,
                    c.sort_order AS sort_order,
                    c.id AS id
             FROM listed_company_controller c
             INNER JOIN listed_company lc
               ON lc.code = c.code AND lc.controllers_ok = 1
             WHERE TRIM(IFNULL(c.actual_controller_name, '')) != ''
+               OR TRIM(IFNULL(c.direct_controller_name, '')) != ''
             ORDER BY c.code ASC, c.sort_order ASC, c.id ASC
             """
         ).fetchall()
@@ -649,8 +651,9 @@ def get_codes_by_controller_person(person: str) -> list[str]:
             continue
         # 与 ultimate 展示一致：每只股票只看排序第一条
         seen.add(code)
-        persons = split_controller_persons(str(r["actual_controller_name"] or ""))
-        if target in persons:
+        ultimate = split_controller_persons(str(r["actual_controller_name"] or ""))
+        direct = split_controller_persons(str(r["direct_controller_name"] or ""))
+        if target in ultimate or target in direct:
             out.append(code)
     return out
 

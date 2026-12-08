@@ -1,5 +1,6 @@
 /**
  * 行情页：最终实控人列（分号拆分可点过滤 + hover 详情 + Google 搜索）
+ * 列内只展示最终实控人；浮层内直接控制人也可点过滤（命中实控人或直接控制人）。
  */
 
 import {
@@ -33,46 +34,115 @@ function openGoogleSearch(person: string, companyName: string) {
   );
 }
 
+function PersonTagList({
+  persons,
+  activeFilter,
+  hoverPerson,
+  onPersonClick,
+}: {
+  persons: string[];
+  activeFilter: string | null;
+  hoverPerson?: string | null;
+  onPersonClick: (person: string, e: ReactMouseEvent) => void;
+}) {
+  if (!persons.length) return <span className={styles.emptyDash}>--</span>;
+  return (
+    <span className={styles.tagList}>
+      {persons.map((person, idx) => {
+        const active = Boolean(activeFilter && activeFilter === person);
+        const hovered = Boolean(hoverPerson && hoverPerson === person);
+        return (
+          <button
+            key={`${person}-${idx}`}
+            type="button"
+            className={`${styles.panelTag}${active ? ` ${styles.personActive}` : ''}${
+              hovered && !active ? ` ${styles.panelTagHover}` : ''
+            }`}
+            title={`按控制人过滤：${person}`}
+            aria-pressed={active}
+            onClick={(e) => {
+              e.stopPropagation();
+              onPersonClick(person, e);
+            }}
+          >
+            {person}
+          </button>
+        );
+      })}
+    </span>
+  );
+}
+
 function DetailRows({
   person,
   info,
   groupPersons,
+  activeFilter,
+  onPersonClick,
 }: {
   person: string;
   info: UltimateControllerInfo;
   groupPersons: string[];
+  activeFilter: string | null;
+  onPersonClick: (person: string, e: ReactMouseEvent) => void;
 }) {
   const typeLabel = (info.type_labels || []).filter(Boolean).join(' / ');
-  // 上游/库只有整组一条控股比例，多人同属一致行动/家族控制时无法拆到个人
+  const directPersons = splitUltimateControllerPersons(info.direct_controller_name);
   const multi = groupPersons.length > 1;
   const ratioLabel = multi ? '控股比例（合计）' : '控股比例';
-  const rows: Array<{ label: string; value: string }> = [
-    { label: '实控人', value: person },
-    ...(multi
-      ? [{ label: '共同实控人', value: groupPersons.join('、') }]
-      : []),
-    { label: ratioLabel, value: String(info.benefit_ratio || '').trim() },
-    { label: '类型', value: typeLabel },
-    { label: '控制方式', value: String(info.control_type_label || '').trim() },
-    {
-      label: '直接控制人',
-      value: String(info.direct_controller_name || '').trim(),
-    },
-    { label: '报告期', value: String(info.report_date || '').trim() },
-  ].filter((r) => r.value);
-
-  if (!rows.length) {
-    return <div className={styles.empty}>暂无详情</div>;
-  }
+  const ratio = String(info.benefit_ratio || '').trim();
+  const controlType = String(info.control_type_label || '').trim();
+  const reportDate = String(info.report_date || '').trim();
 
   return (
     <dl className={styles.dl}>
-      {rows.map((r) => (
-        <div key={r.label} className={styles.row}>
-          <dt>{r.label}</dt>
-          <dd>{r.value}</dd>
+      <div className={styles.row}>
+        <dt>实控人</dt>
+        <dd>
+          <PersonTagList
+            persons={groupPersons}
+            activeFilter={activeFilter}
+            hoverPerson={person}
+            onPersonClick={onPersonClick}
+          />
+        </dd>
+      </div>
+      {ratio ? (
+        <div className={styles.row}>
+          <dt>{ratioLabel}</dt>
+          <dd>{ratio}</dd>
         </div>
-      ))}
+      ) : null}
+      {typeLabel ? (
+        <div className={styles.row}>
+          <dt>类型</dt>
+          <dd>{typeLabel}</dd>
+        </div>
+      ) : null}
+      {controlType ? (
+        <div className={styles.row}>
+          <dt>控制方式</dt>
+          <dd>{controlType}</dd>
+        </div>
+      ) : null}
+      {directPersons.length > 0 ? (
+        <div className={styles.row}>
+          <dt>直接控制人</dt>
+          <dd>
+            <PersonTagList
+              persons={directPersons}
+              activeFilter={activeFilter}
+              onPersonClick={onPersonClick}
+            />
+          </dd>
+        </div>
+      ) : null}
+      {reportDate ? (
+        <div className={styles.row}>
+          <dt>报告期</dt>
+          <dd>{reportDate}</dd>
+        </div>
+      ) : null}
       {multi ? (
         <p className={styles.note}>
           数据源按整组披露一条控股比例，未提供各实控人分拆持股。
@@ -118,9 +188,9 @@ export function ControllerCell({
   const showPanel = (person: string, el: HTMLElement) => {
     clearHideTimer();
     const rect = el.getBoundingClientRect();
-    const width = 280;
-    const approxH = 220;
-    let left = Math.min(
+    const width = 300;
+    const approxH = 260;
+    const left = Math.min(
       Math.max(8, rect.left),
       Math.max(8, window.innerWidth - width - 8)
     );
@@ -183,7 +253,13 @@ export function ControllerCell({
                 搜索
               </button>
             </div>
-            <DetailRows person={hover.person} info={info} groupPersons={persons} />
+            <DetailRows
+              person={hover.person}
+              info={info}
+              groupPersons={persons}
+              activeFilter={activeFilter}
+              onPersonClick={onPersonClick}
+            />
           </div>,
           document.body
         )}

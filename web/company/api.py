@@ -783,9 +783,12 @@ def ultimate_controllers_map(
 
 @router.get("/ultimate-controllers/by-person")
 def ultimate_controllers_by_person(
-    name: str = Query(..., description="实控人姓名（多姓名用分号隔开时按单人匹配）"),
+    name: str = Query(
+        ...,
+        description="姓名：匹配最新一条的最终实控人或直接控制人分段",
+    ),
 ) -> JSONResponse:
-    """行情过滤：按最新一条实控人中的分段姓名反查股票代码。"""
+    """行情过滤：按最新一条实控人/直接控制人分段姓名反查股票代码。"""
     from company import store as company_store
 
     person = str(name or "").strip()
