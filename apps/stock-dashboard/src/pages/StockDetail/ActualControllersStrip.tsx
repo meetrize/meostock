@@ -199,9 +199,9 @@ export function ActualControllersStrip({ code }: { code: string }) {
     bids?.company_name ||
     '';
 
+  // 只展示理杏仁最新一期（items[0]），不展示历史期
   const controllers = useMemo(() => ctrl?.items || [], [ctrl?.items]);
   const latest = controllers[0] || null;
-  const history = controllers.slice(1, 8);
 
   const basicRows = useMemo(() => {
     if (!basic?.ok) return [];
@@ -306,9 +306,7 @@ export function ActualControllersStrip({ code }: { code: string }) {
         <div className={styles.ctrlBlock}>
           <div className={styles.ctrlHeader}>
             <span className={styles.label}>实际控制人</span>
-            {ctrl?.record_count && ctrl.record_count > 1 ? (
-              <span className={styles.muted}>{ctrl.record_count} 期</span>
-            ) : null}
+            <span className={styles.muted}>最新一期</span>
             {ctrl?.synced_at ? (
               <span className={styles.muted} title={ctrl.from_db ? '来自本地库' : '刚回填入库'}>
                 {new Date(Number(ctrl.synced_at) * 1000).toLocaleString('zh-CN', {
@@ -351,37 +349,6 @@ export function ActualControllersStrip({ code }: { code: string }) {
                 </div>
               ) : null}
             </li>
-            {history.map((item, index) => {
-              const name = controllerName(item) || '—';
-              return (
-                <li
-                  key={`${item.report_date || name}-${index}`}
-                  className={styles.ctrlItem}
-                >
-                  <div className={styles.ctrlMain}>
-                    <span className={styles.ctrlName} title={name}>
-                      {name}
-                    </span>
-                    {item.benefit_ratio ? (
-                      <span className={styles.ratio}>{item.benefit_ratio}</span>
-                    ) : null}
-                  </div>
-                  <div className={styles.ctrlMeta}>
-                    {item.report_date ? (
-                      <span className={styles.metaChip}>{item.report_date}</span>
-                    ) : null}
-                    {(item.actual_controller_type_labels || []).slice(0, 2).map((tag) => (
-                      <span key={tag} className={styles.metaChip}>
-                        {tag}
-                      </span>
-                    ))}
-                    {item.control_type_label ? (
-                      <span className={styles.metaChip}>{item.control_type_label}</span>
-                    ) : null}
-                  </div>
-                </li>
-              );
-            })}
           </ul>
         </div>
       ) : ctrl?.ok ? (
