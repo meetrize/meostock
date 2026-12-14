@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>涨停驱动 · 财联社</title>
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --panel: #fff;
+      --line: #e4e8ee;
+      --text: #1a2332;
+      --muted: #6b7a90;
+      --red: #d93025;
+      --orange: #c26400;
+      --blue: #1a6fb5;
+      --green: #1b7f4a;
+      --chip: #eef3f8;
+      --head: #eef1f5;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 12px;
+      line-height: 1.4;
+    }
+    .wrap { max-width: none; margin: 0; padding: 12px 12px 40px; }
+    h1 { margin: 0 0 4px; font-size: 18px; font-weight: 650; }
+    .sub { color: var(--muted); margin-bottom: 10px; font-size: 12px; }
+    .sub code { background: var(--chip); padding: 1px 5px; border-radius: 3px; }
+    .toolbar {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+      margin-bottom: 10px;
+    }
+    button, .pill, a.pill {
+      height: 30px; padding: 0 11px; border-radius: 6px;
+      border: 1px solid var(--line); background: var(--panel);
+      color: var(--text); cursor: pointer; font-size: 12px;
+      display: inline-flex; align-items: center; text-decoration: none;
+      gap: 6px;
+    }
+    button:hover, a.pill:hover { border-color: var(--blue); color: var(--blue); }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    .pill.muted { color: var(--muted); cursor: default; }
+    .toolbar .stat-chip {
+      height: 30px; padding: 0 10px; border-radius: 6px;
+      border: 1px solid var(--line); background: var(--panel);
+      color: var(--text); font-size: 12px;
+      display: inline-flex; align-items: center; gap: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+    .toolbar .stat-chip b { font-weight: 650; }
+    .toolbar .stat-chip .lab { color: var(--muted); font-weight: 400; }
+    .toolbar-stats { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    body.embed .wrap { padding: 8px 10px 24px; }
+    body.embed .toolbar { margin-bottom: 8px; }
+    body.embed .toc { margin-bottom: 8px; }
+    body.embed #pageTitle,
+    body.embed #pageSub,
+    body.embed .note { display: none !important; }
+    .toc {
+      display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px;
+      padding: 8px 10px; background: var(--panel); border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+    .toc a {
+      font-size: 12px; padding: 2px 8px; border-radius: 4px;
+      background: var(--chip); color: var(--text); text-decoration: none;
+    }
+    .toc a:hover { background: #dce8f4; color: var(--blue); }
+    .toc .n { color: var(--muted); margin-left: 4px; font-variant-numeric: tabular-nums; }
+    .ladder {
+      display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;
+      padding: 8px 10px; background: var(--panel); border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+    .ladder .h { color: var(--muted); }
+    .ladder .item {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 2px 8px; border-radius: 4px; background: var(--chip);
+    }
+    .ladder .hgt { color: var(--red); font-weight: 650; }
+    .group {
+      background: var(--panel); border: 1px solid var(--line);
+      border-radius: 4px; margin-bottom: 2px; overflow: hidden;
+    }
+    .group-hd {
+      display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline;
+      padding: 8px 12px; background: var(--head); border-bottom: 1px solid var(--line);
+      position: sticky; top: 0; z-index: 5;
+      cursor: pointer; user-select: none;
+    }
+    .group-hd:hover { background: #e6ebf2; }
+    .group.collapsed .group-hd { border-bottom: none; }
+    .group.collapsed .group-body { display: none; }
+    .group-hd .caret {
+      display: inline-block; width: 1em; color: var(--muted); font-size: 12px;
+      transition: transform .15s ease;
+    }
+    .group.collapsed .group-hd .caret { transform: rotate(-90deg); }
+    .group-hd h2 {
+      margin: 0; font-size: 14px; font-weight: 650;
+      display: inline; flex: 1 1 auto; min-width: 0;
+    }
+    .group-hd .meta { color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .group-hd .plate-reason {
+      color: var(--orange); font-size: 12px; font-weight: 400;
+      margin-left: 6px; cursor: help; border-radius: 3px;
+      padding: 1px 4px;
+    }
+    .group-hd .pcp.up { color: var(--red); font-weight: 650; margin-left: 8px; }
+    .group-hd .pcp.down { color: var(--green); font-weight: 650; margin-left: 8px; }
+    .group-hd .pcp.flat { color: var(--muted); margin-left: 8px; }
+    table {
+      width: 100%; border-collapse: collapse; table-layout: fixed;
+    }
+    th, td {
+      padding: 6px 8px; border-bottom: 1px solid var(--line);
+      text-align: left; vertical-align: top;
+    }
+    th {
+      background: #f7f9fb; position: sticky; top: 36px; z-index: 4;
+      font-weight: 600; color: var(--muted); white-space: nowrap;
+    }
+    tr:hover td { background: #f7fafc; }
+    .name a { color: var(--text); text-decoration: none; font-weight: 600; }
+    .name a:hover { color: var(--blue); text-decoration: underline; }
+    .code { color: var(--muted); font-variant-numeric: tabular-nums; }
+    .pct.up { color: var(--red); font-weight: 650; }
+    .pct.down { color: var(--green); font-weight: 650; }
+    .pct.flat { color: var(--muted); }
+    .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+    .tag {
+      padding: 0 6px; border-radius: 3px; background: #eef6fc; color: var(--blue);
+      font-size: 11px;
+    }
+    .reason {
+      color: var(--text); white-space: pre-wrap; word-break: break-word;
+      max-width: 560px;
+    }
+    .reason.clamp {
+      display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .empty { padding: 28px; text-align: center; color: var(--muted); }
+    .note { margin-top: 16px; color: var(--muted); font-size: 11px; }
+    .err { color: var(--red); padding: 16px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1 id="pageTitle">涨停驱动 · 财联社</h1>
+    <p class="sub" id="pageSub">数据源 <code>/api/zt/cls-up-down</code> · 上游可在看板「修改接口」中配置。</p>
+    <div class="toolbar">
+      <button id="btnRefresh" type="button">刷新</button>
+      <label class="pill muted" title="展开全部涨停原因">
+        <input id="chkReasonFull" type="checkbox" style="margin:0" />
+        原因全文
+      </label>
+      <span id="stats" class="toolbar-stats"></span>
+      <span class="pill muted" id="status">准备中…</span>
+    </div>
+    <div class="ladder" id="ladder" hidden></div>
+    <div class="toc" id="toc"></div>
+    <div id="root"><div class="empty">加载中…</div></div>
+    <p class="note">
+      字段来自财联社 <code>up_down_analysis</code>：板块驱动 <code>plate_stock[].up_reason</code>，
+      个股原因 <code>stock_list[].up_reason</code> / <code>up_tags</code>。
+      同看板另有选股宝池页 <code>/limit-up</code>。
+    </p>
+  </div>
+  <script>
+    const LS_REASON = 'mootdx.cls-up-down.reason-full.v1';
+    const LS_COLLAPSED = 'mootdx.cls-up-down.collapsed.v1';
+    const pageQs = new URLSearchParams(location.search);
+    const isEmbed = pageQs.get('embed') === '1';
+    if (isEmbed) document.body.classList.add('embed');
+
+    let reasonFull = false;
+    try { reasonFull = localStorage.getItem(LS_REASON) === '1'; } catch (_) {}
+    document.getElementById('chkReasonFull').checked = reasonFull;
+
+    let collapsed = new Set();
+    try {
+      const raw = localStorage.getItem(LS_COLLAPSED);
+      if (raw) {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) collapsed = new Set(arr.map(String));
+      }
+    } catch (_) {}
+
+    function esc(s) {
+      return String(s ?? '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function fmtPct(x) {
+      if (x == null || Number.isNaN(Number(x))) return { text: '--', cls: 'flat' };
+      const v = Number(x) * (Math.abs(Number(x)) < 1.5 ? 100 : 1);
+      return {
+        text: (v > 0 ? '+' : '') + v.toFixed(2) + '%',
+        cls: v > 0 ? 'up' : (v < 0 ? 'down' : 'flat'),
+      };
+    }
+
+    function fmtPrice(x) {
+      if (x == null || Number.isNaN(Number(x))) return '--';
+      return Number(x).toFixed(2);
+    }
+
+    function fmtYi(x) {
+      if (x == null || Number.isNaN(Number(x))) return '--';
+      return (Number(x) / 1e8).toFixed(2) + '亿';
+    }
+
+    function fmtTime(t) {
+      const s = String(t || '');
+      const m = s.match(/(\d{1,2}:\d{2}:\d{2})/);
+      return m ? m[1] : (s.slice(11, 19) || '--');
+    }
+
+    function toPureCode(secu) {
+      const s = String(secu || '').toLowerCase();
+      const m = s.match(/(?:sh|sz|bj)?(\d{6})/);
+      return m ? m[1] : s;
+    }
+
+    function toSina(secu) {
+      const s = String(secu || '').toLowerCase();
+      const m = s.match(/^(sh|sz|bj)(\d{6})$/);
+      if (m) return m[1] + m[2];
+      const code = toPureCode(s);
+      if (!/^\d{6}$/.test(code)) return '';
+      if (code.startsWith('6')) return 'sh' + code;
+      if (code.startsWith('0') || code.startsWith('3')) return 'sz' + code;
+      return 'bj' + code;
+    }
+
+    function klineUrl(secu) {
+      const sina = toSina(secu);
+      if (!sina) return '#';
+      return '/kline.html?symbol=' + encodeURIComponent(sina);
+    }
+
+    function groupId(name, idx) {
+      return 'g-' + idx + '-' + String(name).replace(/[^\w\u4e00-\u9fff-]+/g, '_').slice(0, 40);
+    }
+
+    function chip(value, label) {
+      return (
+        '<span class="stat-chip"><b>' + esc(String(value)) + '</b>' +
+        '<span class="lab">' + esc(label) + '</span></span>'
+      );
+    }
+
+    function renderLadder(rows) {
+      const el = document.getElementById('ladder');
+      if (!Array.isArray(rows) || !rows.length) {
+        el.hidden = true;
+        el.innerHTML = '';
+        return;
+      }
+      el.hidden = false;
+      el.innerHTML =
+        '<span class="h">连板梯队</span>' +
+        rows.map((g) => {
+          const names = (g.stock_list || []).map((s) => s.secu_name).join('、');
+          return (
+            '<span class="item"><span class="hgt">' + esc(g.height) + '板</span>' +
+            esc(names) + '</span>'
+          );
+        }).join('');
+    }
+
+    function renderTable(list) {
+      const reasonCls = reasonFull ? 'reason' : 'reason clamp';
+      return (
+        '<table><thead><tr>' +
+          '<th style="width:72px">名称</th>' +
+          '<th style="width:64px">代码</th>' +
+          '<th style="width:64px">涨幅</th>' +
+          '<th style="width:56px">现价</th>' +
+          '<th style="width:64px">市值</th>' +
+          '<th style="width:72px">涨停时刻</th>' +
+          '<th style="width:72px">连板</th>' +
+          '<th style="width:120px">标签</th>' +
+          '<th>涨停原因</th>' +
+        '</tr></thead><tbody>' +
+        list.map((s) => {
+          const pct = fmtPct(s.change);
+          const tags = Array.isArray(s.up_tags) ? s.up_tags : [];
+          const code = toPureCode(s.secu_code);
+          return (
+            '<tr>' +
+              '<td class="name"><a href="' + esc(klineUrl(s.secu_code)) +
+                '" target="_blank" rel="noopener">' + esc(s.secu_name) + '</a></td>' +
+              '<td class="code">' + esc(code) + '</td>' +
+              '<td class="pct ' + pct.cls + ' num">' + esc(pct.text) + '</td>' +
+              '<td class="num">' + esc(fmtPrice(s.last_px)) + '</td>' +
+              '<td class="num">' + esc(fmtYi(s.cmc)) + '</td>' +
+              '<td class="num">' + esc(fmtTime(s.time)) + '</td>' +
+              '<td class="num">' + esc(s.up_num || '--') + '</td>' +
+              '<td><span class="tags">' +
+                tags.map((t) => '<span class="tag">' + esc(t) + '</span>').join('') +
+              '</span></td>' +
+              '<td><div class="' + reasonCls + '" title="' + esc(s.up_reason || '') + '">' +
+                esc(s.up_reason || '--') + '</div></td>' +
+            '</tr>'
+          );
+        }).join('') +
+        '</tbody></table>'
+      );
+    }
+
+    function render(payload) {
+      const plates = Array.isArray(payload.plate_stock) ? payload.plate_stock : [];
+      const continuous = Array.isArray(payload.continuous_limit_up)
+        ? payload.continuous_limit_up : [];
+      const stockCount = plates.reduce(
+        (n, p) => n + ((p.stock_list && p.stock_list.length) || 0), 0
+      );
+      document.getElementById('stats').innerHTML =
+        chip(stockCount, '涨停') +
+        chip(plates.length, '概念') +
+        chip(payload.date || '--', '日期');
+
+      renderLadder(continuous);
+
+      document.getElementById('toc').innerHTML = plates.map((p, i) =>
+        '<a href="#' + groupId(p.secu_name, i) + '">' + esc(p.secu_name) +
+        '<span class="n">' + ((p.stock_list && p.stock_list.length) || 0) + '</span></a>'
+      ).join('') || '';
+
+      if (!plates.length) {
+        document.getElementById('root').innerHTML =
+          '<div class="empty">' + (payload.error ? esc(payload.error) : '暂无数据') + '</div>';
+        return;
+      }
+
+      document.getElementById('root').innerHTML = plates.map((p, i) => {
+        const list = Array.isArray(p.stock_list) ? p.stock_list : [];
+        const pct = fmtPct(p.change);
+        const name = p.secu_name || '未命名';
+        const isCollapsed = collapsed.has(name);
+        return (
+          '<section class="group' + (isCollapsed ? ' collapsed' : '') +
+            '" id="' + groupId(name, i) + '" data-group-name="' + esc(name) + '">' +
+            '<div class="group-hd" data-group-toggle="1" title="点击折叠/展开">' +
+              '<span class="caret">▼</span>' +
+              '<h2>' + esc(name) +
+                '<span class="pcp ' + pct.cls + '">' + esc(pct.text) + '</span>' +
+                (p.up_reason
+                  ? '<span class="plate-reason" title="' + esc(p.up_reason) + '">' +
+                      esc(p.up_reason) + '</span>'
+                  : '') +
+              '</h2>' +
+              '<span class="meta">' +
+                (p.plate_stock_up_num != null ? p.plate_stock_up_num : list.length) +
+                ' 只涨停</span>' +
+            '</div>' +
+            '<div class="group-body">' + (list.length ? renderTable(list) : '<div class="empty">无成分</div>') +
+            '</div>' +
+          '</section>'
+        );
+      }).join('');
+    }
+
+    async function load() {
+      const status = document.getElementById('status');
+      status.textContent = '加载中…';
+      const date = (pageQs.get('date') || '').replace(/\D/g, '');
+      const qs = date.length === 8 ? ('?date=' + date) : '';
+      try {
+        const res = await fetch('/api/zt/cls-up-down' + qs, { cache: 'no-store' });
+        const data = await res.json();
+        if (!data.ok) {
+          status.textContent = '失败';
+          document.getElementById('root').innerHTML =
+            '<div class="err">加载失败：' + esc(data.error || res.status) +
+            (data.upstream ? '<br/><code>' + esc(data.upstream) + '</code>' : '') +
+            '</div>';
+          return;
+        }
+        document.getElementById('pageSub').innerHTML =
+          '数据源 <code>财联社</code> · 代理 <code>/api/zt/cls-up-down</code>' +
+          (data.upstream ? ' · 上游 <code>' + esc(data.upstream) + '</code>' : '') +
+          (data.stale ? ' · <strong>缓存兜底</strong>' : '');
+        render(data);
+        status.textContent = '已更新 ' + new Date().toLocaleTimeString();
+      } catch (e) {
+        status.textContent = '失败';
+        document.getElementById('root').innerHTML =
+          '<div class="err">请求异常：' + esc(e && e.message ? e.message : e) + '</div>';
+      }
+    }
+
+    document.getElementById('btnRefresh').addEventListener('click', load);
+    document.getElementById('chkReasonFull').addEventListener('change', (e) => {
+      reasonFull = !!e.target.checked;
+      try { localStorage.setItem(LS_REASON, reasonFull ? '1' : '0'); } catch (_) {}
+      load();
+    });
+    document.getElementById('root').addEventListener('click', (e) => {
+      const hd = e.target.closest('[data-group-toggle]');
+      if (!hd) return;
+      if (e.target.closest('a')) return;
+      const sec = hd.closest('.group');
+      if (!sec) return;
+      const name = sec.getAttribute('data-group-name') || '';
+      sec.classList.toggle('collapsed');
+      if (sec.classList.contains('collapsed')) collapsed.add(name);
+      else collapsed.delete(name);
+      try { localStorage.setItem(LS_COLLAPSED, JSON.stringify([...collapsed])); } catch (_) {}
+    });
+
+    load();
+  </script>
+</body>
+</html>

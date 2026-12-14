@@ -10,9 +10,52 @@ import logging
 import time
 from typing import Any
 
-from .client import flash_get
+from .client import flash_get, http_get_json
 
 _log = logging.getLogger("xuangubao.pools")
+
+
+def _fetch_pool_payload(
+    upstream_key: str,
+    *,
+    date: str | None = None,
+    timeout: float = 8.0,
+) -> Any:
+    """优先使用可配置 URL 模板（limit_up_sources），否则回退默认 flash-api。"""
+    try:
+        from limit_up_sources.config import get_source
+
+        src = get_source("xuangubao")
+        tpl = str(src.get("url_template") or "").strip()
+    except Exception:  # noqa: BLE001
+        tpl = ""
+
+    if tpl and "{pool_name}" in tpl:
+        url = tpl.replace("{pool_name}", upstream_key)
+        if "{date}" in url:
+            url = url.replace("{date}", date or "")
+        elif date:
+            sep = "&" if "?" in url else "?"
+            url = f"{url}{sep}date={date}"
+        # 去掉空 date=
+        if "date=" in url and (not date):
+            import urllib.parse
+
+            parsed = urllib.parse.urlparse(url)
+            qs = [
+                (k, v)
+                for k, v in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+                if not (k == "date" and not v)
+            ]
+            url = urllib.parse.urlunparse(
+                parsed._replace(query=urllib.parse.urlencode(qs, doseq=True))
+            )
+        return http_get_json(url, timeout=timeout)
+
+    params: dict[str, Any] = {"pool_name": upstream_key}
+    if date:
+        params["date"] = date
+    return flash_get("/api/pool/detail", params, timeout=timeout)
 
 # 上游真实可用（成分集合与 limit_up 可区分）
 UPSTREAM_POOL_NAMES = frozenset(
@@ -81,12 +124,9 @@ def fetch_pool_items(
         return list(cached[1])
 
     upstream_key = "limit_up" if key in DERIVED_POOL_NAMES else key
-    params: dict[str, Any] = {"pool_name": upstream_key}
-    if date:
-        params["date"] = date
 
     try:
-        payload = flash_get("/api/pool/detail", params, timeout=_TIMEOUT)
+        payload = _fetch_pool_payload(upstream_key, date=date, timeout=_TIMEOUT)
     except Exception as e:  # noqa: BLE001
         _log.warning("pool fetch failed %s: %s", cache_key, e)
         if cached:

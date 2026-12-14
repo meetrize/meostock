@@ -2646,6 +2646,7 @@ def fupan_demo() -> FileResponse:
 
 _XGB_POOL_PAGE = STATIC_DIR / "xgb-pool.html"
 _XGB_PLATE_PAGE = STATIC_DIR / "xgb-plate.html"
+_CLS_UP_DOWN_PAGE = STATIC_DIR / "cls-up-down.html"
 try:
     from xuangubao.pools import POOL_NAMES as _XGB_POOL_NAMES
 except Exception:  # noqa: BLE001
@@ -2693,6 +2694,13 @@ def xgb_pool_page() -> FileResponse:
 def xgb_plate_page(plate_id: str | None = None) -> FileResponse:
     """选股宝概念成分股页（涨停池概念名点击进入）。"""
     return FileResponse(_XGB_PLATE_PAGE, headers=dict(_NO_CACHE_HTML))
+
+
+@app.get("/cls-up-down", response_model=None)
+@app.get("/cls-up-down/", response_model=None)
+def cls_up_down_page() -> FileResponse:
+    """财联社涨停驱动分析页（概念分组 + 涨停原因）。"""
+    return FileResponse(_CLS_UP_DOWN_PAGE, headers=dict(_NO_CACHE_HTML))
 
 
 class KlineNavBody(BaseModel):
@@ -2895,6 +2903,68 @@ def zt_xuangubao_pool(
             status_code=400,
         )
     return _xuangubao_pool(key, date=day)
+
+
+@app.get("/api/zt/cls-up-down")
+def zt_cls_up_down(
+    date: str | None = Query(None, description="交易日 YYYYMMDD 或 YYYY-MM-DD"),
+) -> JSONResponse:
+    """代理财联社涨停驱动分析（up_down_analysis）。"""
+    try:
+        from limit_up_sources import fetch_cls_up_down
+
+        payload = fetch_cls_up_down(date)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse(
+            {"ok": False, "source": "cls", "error": str(e)},
+            status_code=502,
+        )
+    status = 200 if payload.get("ok") else 502
+    return JSONResponse(payload, status_code=status)
+
+
+@app.get("/api/zt/limit-up-sources")
+def zt_limit_up_sources() -> JSONResponse:
+    """列出涨停双数据源及当前上游 URL 模板。"""
+    try:
+        from limit_up_sources import list_sources, load_config
+
+        cfg = load_config()
+        return JSONResponse(
+            {
+                "ok": True,
+                "path": cfg.get("path"),
+                "sources": list_sources(),
+            }
+        )
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+class LimitUpSourceBody(BaseModel):
+    url_template: str = Field(..., description="上游 URL 模板，可含 {date}/{pool_name}")
+
+
+@app.put("/api/zt/limit-up-sources/{source_id}")
+def zt_limit_up_source_update(source_id: str, body: LimitUpSourceBody) -> JSONResponse:
+    """更新某一数据源的上游 URL（写入 data/limit_up_sources.json）。"""
+    try:
+        from limit_up_sources import save_source_url
+
+        src = save_source_url(source_id, body.url_template)
+        return JSONResponse({"ok": True, "source": src})
+    except KeyError as e:
+        return JSONResponse(
+            {"ok": False, "error": str(e), "error_code": "bad_source"},
+            status_code=404,
+        )
+    except ValueError as e:
+        return JSONResponse(
+            {"ok": False, "error": str(e), "error_code": "bad_url"},
+            status_code=400,
+        )
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
 
 def _xgb_yahoo_to_cn(symbol: str) -> str:

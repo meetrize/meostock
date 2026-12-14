@@ -606,9 +606,9 @@
       (historyMode ? '历史' + historyDate + ' · ' : '') + pool.title;
     document.getElementById('pageSub').innerHTML = historyMode
       ? '历史快照 <code>/api/zt/history/day?date=' + historyDate + '&amp;pool=' + pool.id + '</code>。'
-      : '数据源 <code>/api/zt/pool?pool=' + pool.id + '</code>' +
+      : '数据来源 <code>选股宝</code> · 代理 <code>/api/zt/pool?pool=' + pool.id + '</code>' +
         (pool.note ? ' · ' + pool.note : '') +
-        '。按<strong>概念分组</strong>；表头排序（升序→降序→取消）；拖动表头改列序。';
+        '。上游 URL 可在看板「修改接口」中配置。按<strong>概念分组</strong>；表头排序；拖动表头改列序。';
     document.getElementById('poolNav').innerHTML = Object.values(POOL_META).map((p) =>
       '<a class="pill' + (p.id === poolId ? ' active' : '') + '" href="' + p.path +
         (historyMode ? '?date=' + historyDate : '') + '">' + p.title + '</a>'

@@ -1,0 +1,16 @@
+{
+  "sources": {
+    "cls": {
+      "name": "财联社",
+      "label": "涨停驱动（财联社）",
+      "url_template": "https://x-quote.cls.cn/v2/quote/a/plate/up_down_analysis?date={date}&up_limit=1",
+      "note": "板块驱动因素 + 各涨停股涨停原因；{date}=YYYYMMDD"
+    },
+    "xuangubao": {
+      "name": "选股宝",
+      "label": "涨停池（选股宝）",
+      "url_template": "https://flash-api.xuangubao.cn/api/pool/detail?pool_name={pool_name}",
+      "note": "按概念分组的涨停池；{pool_name}、可选 {date}=YYYY-MM-DD"
+    }
+  }
+}
