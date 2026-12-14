@@ -28,6 +28,9 @@ const EndOfDayPicker = lazy(() =>
 const QuotesMarket = lazy(() =>
   import('@/pages/QuotesMarket').then((mod) => ({ default: mod.QuotesMarket }))
 );
+const NewsPortal = lazy(() =>
+  import('@/pages/NewsPortal').then((mod) => ({ default: mod.NewsPortal }))
+);
 const NewsTimeline = lazy(() =>
   import('@/pages/NewsTimeline').then((mod) => ({ default: mod.NewsTimeline }))
 );
@@ -140,6 +143,10 @@ const browserRouter = createBrowserRouter(
         },
         {
           path: 'news',
+          element: withSuspense(<NewsPortal />),
+        },
+        {
+          path: 'news/timeline',
           element: withSuspense(<NewsTimeline />),
         },
         {

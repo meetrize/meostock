@@ -2933,7 +2933,7 @@ export function QuotesMarket() {
     const name = String(row.name || '');
     const qs = new URLSearchParams({ symbol: sym });
     if (name) qs.set('name', name);
-    window.open(`/dashboard/news?${qs.toString()}`, '_blank', 'noopener,noreferrer');
+    window.open(`/dashboard/news/timeline?${qs.toString()}`, '_blank', 'noopener,noreferrer');
   };
 
   /** 用当前筛选排序结果打开多面板（可超一屏，多面板内翻页） */

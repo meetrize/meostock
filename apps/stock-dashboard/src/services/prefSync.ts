@@ -23,6 +23,7 @@ const SYNC_PREFIXES = [
   'end-of-day-picker-',
   'stock-dashboard:custom-workspaces:',
   'stock-dashboard:overview-portal:',
+  'stock-dashboard:news-portal:',
   'favorites.columns',
 ] as const;
 

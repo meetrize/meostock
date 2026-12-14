@@ -671,7 +671,7 @@ function ArticleRow({
                   <a
                     key={inst.id}
                     className={`${styles.chip} ${self ? styles.chipSelf : ''}`}
-                    href={`/dashboard/news?symbol=${encodeURIComponent(inst.chart_symbol)}&name=${encodeURIComponent(inst.name)}`}
+                    href={`/dashboard/news/timeline?symbol=${encodeURIComponent(inst.chart_symbol)}&name=${encodeURIComponent(inst.name)}`}
                     onClick={(e) => {
                       if (self) e.preventDefault();
                       e.stopPropagation();

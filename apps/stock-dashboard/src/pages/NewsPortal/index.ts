@@ -1,0 +1,1 @@
+export { NewsPortal } from './NewsPortal';
