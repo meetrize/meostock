@@ -13,6 +13,7 @@ import 'react-grid-layout/css/styles.css';
 import { WidgetChrome } from '@/pages/Dashboard/portal/WidgetChrome';
 import { ClsColumnPanel } from './ClsColumnPanel';
 import {
+  BUILTIN_NEWS_PANEL_IDS,
   NEWS_PORTAL_COLS,
   NEWS_PORTAL_GUTTER,
   NEWS_PORTAL_ROW_HEIGHT,
@@ -243,7 +244,7 @@ export function NewsPortalCanvas({
                       label: '关闭面板',
                       onClick: () => onHide(panel.id),
                     },
-                    ...(panel.id !== 'panzhongbao'
+                    ...(!BUILTIN_NEWS_PANEL_IDS.has(panel.id)
                       ? [
                           {
                             id: 'delete',

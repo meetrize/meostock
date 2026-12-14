@@ -159,3 +159,130 @@ INFO:     Application startup complete.
 INFO:     Uvicorn running on http://0.0.0.0:8765 (Press CTRL+C to quit)
 INFO:     127.0.0.1:57276 - "GET /api/cache/sync/progress HTTP/1.1" 200 OK
 INFO:     127.0.0.1:57277 - "GET /api/tushare/sync/progress HTTP/1.1" 200 OK
+(eval):23: command not found: setsid
+启动大盘云图 Next.js → http://127.0.0.1:8766/dapan/
+▲ Next.js 16.3.3
+- Local:         http://127.0.0.1:8766
+- Network:       http://127.0.0.1:8766
+✓ Ready in 115ms
+✓ Running next.config.ts took 84ms
+大盘云图已就绪
+
+服务已就绪（Ctrl+C 停止全部）· 监听 0.0.0.0:8765
+  本机:
+    K 线:     http://127.0.0.1:8765/
+    看板:     http://127.0.0.1:8765/dashboard/
+    行情:     http://127.0.0.1:8765/dashboard/quotes
+    大盘云图: http://127.0.0.1:8765/dapan/
+    涨停复盘: http://127.0.0.1:8765/fupan
+    插件中转: http://127.0.0.1:8765/xnge/
+  局域网:
+    http://192.168.31.111:8765/
+    http://192.168.31.111:8765/dashboard/quotes
+  公网(frp): http://117.72.44.160:53076/
+
+INFO:     Started server process [50632]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8765 (Press CTRL+C to quit)
+INFO:     127.0.0.1:56813 - "GET /dashboard/ HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56818 - "GET /api/news/cls-column/defaults HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56819 - "POST /api/news/cls-column HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56827 - "GET /dashboard/news HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56890 - "GET /api/cache/snapshot?market=cn&codes=sh601211%2Csh688130%2Csh603906%2Csh688161%2Csh600180%2Csz300900%2Csz000555%2Csh600396%2Csh600478%2Csz000520 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56892 - "GET /api/cache/snapshot?market=us&codes=SHOC%2CNDAQ%2CLI HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56891 - "GET /api/cache/snapshot?market=fund&codes=159760%2C588170 HTTP/1.1" 200 OK
+启动大盘云图 Next.js → http://127.0.0.1:8766/dapan/
+▲ Next.js 16.3.3
+- Local:         http://127.0.0.1:8766
+- Network:       http://127.0.0.1:8766
+✓ Ready in 107ms
+✓ Running next.config.ts took 16ms
+大盘云图已就绪
+
+服务已就绪（Ctrl+C 停止全部）· 监听 0.0.0.0:8765
+  本机:
+    K 线:     http://127.0.0.1:8765/
+    看板:     http://127.0.0.1:8765/dashboard/
+    行情:     http://127.0.0.1:8765/dashboard/quotes
+    大盘云图: http://127.0.0.1:8765/dapan/
+    涨停复盘: http://127.0.0.1:8765/fupan
+    插件中转: http://127.0.0.1:8765/xnge/
+  局域网:
+    http://192.168.31.111:8765/
+    http://192.168.31.111:8765/dashboard/quotes
+  公网(frp): http://117.72.44.160:53076/
+
+INFO:     Started server process [52614]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8765 (Press CTRL+C to quit)
+INFO:     192.168.31.223:60700 - "GET /dashboard/quotes HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57556 - "GET /dashboard/quotes HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60700 - "GET /dashboard/assets/index-CUdXzW6f.js HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60702 - "GET /dashboard/assets/motion-vendor-BG1rCNgN.js HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60703 - "GET /dashboard/assets/index-C5_M64Rz.css HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60704 - "GET /dashboard/assets/react-vendor-DOIPIytN.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57557 - "GET /dashboard/quotes HTTP/1.1" 200 OK
+INFO:     192.168.31.111:57559 - "GET /dashboard/quotes HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60706 - "HEAD /feed HTTP/1.1" 404 Not Found
+INFO:     192.168.31.223:60707 - "HEAD /feed/ HTTP/1.1" 404 Not Found
+INFO:     192.168.31.223:60708 - "HEAD /rss HTTP/1.1" 404 Not Found
+INFO:     192.168.31.223:60709 - "HEAD /rss/ HTTP/1.1" 404 Not Found
+INFO:     192.168.31.223:60710 - "HEAD /atom.xml HTTP/1.1" 404 Not Found
+INFO:     192.168.31.223:60711 - "HEAD /feed.xml HTTP/1.1" 404 Not Found
+INFO:     192.168.31.223:60704 - "GET /dashboard/assets/chevron-left-PuhZ5YBp.js HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60700 - "GET /dashboard/assets/arrow-up-BrDwXuZJ.js HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60702 - "GET /dashboard/assets/index-D5Mk7V06.js HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60703 - "GET /dashboard/assets/minimize-2-o9S_3HC7.js HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60707 - "HEAD /rss.xml HTTP/1.1" 404 Not Found
+INFO:     192.168.31.223:60708 - "HEAD /index.xml HTTP/1.1" 404 Not Found
+INFO:     192.168.31.223:60704 - "GET /dashboard/assets/index-5R9hqPDB.css HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60703 - "GET /api/cache/sync/progress HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60712 - "GET /dashboard/assets/chevron-right-888cZ8o5.js HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60713 - "GET /dashboard/assets/columns-3-ZkPvwDv6.js HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60704 - "GET /api/tushare/sync/progress HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60703 - "GET /api/auth/config HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60713 - "POST /api/cache/mode HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60712 - "GET /api/auth/me HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60704 - "POST /api/cache/source HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60703 - "GET /api/user/prefs?namespace=dashboard HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60713 - "GET /api/tushare/catalog HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60704 - "GET /api/cache/kline/bulk-sync/progress HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60712 - "GET /api/cache/snapshot?market=cn&slim=1 HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60713 - "GET /api/cache/board-concepts/stock?category=concept&codes=300977%2C301287%2C300258%2C301120%2C920222%2C920906%2C688311%2C301172%2C300804%2C300444%2C301368%2C301055%2C300913%2C301160%2C301578%2C300376%2C688433%2C300915%2C301525%2C300880%2C301512%2C920046%2C600376%2C002467%2C600719%2C600223%2C600726%2C605011%2C002086%2C603307%2C001212%2C001201%2C600818%2C002992%2C603448%2C003039%2C002838%2C600475%2C001259%2C603191 HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60704 - "GET /api/company/ultimate-controllers?codes=300977%2C301287%2C300258%2C301120%2C920222%2C920906%2C688311%2C301172%2C300804%2C300444%2C301368%2C301055%2C300913%2C301160%2C301578%2C300376%2C688433%2C300915%2C301525%2C300880%2C301512%2C920046%2C600376%2C002467%2C600719%2C600223%2C600726%2C605011%2C002086%2C603307%2C001212%2C001201%2C600818%2C002992%2C603448%2C003039%2C002838%2C600475%2C001259%2C603191%2C603595%2C605179%2C603915%2C002010%2C002364%2C603667%2C002432%2C001232%2C605068%2C603370 HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60712 - "GET /api/cache/board-concepts/stock?category=concept&codes=603595%2C605179%2C603915%2C002010%2C002364%2C603667%2C002432%2C001232%2C605068%2C603370 HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60703 - "GET /api/tushare/trade-date HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60713 - "GET /api/cache/sync/progress HTTP/1.1" 200 OK
+INFO:     192.168.31.223:60704 - "GET /api/tushare/sync/progress HTTP/1.1" 200 OK
+启动大盘云图 Next.js → http://127.0.0.1:8766/dapan/
+▲ Next.js 16.3.3
+- Local:         http://127.0.0.1:8766
+- Network:       http://127.0.0.1:8766
+✓ Ready in 121ms
+✓ Running next.config.ts took 84ms
+大盘云图已就绪
+
+服务已就绪（Ctrl+C 停止全部）· 监听 0.0.0.0:8765
+  本机:
+    K 线:     http://127.0.0.1:8765/
+    看板:     http://127.0.0.1:8765/dashboard/
+    行情:     http://127.0.0.1:8765/dashboard/quotes
+    大盘云图: http://127.0.0.1:8765/dapan/
+    涨停复盘: http://127.0.0.1:8765/fupan
+    插件中转: http://127.0.0.1:8765/xnge/
+  局域网:
+    http://192.168.31.111:8765/
+    http://192.168.31.111:8765/dashboard/quotes
+  公网(frp): http://117.72.44.160:53076/
+
+INFO:     Started server process [63966]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8765 (Press CTRL+C to quit)
+INFO:     127.0.0.1:49966 - "GET /dashboard/news HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49967 - "POST /api/news/cls-column HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49977 - "GET /api/news/cls-column/defaults HTTP/1.1" 200 OK
+INFO:     192.168.31.223:61408 - "GET /api/cache/sync/progress HTTP/1.1" 200 OK
+INFO:     192.168.31.223:61409 - "GET /api/tushare/sync/progress HTTP/1.1" 200 OK

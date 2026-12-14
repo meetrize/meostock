@@ -5,6 +5,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Layout } from 'react-grid-layout';
 import {
+  BUILTIN_NEWS_PANEL_IDS,
+  DEFAULT_FENGKOU_YANBAO_URL,
   DEFAULT_PANEL_LAYOUT,
   DEFAULT_PANZHONGBAO_URL,
   NEWS_PORTAL_STORAGE_KEY,
@@ -28,21 +30,35 @@ function applyConstraints(item: NewsLayoutItem): NewsLayoutItem {
 }
 
 function createDefaultState(): NewsPortalPersistedState {
-  const id = 'panzhongbao';
+  const left = 'panzhongbao';
+  const right = 'fengkouyanbao';
   return {
     version: 1,
     panels: [
       {
-        id,
+        id: left,
         title: '盘中宝',
         url: DEFAULT_PANZHONGBAO_URL,
+        visible: true,
+      },
+      {
+        id: right,
+        title: '风口研报',
+        url: DEFAULT_FENGKOU_YANBAO_URL,
         visible: true,
       },
     ],
     layout: [
       applyConstraints({
-        i: id,
+        i: left,
         x: 0,
+        y: 0,
+        w: DEFAULT_PANEL_LAYOUT.w,
+        h: DEFAULT_PANEL_LAYOUT.h,
+      }),
+      applyConstraints({
+        i: right,
+        x: 12,
         y: 0,
         w: DEFAULT_PANEL_LAYOUT.w,
         h: DEFAULT_PANEL_LAYOUT.h,
@@ -74,19 +90,30 @@ function isPanel(value: unknown): value is NewsPanelConfig {
   );
 }
 
-function ensurePanzhongbao(state: NewsPortalPersistedState): NewsPortalPersistedState {
-  if (state.panels.some((p) => p.id === 'panzhongbao')) {
-    return {
-      ...state,
-      layout: state.layout.map(applyConstraints),
-    };
-  }
+function ensureBuiltinPanels(state: NewsPortalPersistedState): NewsPortalPersistedState {
   const fresh = createDefaultState();
-  return {
-    version: 1,
-    panels: [...fresh.panels, ...state.panels],
-    layout: [...fresh.layout, ...state.layout.map(applyConstraints)],
-  };
+  const panels = [...state.panels];
+  const layout = state.layout.map(applyConstraints);
+  const existingIds = new Set(panels.map((p) => p.id));
+
+  for (const panel of fresh.panels) {
+    if (existingIds.has(panel.id)) continue;
+    panels.push(panel);
+    const preferred = fresh.layout.find((l) => l.i === panel.id)!;
+    const conflict = layout.some(
+      (l) =>
+        preferred.x < l.x + l.w &&
+        preferred.x + preferred.w > l.x &&
+        preferred.y < l.y + l.h &&
+        preferred.y + preferred.h > l.y
+    );
+    layout.push(
+      applyConstraints(conflict ? { ...placeNewItem(layout), i: panel.id } : preferred)
+    );
+    existingIds.add(panel.id);
+  }
+
+  return { version: 1, panels, layout };
 }
 
 function loadState(): NewsPortalPersistedState {
@@ -108,7 +135,12 @@ function loadState(): NewsPortalPersistedState {
       .filter((item) => panelIds.has(item.i))
       .map(applyConstraints);
     if (panels.length === 0) return createDefaultState();
-    return ensurePanzhongbao({ version: 1, layout, panels });
+    const next = ensureBuiltinPanels({ version: 1, layout, panels });
+    // 补齐内置面板后立刻落盘，避免刷新丢失
+    if (next.panels.length !== panels.length || next.layout.length !== layout.length) {
+      saveState(next);
+    }
+    return next;
   } catch {
     return createDefaultState();
   }
@@ -250,7 +282,7 @@ export function useNewsPortalLayout() {
 
   const removePanel = useCallback(
     (id: string) => {
-      if (id === 'panzhongbao') {
+      if (BUILTIN_NEWS_PANEL_IDS.has(id)) {
         hidePanel(id);
         return;
       }

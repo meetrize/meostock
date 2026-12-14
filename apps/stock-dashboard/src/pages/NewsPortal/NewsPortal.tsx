@@ -60,7 +60,7 @@ export function NewsPortal() {
           <h1 className={styles.title}>资讯</h1>
         </div>
         <p className={styles.subtitle}>
-          自定义多资讯 Portal：拖动排序、调整宽高、设置源 URL；面板可关闭后再添加显示。默认「盘中宝」来自财联社专栏。
+          自定义多资讯 Portal：拖动排序、调整宽高、设置源 URL；面板可关闭后再添加显示。默认「盘中宝」「风口研报」来自财联社专栏。
         </p>
       </header>
 
@@ -113,7 +113,11 @@ export function NewsPortal() {
             const cur = panels.find((p) => p.id === id);
             if (!cur || cur.title === title) return;
             // 仅在默认名时用上游专栏标题覆盖
-            if (cur.title === '新资讯面板' || cur.title === '盘中宝') {
+            if (
+              cur.title === '新资讯面板' ||
+              cur.title === '盘中宝' ||
+              cur.title === '风口研报'
+            ) {
               updatePanel(id, { title });
             }
           }}

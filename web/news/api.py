@@ -22,12 +22,19 @@ FEEDGEN_BASE_URL = os.environ.get("FEEDGEN_BASE_URL", "http://127.0.0.1:3000").r
 FEEDGEN_SERVICE_TOKEN = os.environ.get("FEEDGEN_SERVICE_TOKEN", "").strip()
 _TIMEOUT_SEC = float(os.environ.get("FEEDGEN_NEWS_TIMEOUT", "12") or 12)
 
-# 财联社专栏 detail 默认（盘中宝 type=20015）；token/sign 可能过期，前端可改
+# 财联社专栏 detail 默认；token/sign 可能过期，前端可改
 DEFAULT_CLS_PANZHONGBAO_URL = (
     "https://i.cls.cn/featured/v2/column/detail"
     "?province_code=3201&mb=OnePlus-PJA110&os=android&ov=36&sv=8.8.6"
     "&app=cailianpress&net=&uid=5720331"
     "&sign=10c46458fa82ab33f39a07f21a43727a&type=20015&motif=0"
+    "&token=8qxDQj0hpGsvz0Xs9csG17MP4R0qCEFJ5720331&channel=19"
+)
+DEFAULT_CLS_FENGKOU_YANBAO_URL = (
+    "https://i.cls.cn/featured/v2/column/detail"
+    "?province_code=3201&mb=OnePlus-PJA110&os=android&ov=36&sv=8.8.6"
+    "&app=cailianpress&net=&uid=5720331"
+    "&sign=8e4e41127002b5f03a2ec3a31c9d00ec&type=20021&motif=0"
     "&token=8qxDQj0hpGsvz0Xs9csG17MP4R0qCEFJ5720331&channel=19"
 )
 _CLS_ALLOWED_HOSTS = frozenset({"i.cls.cn", "api3.cls.cn", "www.cls.cn", "x-quote.cls.cn"})
@@ -253,7 +260,13 @@ def news_cls_column_defaults() -> JSONResponse:
                     "title": "盘中宝",
                     "url": DEFAULT_CLS_PANZHONGBAO_URL,
                     "note": "财联社专栏 type=20015；token/sign 失效时可在面板设置中替换 URL",
-                }
+                },
+                {
+                    "id": "fengkouyanbao",
+                    "title": "风口研报",
+                    "url": DEFAULT_CLS_FENGKOU_YANBAO_URL,
+                    "note": "财联社专栏 type=20021；token/sign 失效时可在面板设置中替换 URL",
+                },
             ],
         }
     )
