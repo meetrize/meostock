@@ -1,4 +1,7 @@
-"""盘后抓取涨跌停池并落库。"""
+"""盘后抓取涨跌停池并落库。
+
+涨停（limit_up）默认走财联社涨停驱动；跌停仍尝试选股宝（可能失效）。
+"""
 
 from __future__ import annotations
 
@@ -8,10 +11,14 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from zt_history import store
+from zt_history.cls_map import build_from_cls_plates
 from zt_history.xgb_client import POOLS, fetch_plate_data, fetch_pool_items
 
 _log = logging.getLogger("zt_history.capture")
 _SH = ZoneInfo("Asia/Shanghai")
+
+# 盘后默认：涨停必抓（财联社）；跌停尽力（选股宝）
+DEFAULT_EOD_POOLS: tuple[str, ...] = ("limit_up", "limit_down")
 
 
 def shanghai_ymd(now: datetime | None = None) -> str:
@@ -203,30 +210,117 @@ def _build_from_items(
     return stocks, themes, memberships, api_ids
 
 
-def capture_pool(
+def _resolve_td(
+    trade_date: str | None,
+    *,
+    force: bool,
+    pool: str,
+) -> dict[str, Any]:
+    if trade_date:
+        td = "".join(c for c in trade_date if c.isdigit())
+        if len(td) != 8:
+            return {"ok": False, "error": "trade_date 须为 YYYYMMDD", "pool": pool}
+        return {"ok": True, "trade_date": td}
+    cal = resolve_capture_trade_date(force=force)
+    if not cal.get("ok"):
+        return {
+            "ok": False,
+            "skipped": True,
+            "reason": cal.get("reason"),
+            "trade_date": cal.get("trade_date"),
+            "pool": pool,
+        }
+    return {"ok": True, "trade_date": str(cal["trade_date"])}
+
+
+def capture_pool_cls_limit_up(
+    *,
+    trade_date: str | None = None,
+    force: bool = False,
+) -> dict[str, Any]:
+    """从财联社涨停驱动全量写入 limit_up 日终快照。"""
+    pool = "limit_up"
+    resolved = _resolve_td(trade_date, force=force, pool=pool)
+    if not resolved.get("ok"):
+        return resolved
+    td = str(resolved["trade_date"])
+
+    try:
+        from limit_up_sources import fetch_cls_up_down
+
+        payload = fetch_cls_up_down(td)
+    except Exception as exc:  # noqa: BLE001
+        _log.exception("fetch cls up_down failed")
+        store.replace_day_snapshot(
+            trade_date=td,
+            pool=pool,
+            stocks=[],
+            themes=[],
+            memberships=[],
+            status="error",
+            error=str(exc),
+            source="cls",
+        )
+        return {"ok": False, "error": str(exc), "trade_date": td, "pool": pool, "source": "cls"}
+
+    if not payload.get("ok"):
+        err = str(payload.get("error") or "cls fetch failed")
+        store.replace_day_snapshot(
+            trade_date=td,
+            pool=pool,
+            stocks=[],
+            themes=[],
+            memberships=[],
+            status="error",
+            error=err,
+            source="cls",
+        )
+        return {
+            "ok": False,
+            "error": err,
+            "trade_date": td,
+            "pool": pool,
+            "source": "cls",
+            "upstream": payload.get("upstream"),
+        }
+
+    plates = payload.get("plate_stock") if isinstance(payload.get("plate_stock"), list) else []
+    stocks, themes, memberships = build_from_cls_plates(plates)
+    meta = store.replace_day_snapshot(
+        trade_date=td,
+        pool=pool,
+        stocks=stocks,
+        themes=themes,
+        memberships=memberships,
+        status="ok",
+        source="cls",
+    )
+    return {
+        "ok": True,
+        "trade_date": td,
+        "pool": pool,
+        "source": "cls",
+        "upstream": payload.get("upstream"),
+        "stock_count": meta["stock_count"],
+        "theme_count": meta["theme_count"],
+        "captured_at": meta["captured_at"],
+    }
+
+
+def capture_pool_xgb(
     pool: str,
     *,
     trade_date: str | None = None,
     force: bool = False,
 ) -> dict[str, Any]:
+    """选股宝池抓取（兼容旧路径；上游失效时返回 error）。"""
     if pool not in POOLS:
         return {"ok": False, "error": f"pool 须为 {' | '.join(POOLS)}", "pool": pool}
 
-    if trade_date:
-        td = "".join(c for c in trade_date if c.isdigit())
-        if len(td) != 8:
-            return {"ok": False, "error": "trade_date 须为 YYYYMMDD", "pool": pool}
-    else:
-        cal = resolve_capture_trade_date(force=force)
-        if not cal.get("ok"):
-            return {
-                "ok": False,
-                "skipped": True,
-                "reason": cal.get("reason"),
-                "trade_date": cal.get("trade_date"),
-                "pool": pool,
-            }
-        td = str(cal["trade_date"])
+    resolved = _resolve_td(trade_date, force=force, pool=pool)
+    if not resolved.get("ok"):
+        return resolved
+    td = str(resolved["trade_date"])
 
     try:
         items = fetch_pool_items(pool)
@@ -240,8 +334,15 @@ def capture_pool(
             memberships=[],
             status="error",
             error=str(exc),
+            source="xuangubao",
         )
-        return {"ok": False, "error": str(exc), "trade_date": td, "pool": pool}
+        return {
+            "ok": False,
+            "error": str(exc),
+            "trade_date": td,
+            "pool": pool,
+            "source": "xuangubao",
+        }
 
     stocks, themes, memberships, api_ids = _build_from_items(items, pool=pool)
     plate_data = fetch_plate_data(api_ids)
@@ -264,24 +365,44 @@ def capture_pool(
         themes=themes,
         memberships=memberships,
         status="ok",
+        source="xuangubao",
     )
     return {
         "ok": True,
         "trade_date": td,
         "pool": pool,
+        "source": "xuangubao",
         "stock_count": meta["stock_count"],
         "theme_count": meta["theme_count"],
         "captured_at": meta["captured_at"],
     }
 
 
+def capture_pool(
+    pool: str,
+    *,
+    trade_date: str | None = None,
+    force: bool = False,
+    source: str | None = None,
+) -> dict[str, Any]:
+    """抓取单池。limit_up 默认财联社；limit_down 默认选股宝。"""
+    if pool not in POOLS:
+        return {"ok": False, "error": f"pool 须为 {' | '.join(POOLS)}", "pool": pool}
+    src = (source or "").strip().lower()
+    if not src:
+        src = "cls" if pool == "limit_up" else "xuangubao"
+    if pool == "limit_up" and src in ("cls", "cailian", "default"):
+        return capture_pool_cls_limit_up(trade_date=trade_date, force=force)
+    return capture_pool_xgb(pool, trade_date=trade_date, force=force)
+
+
 def capture_eod(
     *,
     trade_date: str | None = None,
     force: bool = False,
-    pools: tuple[str, ...] = POOLS,
+    pools: tuple[str, ...] = DEFAULT_EOD_POOLS,
 ) -> dict[str, Any]:
-    """抓取涨停+跌停（默认）。非交易日且非 force 则整体跳过。"""
+    """盘后抓取。涨停走财联社；跌停尽力选股宝。非交易日且非 force 则跳过。"""
     if not trade_date:
         cal = resolve_capture_trade_date(force=force)
         if not cal.get("ok"):
@@ -295,15 +416,17 @@ def capture_eod(
         trade_date = str(cal["trade_date"])
 
     results: dict[str, Any] = {}
-    all_ok = True
+    # 涨停成功即视为任务整体可用；跌停失败不拖垮盘后主路径
+    up_ok = True
     for pool in pools:
         r = capture_pool(pool, trade_date=trade_date, force=True)
         results[pool] = r
-        if not r.get("ok"):
-            all_ok = False
+        if pool == "limit_up" and not r.get("ok"):
+            up_ok = False
     return {
-        "ok": all_ok,
+        "ok": up_ok,
         "trade_date": trade_date,
         "pools": results,
         "skipped": False,
+        "source": "cls+xuangubao",
     }

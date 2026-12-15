@@ -142,7 +142,7 @@ function jobHintOf(jobType: string): string | null {
     return 'A 股收盘后用全市场快照补写当日日 K（含指数）。';
   }
   if (jobType === 'zt_pool_eod_snapshot') {
-    return '涨跌停池盘后快照入库。';
+    return '盘后将财联社「涨停驱动」全量写入涨跌停历史（15:30 / 16:00）；跌停仍尽力尝试选股宝。';
   }
   if (jobType.startsWith('portal_kline_eod_')) {
     return 'Dashboard portal 面积图日 K：按该市场盘后拉取并写入本地库。';

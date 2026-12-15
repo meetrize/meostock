@@ -408,22 +408,65 @@
       const status = document.getElementById('status');
       status.textContent = '加载中…';
       const date = (pageQs.get('date') || '').replace(/\D/g, '');
-      const qs = date.length === 8 ? ('?date=' + date) : '';
+      const fromHistory = pageQs.get('from') === 'history' || pageQs.get('history') === '1';
       try {
-        const res = await fetch('/api/zt/cls-up-down' + qs, { cache: 'no-store' });
-        const data = await res.json();
-        if (!data.ok) {
-          status.textContent = '失败';
-          document.getElementById('root').innerHTML =
-            '<div class="err">加载失败：' + esc(data.error || res.status) +
-            (data.upstream ? '<br/><code>' + esc(data.upstream) + '</code>' : '') +
-            '</div>';
-          return;
+        let data = null;
+        // 历史回放：优先本地落库快照（盘后全量写入）
+        if (date.length === 8 && fromHistory) {
+          const histRes = await fetch(
+            '/api/zt/history/cls-day?date=' + encodeURIComponent(date),
+            { cache: 'no-store' }
+          );
+          data = await histRes.json();
+          if (!data.ok) {
+            status.textContent = '失败';
+            document.getElementById('root').innerHTML =
+              '<div class="err">历史快照不可用：' + esc(data.error || histRes.status) +
+              '<br/>可在涨跌停历史页点「从财联社抓取」补库。</div>';
+            return;
+          }
+          document.getElementById('pageSub').innerHTML =
+            '历史快照 <code>/api/zt/history/cls-day</code> · 交易日 <code>' +
+            esc(data.date || date) + '</code>' +
+            (data.captured_at
+              ? ' · 落库 ' + esc(new Date(Number(data.captured_at) * 1000).toLocaleString())
+              : '');
+          document.getElementById('pageTitle').textContent = '涨停驱动历史 · ' + (data.date || date);
+        } else {
+          const qs = date.length === 8 ? ('?date=' + date) : '';
+          const res = await fetch('/api/zt/cls-up-down' + qs, { cache: 'no-store' });
+          data = await res.json();
+          if (!data.ok) {
+            // 实时失败时，若带了日期则回退历史库
+            if (date.length === 8) {
+              const histRes = await fetch(
+                '/api/zt/history/cls-day?date=' + encodeURIComponent(date),
+                { cache: 'no-store' }
+              );
+              const hist = await histRes.json();
+              if (hist.ok) {
+                data = hist;
+                document.getElementById('pageSub').innerHTML =
+                  '上游失败，已回退历史快照 <code>/api/zt/history/cls-day</code> · ' +
+                  esc(hist.date || date);
+              }
+            }
+          }
+          if (!data.ok) {
+            status.textContent = '失败';
+            document.getElementById('root').innerHTML =
+              '<div class="err">加载失败：' + esc(data.error || 'unknown') +
+              (data.upstream ? '<br/><code>' + esc(data.upstream) + '</code>' : '') +
+              '</div>';
+            return;
+          }
+          if (data.source !== 'zt_history') {
+            document.getElementById('pageSub').innerHTML =
+              '数据源 <code>财联社</code> · 代理 <code>/api/zt/cls-up-down</code>' +
+              (data.upstream ? ' · 上游 <code>' + esc(data.upstream) + '</code>' : '') +
+              (data.stale ? ' · <strong>缓存兜底</strong>' : '');
+          }
         }
-        document.getElementById('pageSub').innerHTML =
-          '数据源 <code>财联社</code> · 代理 <code>/api/zt/cls-up-down</code>' +
-          (data.upstream ? ' · 上游 <code>' + esc(data.upstream) + '</code>' : '') +
-          (data.stale ? ' · <strong>缓存兜底</strong>' : '');
         render(data);
         status.textContent = '已更新 ' + new Date().toLocaleTimeString();
       } catch (e) {

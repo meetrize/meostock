@@ -95,7 +95,7 @@ DEFAULT_JOBS: list[dict[str, Any]] = [
     },
     {
         "id": "zt_pool_eod_snapshot",
-        "name": "涨跌停盘后快照",
+        "name": "涨停驱动盘后快照（财联社）",
         "job_type": "zt_pool_eod_snapshot",
         "enabled": 1,
         "interval_minutes": 30,
@@ -262,6 +262,16 @@ def ensure_default_jobs() -> None:
                 (job["id"],),
             ).fetchone()
             if row:
+                # 涨停盘后快照：同步展示名（数据源已切到财联社）
+                if job.get("id") == "zt_pool_eod_snapshot" and job.get("name"):
+                    conn.execute(
+                        """
+                        UPDATE scheduled_job
+                        SET name = ?, updated_at = ?
+                        WHERE id = ? AND IFNULL(name, '') != ?
+                        """,
+                        (job["name"], now, job["id"], job["name"]),
+                    )
                 # 深夜对齐任务：把已有行的周期/下次运行纠正到 02:00 / 02:30 / 03:00
                 if (
                     job.get("align_next_2am")

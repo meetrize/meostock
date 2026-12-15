@@ -215,8 +215,11 @@ export function ZtHistory() {
 
   const frameSrc = useMemo(() => {
     if (!date || date.length !== 8) return '';
-    const path = pool === 'limit_down' ? '/limit-down' : '/limit-up';
-    return `${path}?embed=1&date=${encodeURIComponent(date)}`;
+    if (pool === 'limit_down') {
+      return `/limit-down?embed=1&date=${encodeURIComponent(date)}`;
+    }
+    // 涨停历史：用涨停驱动页回放本地财联社快照
+    return `/cls-up-down?embed=1&from=history&date=${encodeURIComponent(date)}`;
   }, [date, pool]);
 
   const onCapture = async () => {
@@ -228,13 +231,24 @@ export function ZtHistory() {
         pool,
       });
       if (date) q.set('date', date);
+      // 涨停默认财联社；跌停仍走选股宝（可能失效）
+      if (pool === 'limit_up') q.set('source', 'cls');
       const res = await fetch(`/api/zt/history/capture?${q.toString()}`, { method: 'POST' });
       const data = await res.json();
       if (!data.ok && !data.skipped) throw new Error(data.error || '落库失败');
+      const n = data.stock_count ?? data.pools?.[pool]?.stock_count ?? '';
+      const srcLabel =
+        pool === 'limit_up'
+          ? '财联社涨停驱动'
+          : data.source === 'xuangubao' || data.pools?.[pool]?.source === 'xuangubao'
+            ? '选股宝'
+            : '';
       setMsg(
         data.skipped
           ? `已跳过：${data.reason || '非交易日'}`
-          : `已落库 ${data.trade_date || date} · ${pool === 'limit_down' ? '跌停' : '涨停'} ${data.stock_count ?? data.pools?.[pool]?.stock_count ?? ''} 只`
+          : `已从${srcLabel || '上游'}落库 ${data.trade_date || date} · ${
+              pool === 'limit_down' ? '跌停' : '涨停'
+            } ${n} 只 · 概念 ${data.theme_count ?? data.pools?.[pool]?.theme_count ?? '—'}`
       );
       await loadDates(pool);
     } catch (e) {
@@ -290,8 +304,22 @@ export function ZtHistory() {
             ))
           )}
         </select>
-        <button type="button" className={styles.captureBtn} disabled={capturing} onClick={() => void onCapture()}>
-          {capturing ? '落库中…' : '抓取并落库'}
+        <button
+          type="button"
+          className={styles.captureBtn}
+          disabled={capturing}
+          title={
+            pool === 'limit_up'
+              ? '从财联社涨停驱动接口抓取当日全量并写入本地历史'
+              : '从选股宝跌停池抓取（上游可能失效）'
+          }
+          onClick={() => void onCapture()}
+        >
+          {capturing
+            ? '落库中…'
+            : pool === 'limit_up'
+              ? '从财联社抓取'
+              : '从选股宝抓取'}
         </button>
         <NavLink className={styles.liveLink} to={pool === 'limit_down' ? '/limit-down' : '/limit-up'}>
           回实时池

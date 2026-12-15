@@ -3899,8 +3899,12 @@ def zt_history_capture(
     date: str | None = Query(None, description="YYYYMMDD；默认最近交易日"),
     pool: str | None = Query(None, description="limit_up | limit_down；空=两侧"),
     force: int = Query(1, description="1=非交易日也可强制按当日抓"),
+    source: str | None = Query(
+        None,
+        description="cls | xuangubao；limit_up 默认 cls，limit_down 默认 xuangubao",
+    ),
 ) -> JSONResponse:
-    """手动抓取并覆盖写入日终快照（联调/补跑）。"""
+    """手动抓取并覆盖写入日终快照（涨停默认财联社涨停驱动）。"""
     try:
         from zt_history.capture import capture_eod, capture_pool
         from zt_history.xgb_client import POOLS
@@ -3913,10 +3917,38 @@ def zt_history_capture(
                     {"ok": False, "error": "pool 须为 limit_up | limit_down"},
                     status_code=400,
                 )
-            data = capture_pool(key, trade_date=date, force=do_force)
+            data = capture_pool(key, trade_date=date, force=do_force, source=source)
         else:
             data = capture_eod(trade_date=date, force=do_force)
         return JSONResponse(data, status_code=200 if data.get("ok") or data.get("skipped") else 502)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+@app.get("/api/zt/history/cls-day")
+def zt_history_cls_day(
+    date: str = Query(..., description="YYYYMMDD"),
+) -> JSONResponse:
+    """历史快照还原为涨停驱动页 plate_stock 结构（供 /cls-up-down?from=history 使用）。"""
+    try:
+        from zt_history.cls_map import day_snapshot_to_cls_payload
+        from zt_history.service import get_day
+
+        data = get_day(date, "limit_up")
+        if not data.get("ok"):
+            return JSONResponse(data, status_code=404 if data.get("error") == "not_found" else 400)
+        # get_day 返回的 stocks 已是 raw 展开；补 themes.symbols 已在 store.load_day
+        from zt_history import store as zt_store
+
+        td = "".join(c for c in date if c.isdigit())
+        raw_day = zt_store.load_day(td, "limit_up")
+        if not raw_day or raw_day.get("status") != "ok":
+            return JSONResponse(
+                {"ok": False, "error": data.get("error") or "not_found"},
+                status_code=404,
+            )
+        payload = day_snapshot_to_cls_payload(raw_day)
+        return JSONResponse(payload)
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
