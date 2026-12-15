@@ -3,8 +3,9 @@
  *
  * /limit-up 额外一层数据源标签：
  * - 默认：财联社涨停驱动（cls-up-down）
- * - 次要：选股宝原池页
- * 并标明来源，支持修改上游 URL 模板。
+ * - 题材前瞻（55188 fry-themes）
+ * - 选股宝原池页
+ * 并标明来源；财联社/选股宝支持修改上游 URL 模板。
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -13,10 +14,10 @@ import { XgbMoodBar } from '@/components/XgbMoodBar';
 import { MORE_POOLS, XgbPoolTabs } from '@/components/XgbPoolTabs';
 import styles from './XgbPool.module.css';
 
-type LimitSourceId = 'cls' | 'xuangubao';
+type LimitSourceId = 'cls' | 'fry' | 'xuangubao';
 
 type LimitSource = {
-  id: LimitSourceId;
+  id: 'cls' | 'xuangubao';
   name: string;
   label: string;
   url_template: string;
@@ -42,18 +43,29 @@ const LIMIT_UP_TABS: {
   label: string;
   pageUrl: string;
   fallbackName: string;
+  configurable?: boolean;
+  fixedUrl?: string;
 }[] = [
   {
     id: 'cls',
     label: '涨停驱动',
     pageUrl: '/cls-up-down?embed=1',
     fallbackName: '财联社',
+    configurable: true,
+  },
+  {
+    id: 'fry',
+    label: '题材前瞻',
+    pageUrl: '/fry-themes?embed=1',
+    fallbackName: '55188',
+    fixedUrl: 'https://www.55188.com/sec.php?action=fry_themes&days=3',
   },
   {
     id: 'xuangubao',
     label: '选股宝池',
     pageUrl: '/limit-up?embed=1',
     fallbackName: '选股宝',
+    configurable: true,
   },
 ];
 
@@ -62,7 +74,7 @@ const LS_LIMIT_SOURCE = 'mootdx.limit-up.source.v1';
 function readInitialSource(): LimitSourceId {
   try {
     const v = localStorage.getItem(LS_LIMIT_SOURCE);
-    if (v === 'cls' || v === 'xuangubao') return v;
+    if (v === 'cls' || v === 'fry' || v === 'xuangubao') return v;
   } catch {
     /* ignore */
   }
@@ -115,6 +127,7 @@ export function XgbPool() {
   }, [isLimitUp, sourceId]);
 
   const openConfig = () => {
+    if (!activeTab.configurable) return;
     setConfigMsg('');
     setEditUrl(activeSource?.url_template || '');
     setConfigOpen(true);
@@ -130,6 +143,7 @@ export function XgbPool() {
   }, [configOpen, activeSource?.url_template]);
 
   const saveConfig = async () => {
+    if (sourceId !== 'cls' && sourceId !== 'xuangubao') return;
     setSaving(true);
     setConfigMsg('');
     try {
@@ -158,7 +172,8 @@ export function XgbPool() {
   const frameTitle = isLimitUp ? activeTab.label : meta.title;
   const sourceName =
     activeSource?.name || activeTab.fallbackName;
-  const sourceUrl = activeSource?.url_template || '';
+  const sourceUrl = activeSource?.url_template || activeTab.fixedUrl || '';
+  const canConfig = Boolean(activeTab.configurable);
 
   return (
     <div className={styles.page}>
@@ -192,9 +207,11 @@ export function XgbPool() {
                 </code>
               ) : null}
             </span>
-            <button type="button" className={styles.sourceBtn} onClick={openConfig}>
-              修改接口
-            </button>
+            {canConfig ? (
+              <button type="button" className={styles.sourceBtn} onClick={openConfig}>
+                修改接口
+              </button>
+            ) : null}
             <button
               type="button"
               className={styles.sourceBtn}

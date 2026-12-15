@@ -2647,6 +2647,7 @@ def fupan_demo() -> FileResponse:
 _XGB_POOL_PAGE = STATIC_DIR / "xgb-pool.html"
 _XGB_PLATE_PAGE = STATIC_DIR / "xgb-plate.html"
 _CLS_UP_DOWN_PAGE = STATIC_DIR / "cls-up-down.html"
+_FRY_THEMES_PAGE = STATIC_DIR / "fry-themes.html"
 try:
     from xuangubao.pools import POOL_NAMES as _XGB_POOL_NAMES
 except Exception:  # noqa: BLE001
@@ -2701,6 +2702,13 @@ def xgb_plate_page(plate_id: str | None = None) -> FileResponse:
 def cls_up_down_page() -> FileResponse:
     """财联社涨停驱动分析页（概念分组 + 涨停原因）。"""
     return FileResponse(_CLS_UP_DOWN_PAGE, headers=dict(_NO_CACHE_HTML))
+
+
+@app.get("/fry-themes", response_model=None)
+@app.get("/fry-themes/", response_model=None)
+def fry_themes_page() -> FileResponse:
+    """题材前瞻页（55188 fry_themes，按题材分组 + 消息/说明/成分股）。"""
+    return FileResponse(_FRY_THEMES_PAGE, headers=dict(_NO_CACHE_HTML))
 
 
 class KlineNavBody(BaseModel):
@@ -2917,6 +2925,67 @@ def zt_cls_up_down(
     except Exception as e:  # noqa: BLE001
         return JSONResponse(
             {"ok": False, "source": "cls", "error": str(e)},
+            status_code=502,
+        )
+    status = 200 if payload.get("ok") else 502
+    return JSONResponse(payload, status_code=status)
+
+
+@app.get("/api/zt/fry-themes")
+def zt_fry_themes(
+    days: int = Query(3, ge=1, le=10, description="向前取几个交易日"),
+) -> JSONResponse:
+    """代理 55188 题材前瞻列表（sec.php?action=fry_themes）。"""
+    try:
+        from zt_fry import fetch_fry_themes
+
+        payload = fetch_fry_themes(days=days)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse(
+            {"ok": False, "source": "55188", "error": str(e), "days": []},
+            status_code=502,
+        )
+    status = 200 if payload.get("ok") else 502
+    return JSONResponse(payload, status_code=status)
+
+
+@app.get("/api/zt/fry-stocks")
+def zt_fry_stocks(
+    code: str = Query(..., description="题材代码，如 00361"),
+) -> JSONResponse:
+    """代理 55188 题材成分股（sec.php?action=fry_stocks）。"""
+    try:
+        from zt_fry import fetch_fry_stocks
+
+        payload = fetch_fry_stocks(code=code)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse(
+            {"ok": False, "source": "55188", "error": str(e), "stocks": []},
+            status_code=502,
+        )
+    status = 200 if payload.get("ok") else 502
+    return JSONResponse(payload, status_code=status)
+
+
+@app.get("/api/zt/fry-board")
+def zt_fry_board(
+    days: int = Query(3, ge=1, le=10, description="向前取几个交易日"),
+    date: str | None = Query(None, description="交易日 YYYY-MM-DD；缺省取最近一日"),
+) -> JSONResponse:
+    """题材前瞻看板：选定日全部题材 + 完整成分股。"""
+    day = (date or "").strip()
+    if day and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        return JSONResponse(
+            {"ok": False, "error": "date 须为 YYYY-MM-DD", "error_code": "bad_date"},
+            status_code=400,
+        )
+    try:
+        from zt_fry import fetch_fry_board
+
+        payload = fetch_fry_board(days=days, date=day or None)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse(
+            {"ok": False, "source": "55188", "error": str(e), "themes": []},
             status_code=502,
         )
     status = 200 if payload.get("ok") else 502

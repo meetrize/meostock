@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>题材前瞻 · 55188</title>
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --panel: #fff;
+      --line: #e4e8ee;
+      --text: #1a2332;
+      --muted: #6b7a90;
+      --red: #d93025;
+      --orange: #c26400;
+      --blue: #1a6fb5;
+      --green: #1b7f4a;
+      --chip: #eef3f8;
+      --head: #eef1f5;
+      --hot: #fff1e8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .wrap { max-width: none; margin: 0; padding: 12px 12px 40px; }
+    h1 { margin: 0 0 4px; font-size: 18px; font-weight: 650; }
+    .sub { color: var(--muted); margin-bottom: 10px; font-size: 12px; }
+    .sub code { background: var(--chip); padding: 1px 5px; border-radius: 3px; }
+    .toolbar {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+      margin-bottom: 10px;
+    }
+    button, .pill {
+      height: 30px; padding: 0 11px; border-radius: 6px;
+      border: 1px solid var(--line); background: var(--panel);
+      color: var(--text); cursor: pointer; font-size: 12px;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    button:hover { border-color: var(--blue); color: var(--blue); }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    .pill.muted { color: var(--muted); cursor: default; }
+    .day-tabs {
+      display: inline-flex; flex-wrap: wrap; gap: 0;
+      border: 1px solid var(--line); border-radius: 6px; overflow: hidden;
+      background: var(--panel);
+    }
+    .day-tab {
+      height: 30px; padding: 0 12px; border: 0; border-radius: 0;
+      background: transparent; color: var(--muted); font-weight: 500;
+    }
+    .day-tab:hover { background: rgba(26,111,181,.06); color: var(--text); }
+    .day-tab.active {
+      background: rgba(26,111,181,.1); color: var(--blue); font-weight: 650;
+    }
+    .toolbar .stat-chip {
+      height: 30px; padding: 0 10px; border-radius: 6px;
+      border: 1px solid var(--line); background: var(--panel);
+      color: var(--text); font-size: 12px;
+      display: inline-flex; align-items: center; gap: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+    .toolbar .stat-chip b { font-weight: 650; }
+    .toolbar .stat-chip .lab { color: var(--muted); font-weight: 400; }
+    .toolbar-stats { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    body.embed .wrap { padding: 8px 10px 24px; }
+    body.embed .toolbar { margin-bottom: 8px; }
+    body.embed .toc { margin-bottom: 8px; }
+    body.embed #pageTitle,
+    body.embed #pageSub,
+    body.embed .note { display: none !important; }
+    .toc {
+      display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px;
+      padding: 8px 10px; background: var(--panel); border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+    .toc a {
+      font-size: 12px; padding: 2px 8px; border-radius: 4px;
+      background: var(--chip); color: var(--text); text-decoration: none;
+    }
+    .toc a:hover { background: #dce8f4; color: var(--blue); }
+    .toc .n { color: var(--muted); margin-left: 4px; font-variant-numeric: tabular-nums; }
+    .group {
+      background: var(--panel); border: 1px solid var(--line);
+      border-radius: 4px; margin-bottom: 2px; overflow: hidden;
+    }
+    .group.hot { border-color: #f0c9a8; }
+    .group-hd {
+      display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline;
+      padding: 8px 12px; background: var(--head); border-bottom: 1px solid var(--line);
+      position: sticky; top: 0; z-index: 5;
+      cursor: pointer; user-select: none;
+    }
+    .group.hot .group-hd { background: var(--hot); }
+    .group-hd:hover { background: #e6ebf2; }
+    .group.hot .group-hd:hover { background: #ffe4d1; }
+    .group.collapsed .group-hd { border-bottom: none; }
+    .group.collapsed .group-body { display: none; }
+    .group-hd .caret {
+      display: inline-block; width: 1em; color: var(--muted); font-size: 12px;
+      transition: transform .15s ease;
+    }
+    .group.collapsed .group-hd .caret { transform: rotate(-90deg); }
+    .group-hd h2 {
+      margin: 0; font-size: 14px; font-weight: 650;
+      display: inline; flex: 1 1 auto; min-width: 0;
+    }
+    .group-hd .meta { color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .group-hd .badge {
+      display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 3px;
+      font-size: 11px; font-weight: 650; vertical-align: middle;
+    }
+    .group-hd .badge.hot { background: #ffd7bf; color: var(--orange); }
+    .group-hd .badge.new { background: #dceefc; color: var(--blue); }
+    .group-hd .badge.zt { background: #fde2e1; color: var(--red); }
+    .group-hd .pcp.up { color: var(--red); font-weight: 650; margin-left: 8px; }
+    .group-hd .pcp.down { color: var(--green); font-weight: 650; margin-left: 8px; }
+    .group-hd .pcp.flat { color: var(--muted); margin-left: 8px; }
+    .theme-msg {
+      padding: 8px 12px 0; font-size: 13px; font-weight: 600; color: var(--text);
+    }
+    .theme-summary {
+      padding: 4px 12px 10px; color: var(--muted); font-size: 12px;
+      white-space: pre-wrap; word-break: break-word;
+    }
+    .theme-summary.clamp {
+      display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    table {
+      width: 100%; border-collapse: collapse; table-layout: fixed;
+    }
+    th, td {
+      padding: 6px 8px; border-bottom: 1px solid var(--line);
+      text-align: left; vertical-align: top;
+    }
+    th {
+      background: #f7f9fb; position: sticky; top: 36px; z-index: 4;
+      font-weight: 600; color: var(--muted); white-space: nowrap;
+    }
+    tr:hover td { background: #f7fafc; }
+    .name a { color: var(--text); text-decoration: none; font-weight: 600; }
+    .name a:hover { color: var(--blue); text-decoration: underline; }
+    .code { color: var(--muted); font-variant-numeric: tabular-nums; }
+    .pct.up { color: var(--red); font-weight: 650; }
+    .pct.down { color: var(--green); font-weight: 650; }
+    .pct.flat { color: var(--muted); }
+    .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .reason {
+      color: var(--text); white-space: pre-wrap; word-break: break-word;
+    }
+    .reason.clamp {
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .empty { padding: 28px; text-align: center; color: var(--muted); }
+    .note { margin-top: 16px; color: var(--muted); font-size: 11px; }
+    .err { color: var(--red); padding: 16px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1 id="pageTitle">题材前瞻</h1>
+    <p class="sub" id="pageSub">数据源 <code>/api/zt/fry-board</code> · 上游 55188 题材前瞻。</p>
+    <div class="toolbar">
+      <button id="btnRefresh" type="button">刷新</button>
+      <div class="day-tabs" id="dayTabs" role="tablist" aria-label="交易日"></div>
+      <label class="pill muted" title="展开题材说明与个股描述全文">
+        <input id="chkReasonFull" type="checkbox" style="margin:0" />
+        说明全文
+      </label>
+      <span id="stats" class="toolbar-stats"></span>
+      <span class="pill muted" id="status">准备中…</span>
+    </div>
+    <div class="toc" id="toc"></div>
+    <div id="root"><div class="empty">加载中…</div></div>
+    <p class="note">
+      数据来自理想论坛 <code>sec.php?action=fry_themes|fry_stocks</code>（本站代理缓存）。
+      每个分组：题材名、消息标题、说明摘要、成分股及个股说明。
+    </p>
+  </div>
+  <script>
+    const LS_REASON = 'mootdx.fry-themes.reason-full.v1';
+    const LS_COLLAPSED = 'mootdx.fry-themes.collapsed.v1';
+    const LS_DATE = 'mootdx.fry-themes.date.v1';
+    const pageQs = new URLSearchParams(location.search);
+    const isEmbed = pageQs.get('embed') === '1';
+    if (isEmbed) document.body.classList.add('embed');
+
+    let reasonFull = false;
+    try { reasonFull = localStorage.getItem(LS_REASON) === '1'; } catch (_) {}
+    document.getElementById('chkReasonFull').checked = reasonFull;
+
+    let collapsed = new Set();
+    try {
+      const raw = localStorage.getItem(LS_COLLAPSED);
+      if (raw) {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) collapsed = new Set(arr.map(String));
+      }
+    } catch (_) {}
+
+    let selectedDate = (pageQs.get('date') || '').trim();
+    if (!selectedDate) {
+      try { selectedDate = localStorage.getItem(LS_DATE) || ''; } catch (_) {}
+    }
+
+    let lastPayload = null;
+
+    function esc(s) {
+      return String(s ?? '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function fmtPct(x) {
+      if (x == null || Number.isNaN(Number(x))) return { text: '--', cls: 'flat' };
+      const v = Number(x);
+      return {
+        text: (v > 0 ? '+' : '') + v.toFixed(2) + '%',
+        cls: v > 0 ? 'up' : (v < 0 ? 'down' : 'flat'),
+      };
+    }
+
+    function fmtPrice(x) {
+      if (x == null || Number.isNaN(Number(x))) return '--';
+      return Number(x).toFixed(2);
+    }
+
+    function toSina(code) {
+      const c = String(code || '').replace(/\D/g, '');
+      if (!/^\d{6}$/.test(c)) return '';
+      if (c.startsWith('6')) return 'sh' + c;
+      if (c.startsWith('0') || c.startsWith('3')) return 'sz' + c;
+      return 'bj' + c;
+    }
+
+    function klineUrl(code) {
+      const sina = toSina(code);
+      if (!sina) return '#';
+      return '/kline.html?symbol=' + encodeURIComponent(sina);
+    }
+
+    function groupId(name, idx) {
+      return 'g-' + idx + '-' + String(name).replace(/[^\w\u4e00-\u9fff-]+/g, '_').slice(0, 40);
+    }
+
+    function chip(value, label) {
+      return (
+        '<span class="stat-chip"><b>' + esc(String(value)) + '</b>' +
+        '<span class="lab">' + esc(label) + '</span></span>'
+      );
+    }
+
+    function renderDayTabs(dates) {
+      const el = document.getElementById('dayTabs');
+      if (!Array.isArray(dates) || !dates.length) {
+        el.innerHTML = '';
+        return;
+      }
+      el.innerHTML = dates.map((d) =>
+        '<button type="button" class="day-tab' + (d === selectedDate ? ' active' : '') +
+        '" data-date="' + esc(d) + '" role="tab" aria-selected="' +
+        (d === selectedDate ? 'true' : 'false') + '">' + esc(d) + '</button>'
+      ).join('');
+    }
+
+    function renderTable(list) {
+      const reasonCls = reasonFull ? 'reason' : 'reason clamp';
+      return (
+        '<table><thead><tr>' +
+          '<th style="width:84px">名称</th>' +
+          '<th style="width:64px">代码</th>' +
+          '<th style="width:64px">涨幅</th>' +
+          '<th style="width:56px">现价</th>' +
+          '<th style="width:90px">行业</th>' +
+          '<th>个股说明</th>' +
+        '</tr></thead><tbody>' +
+        list.map((s) => {
+          const pct = fmtPct(s.change_pct);
+          const code = String(s.code || '');
+          return (
+            '<tr>' +
+              '<td class="name"><a href="' + esc(klineUrl(code)) +
+                '" target="_blank" rel="noopener">' + esc(s.name || '--') + '</a></td>' +
+              '<td class="code">' + esc(code) + '</td>' +
+              '<td class="pct ' + pct.cls + ' num">' + esc(pct.text) + '</td>' +
+              '<td class="num">' + esc(fmtPrice(s.price)) + '</td>' +
+              '<td>' + esc(s.industry || '--') + '</td>' +
+              '<td><div class="' + reasonCls + '" title="' + esc(s.reason || '') + '">' +
+                esc(s.reason || '--') + '</div></td>' +
+            '</tr>'
+          );
+        }).join('') +
+        '</tbody></table>'
+      );
+    }
+
+    function render(payload) {
+      lastPayload = payload;
+      const themes = Array.isArray(payload.themes) ? payload.themes : [];
+      const stockCount = themes.reduce(
+        (n, t) => n + ((t.stocks && t.stocks.length) || 0), 0
+      );
+      const ztCount = themes.reduce(
+        (n, t) => n + (Number(t.limit_up_count) || 0), 0
+      );
+      document.getElementById('stats').innerHTML =
+        chip(themes.length, '题材') +
+        chip(stockCount, '个股') +
+        chip(ztCount, '涨停') +
+        chip(payload.date || '--', '日期');
+
+      renderDayTabs(payload.dates || []);
+
+      document.getElementById('toc').innerHTML = themes.map((t, i) =>
+        '<a href="#' + groupId(t.name, i) + '">' + esc(t.name || t.code) +
+        '<span class="n">' + ((t.stocks && t.stocks.length) || 0) + '</span></a>'
+      ).join('') || '';
+
+      if (!themes.length) {
+        document.getElementById('root').innerHTML =
+          '<div class="empty">' + (payload.error ? esc(payload.error) : '暂无题材') + '</div>';
+        return;
+      }
+
+      const summaryCls = reasonFull ? 'theme-summary' : 'theme-summary clamp';
+      document.getElementById('root').innerHTML = themes.map((t, i) => {
+        const list = Array.isArray(t.stocks) ? t.stocks : [];
+        const pct = fmtPct(t.change_pct);
+        const name = t.name || t.code || '未命名';
+        const isCollapsed = collapsed.has(name);
+        const badges =
+          (t.is_hot ? '<span class="badge hot">HOT</span>' : '') +
+          (t.is_new ? '<span class="badge new">NEW</span>' : '') +
+          (t.limit_up_count
+            ? '<span class="badge zt">涨停 ' + esc(String(t.limit_up_count)) + '</span>'
+            : '');
+        return (
+          '<section class="group' + (t.is_hot ? ' hot' : '') +
+            (isCollapsed ? ' collapsed' : '') +
+            '" id="' + groupId(name, i) + '" data-group-name="' + esc(name) + '">' +
+            '<div class="group-hd" data-group-toggle="1" title="点击折叠/展开">' +
+              '<span class="caret">▼</span>' +
+              '<h2>' + esc(name) +
+                '<span class="pcp ' + pct.cls + '">' + esc(pct.text) + '</span>' +
+                badges +
+              '</h2>' +
+              '<span class="meta">' + list.length + ' 只</span>' +
+            '</div>' +
+            '<div class="group-body">' +
+              (t.title ? '<div class="theme-msg">' + esc(t.title) + '</div>' : '') +
+              (t.summary
+                ? '<div class="' + summaryCls + '" title="' + esc(t.summary) + '">' +
+                    esc(t.summary) + '</div>'
+                : '') +
+              (list.length
+                ? renderTable(list)
+                : '<div class="empty">' +
+                    (t.stocks_error ? esc(t.stocks_error) : '无成分股') +
+                  '</div>') +
+            '</div>' +
+          '</section>'
+        );
+      }).join('');
+    }
+
+    async function load(dateOverride) {
+      const status = document.getElementById('status');
+      status.textContent = '加载中…';
+      if (dateOverride) selectedDate = dateOverride;
+      const qs = new URLSearchParams({ days: '3' });
+      if (selectedDate) qs.set('date', selectedDate);
+      try {
+        const res = await fetch('/api/zt/fry-board?' + qs.toString(), { cache: 'no-store' });
+        const data = await res.json();
+        if (!data.ok) {
+          status.textContent = '失败';
+          document.getElementById('root').innerHTML =
+            '<div class="err">加载失败：' + esc(data.error || res.status) +
+            (data.upstream ? '<br/><code>' + esc(data.upstream) + '</code>' : '') +
+            '</div>';
+          return;
+        }
+        if (data.date) {
+          selectedDate = data.date;
+          try { localStorage.setItem(LS_DATE, selectedDate); } catch (_) {}
+        }
+        document.getElementById('pageSub').innerHTML =
+          '数据源 <code>55188</code> · 代理 <code>/api/zt/fry-board</code>' +
+          (data.upstream ? ' · 上游 <code>' + esc(data.upstream) + '</code>' : '') +
+          (data.checked_at ? ' · 抓取 ' + esc(data.checked_at) : '') +
+          (data.stale ? ' · <strong>缓存兜底</strong>' : '');
+        render(data);
+        status.textContent = '已更新 ' + new Date().toLocaleTimeString();
+      } catch (e) {
+        status.textContent = '失败';
+        document.getElementById('root').innerHTML =
+          '<div class="err">请求异常：' + esc(e && e.message ? e.message : e) + '</div>';
+      }
+    }
+
+    document.getElementById('btnRefresh').addEventListener('click', () => load());
+    document.getElementById('chkReasonFull').addEventListener('change', (e) => {
+      reasonFull = !!e.target.checked;
+      try { localStorage.setItem(LS_REASON, reasonFull ? '1' : '0'); } catch (_) {}
+      if (lastPayload) render(lastPayload);
+      else load();
+    });
+    document.getElementById('dayTabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-date]');
+      if (!btn) return;
+      const d = btn.getAttribute('data-date') || '';
+      if (!d || d === selectedDate) return;
+      load(d);
+    });
+    document.getElementById('root').addEventListener('click', (e) => {
+      const hd = e.target.closest('[data-group-toggle]');
+      if (!hd) return;
+      if (e.target.closest('a')) return;
+      const sec = hd.closest('.group');
+      if (!sec) return;
+      const name = sec.getAttribute('data-group-name') || '';
+      sec.classList.toggle('collapsed');
+      if (sec.classList.contains('collapsed')) collapsed.add(name);
+      else collapsed.delete(name);
+      try { localStorage.setItem(LS_COLLAPSED, JSON.stringify([...collapsed])); } catch (_) {}
+    });
+
+    load();
+  </script>
+</body>
+</html>
