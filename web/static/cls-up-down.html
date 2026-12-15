@@ -108,8 +108,13 @@
     .group-hd .meta { color: var(--muted); font-size: 12px; white-space: nowrap; }
     .group-hd .plate-reason {
       color: var(--orange); font-size: 12px; font-weight: 400;
-      margin-left: 6px; cursor: help; border-radius: 3px;
-      padding: 1px 4px;
+      margin-left: 6px; cursor: pointer; border-radius: 3px;
+      padding: 1px 4px; text-decoration: none;
+      border-bottom: 1px dashed rgba(194, 100, 0, 0.45);
+    }
+    .group-hd .plate-reason:hover {
+      color: var(--blue); border-bottom-color: var(--blue);
+      background: rgba(26, 111, 181, 0.08);
     }
     .group-hd .pcp.up { color: var(--red); font-weight: 650; margin-left: 8px; }
     .group-hd .pcp.down { color: var(--green); font-weight: 650; margin-left: 8px; }
@@ -157,6 +162,8 @@
     <p class="sub" id="pageSub">数据源 <code>/api/zt/cls-up-down</code> · 上游可在看板「修改接口」中配置。</p>
     <div class="toolbar">
       <button id="btnRefresh" type="button">刷新</button>
+      <button id="btnCollapseAll" type="button" title="折叠全部概念分组">全部折叠</button>
+      <button id="btnExpandAll" type="button" title="展开全部概念分组">全部展开</button>
       <label class="pill muted" title="展开全部涨停原因">
         <input id="chkReasonFull" type="checkbox" style="margin:0" />
         原因全文
@@ -244,7 +251,32 @@
     function klineUrl(secu) {
       const sina = toSina(secu);
       if (!sina) return '#';
-      return '/kline.html?symbol=' + encodeURIComponent(sina);
+      return '/?symbol=' + encodeURIComponent(sina) + '&period=1d';
+    }
+
+    function googleSearchUrl(q) {
+      const text = String(q || '').trim();
+      if (!text) return '#';
+      return 'https://www.google.com/search?q=' + encodeURIComponent(text);
+    }
+
+    function persistCollapsed() {
+      try { localStorage.setItem(LS_COLLAPSED, JSON.stringify([...collapsed])); } catch (_) {}
+    }
+
+    function setAllCollapsed(nextCollapsed) {
+      const groups = document.querySelectorAll('#root .group');
+      collapsed = new Set();
+      groups.forEach((sec) => {
+        const name = sec.getAttribute('data-group-name') || '';
+        if (nextCollapsed) {
+          sec.classList.add('collapsed');
+          if (name) collapsed.add(name);
+        } else {
+          sec.classList.remove('collapsed');
+        }
+      });
+      persistCollapsed();
     }
 
     function groupId(name, idx) {
@@ -298,7 +330,7 @@
           return (
             '<tr>' +
               '<td class="name"><a href="' + esc(klineUrl(s.secu_code)) +
-                '" target="_blank" rel="noopener">' + esc(s.secu_name) + '</a></td>' +
+                '" target="_blank" rel="noopener noreferrer">' + esc(s.secu_name) + '</a></td>' +
               '<td class="code">' + esc(code) + '</td>' +
               '<td class="pct ' + pct.cls + ' num">' + esc(pct.text) + '</td>' +
               '<td class="num">' + esc(fmtPrice(s.last_px)) + '</td>' +
@@ -355,8 +387,10 @@
               '<h2>' + esc(name) +
                 '<span class="pcp ' + pct.cls + '">' + esc(pct.text) + '</span>' +
                 (p.up_reason
-                  ? '<span class="plate-reason" title="' + esc(p.up_reason) + '">' +
-                      esc(p.up_reason) + '</span>'
+                  ? '<a class="plate-reason" data-google-reason="1" href="' +
+                      esc(googleSearchUrl(p.up_reason)) +
+                      '" target="_blank" rel="noopener noreferrer" title="Google 搜索：' +
+                      esc(p.up_reason) + '">' + esc(p.up_reason) + '</a>'
                   : '') +
               '</h2>' +
               '<span class="meta">' +
@@ -400,12 +434,16 @@
     }
 
     document.getElementById('btnRefresh').addEventListener('click', load);
+    document.getElementById('btnCollapseAll').addEventListener('click', () => setAllCollapsed(true));
+    document.getElementById('btnExpandAll').addEventListener('click', () => setAllCollapsed(false));
     document.getElementById('chkReasonFull').addEventListener('change', (e) => {
       reasonFull = !!e.target.checked;
       try { localStorage.setItem(LS_REASON, reasonFull ? '1' : '0'); } catch (_) {}
       load();
     });
     document.getElementById('root').addEventListener('click', (e) => {
+      // 驱动原因：新标签 Google 搜索，不触发折叠
+      if (e.target.closest('[data-google-reason]')) return;
       const hd = e.target.closest('[data-group-toggle]');
       if (!hd) return;
       if (e.target.closest('a')) return;
@@ -415,7 +453,7 @@
       sec.classList.toggle('collapsed');
       if (sec.classList.contains('collapsed')) collapsed.add(name);
       else collapsed.delete(name);
-      try { localStorage.setItem(LS_COLLAPSED, JSON.stringify([...collapsed])); } catch (_) {}
+      persistCollapsed();
     });
 
     load();
