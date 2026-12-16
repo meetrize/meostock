@@ -75,6 +75,9 @@ def _set_progress(**kwargs: Any) -> None:
 
 
 def _http_get_json(url: str, *, timeout: float = 30.0) -> Any:
+    from xuangubao.gate import ensure_enabled
+
+    ensure_enabled()
     req = urllib.request.Request(
         url,
         headers={
@@ -267,6 +270,25 @@ def _replace_xgb_members_for_plate(
 
 def run_xgb_concept_sync(*, with_members: bool = True) -> dict[str, Any]:
     """同步选股宝全概念目录；默认同时写入成份映射。"""
+    from xuangubao.gate import XgbDisabledError, get_status, is_enabled
+
+    if not is_enabled():
+        st = get_status()
+        msg = st.get("message") or "选股宝模块已暂停"
+        _set_progress(
+            active=False,
+            phase="skipped",
+            message=msg,
+            last_error=None,
+        )
+        return {
+            "ok": True,
+            "skipped": True,
+            "reason": "xgb_disabled",
+            "error_code": XgbDisabledError.error_code,
+            "message": msg,
+        }
+
     started = time.time()
     _set_progress(
         active=True,
@@ -493,6 +515,10 @@ def enrich_xgb_board_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """用实时 plate/data 覆盖选股宝列表的涨幅 / 涨跌家数 / 涨停 / 资金 / 领涨。"""
     if not items:
         return items
+    from xuangubao.gate import is_enabled
+
+    if not is_enabled():
+        return items
     pids = []
     seen: set[str] = set()
     for it in items:
@@ -540,6 +566,19 @@ def enrich_xgb_board_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def start_xgb_concept_sync(*, with_members: bool = True) -> dict[str, Any]:
+    from xuangubao.gate import XgbDisabledError, get_status, is_enabled
+
+    if not is_enabled():
+        st = get_status()
+        return {
+            "ok": False,
+            "started": False,
+            "reason": "xgb_disabled",
+            "error_code": XgbDisabledError.error_code,
+            "error": st.get("message") or "选股宝模块已暂停",
+            **dict(_progress),
+        }
+
     global _thread
     with _sync_lock:
         if _progress.get("active"):

@@ -16,3 +16,34 @@
   font-weight: 650;
   color: var(--text-primary);
 }
+
+.paused {
+  background: color-mix(in srgb, var(--bg-secondary) 82%, #c26400 18%);
+}
+
+.pausedNote {
+  flex: 1 1 200px;
+  min-width: 0;
+  color: var(--text-secondary);
+}
+
+.enableBtn {
+  appearance: none;
+  border: 1px solid var(--border-secondary, #d0d7e2);
+  background: var(--bg-primary, #fff);
+  color: var(--text-primary, #1a2332);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.enableBtn:hover:not(:disabled) {
+  border-color: var(--color-accent, #1a6fb5);
+  color: var(--color-accent, #1a6fb5);
+}
+
+.enableBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

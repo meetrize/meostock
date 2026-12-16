@@ -317,6 +317,19 @@ def capture_pool_xgb(
     if pool not in POOLS:
         return {"ok": False, "error": f"pool 须为 {' | '.join(POOLS)}", "pool": pool}
 
+    from xuangubao.gate import XgbDisabledError, get_status, is_enabled
+
+    if not is_enabled():
+        st = get_status()
+        return {
+            "ok": False,
+            "skipped": True,
+            "error": st.get("message") or "选股宝模块已暂停",
+            "error_code": XgbDisabledError.error_code,
+            "pool": pool,
+            "source": "xuangubao",
+        }
+
     resolved = _resolve_td(trade_date, force=force, pool=pool)
     if not resolved.get("ok"):
         return resolved
@@ -324,6 +337,16 @@ def capture_pool_xgb(
 
     try:
         items = fetch_pool_items(pool)
+    except XgbDisabledError as exc:
+        return {
+            "ok": False,
+            "skipped": True,
+            "error": str(exc),
+            "error_code": XgbDisabledError.error_code,
+            "trade_date": td,
+            "pool": pool,
+            "source": "xuangubao",
+        }
     except Exception as exc:  # noqa: BLE001
         _log.exception("fetch pool %s failed", pool)
         store.replace_day_snapshot(

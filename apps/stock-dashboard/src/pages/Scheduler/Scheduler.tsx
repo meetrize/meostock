@@ -148,7 +148,7 @@ function jobHintOf(jobType: string): string | null {
     return 'Dashboard portal 面积图日 K：按该市场盘后拉取并写入本地库。';
   }
   if (jobType === 'xgb_concept_sync') {
-    return '选股宝概念相关同步。';
+    return '选股宝概念目录/成份同步；若设置里「选股宝模块」已暂停，任务会跳过。';
   }
   return null;
 }

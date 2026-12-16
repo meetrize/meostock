@@ -99,6 +99,8 @@ export function XgbPool() {
     () => sources.find((s) => s.id === sourceId),
     [sources, sourceId],
   );
+  // 仅选股宝池标签（及跌停等纯选股宝页）展示暂停条；涨停驱动/题材前瞻不展示
+  const needsXgb = !isLimitUp || sourceId === 'xuangubao';
 
   const loadSources = useCallback(async () => {
     try {
@@ -178,7 +180,8 @@ export function XgbPool() {
   return (
     <div className={styles.page}>
       <XgbPoolTabs />
-      <XgbMoodBar />
+      {/* 暂停提示仅在选股宝池相关页展示，涨停驱动/题材前瞻不显示 */}
+      <XgbMoodBar showPaused={needsXgb} />
 
       {isLimitUp ? (
         <div className={styles.sourceBar}>

@@ -19,6 +19,9 @@ _PLATE_FIELDS = (
 
 
 def _http_get_json(url: str, *, referer: str, timeout: float = 20.0) -> Any:
+    from xuangubao.gate import ensure_enabled
+
+    ensure_enabled()
     req = urllib.request.Request(
         url,
         headers={

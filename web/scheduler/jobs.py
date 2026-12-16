@@ -37,7 +37,8 @@ DEFAULT_JOBS: list[dict[str, Any]] = [
         "id": "xgb_concept_sync",
         "name": "选股宝概念目录同步",
         "job_type": "xgb_concept_sync",
-        "enabled": 1,
+        # 默认可关；另受 xuangubao.gate 全局开关约束
+        "enabled": 0,
         "interval_minutes": 1440,
         # 每天晚上 23:00 全量同步概念 + 成份
         "align_next_11pm": True,
@@ -262,6 +263,22 @@ def ensure_default_jobs() -> None:
                 (job["id"],),
             ).fetchone()
             if row:
+                # 选股宝概念同步：全局闸门关闭时强制停用定时任务
+                if job.get("id") == "xgb_concept_sync":
+                    try:
+                        from xuangubao.gate import is_enabled as _xgb_on
+
+                        if not _xgb_on():
+                            conn.execute(
+                                """
+                                UPDATE scheduled_job
+                                SET enabled = 0, updated_at = ?
+                                WHERE id = ? AND enabled != 0
+                                """,
+                                (now, job["id"]),
+                            )
+                    except Exception:  # noqa: BLE001
+                        pass
                 # 涨停盘后快照：同步展示名（数据源已切到财联社）
                 if job.get("id") == "zt_pool_eod_snapshot" and job.get("name"):
                     conn.execute(

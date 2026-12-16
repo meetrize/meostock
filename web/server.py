@@ -2852,10 +2852,25 @@ def ace_cdn_proxy(path: str, request: Request) -> Response:
     )
 
 
+def _xgb_disabled_response(**extra: Any) -> JSONResponse:
+    from xuangubao.gate import disabled_payload
+
+    return JSONResponse(disabled_payload(extra=extra or None), status_code=503)
+
+
 def _xuangubao_pool(pool_name: str, *, date: str | None = None) -> JSONResponse:
     try:
+        from xuangubao.gate import XgbDisabledError, ensure_enabled
+
+        ensure_enabled()
         items = _xuangubao_pool_items(pool_name, date=date)
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, ValueError) as e:
+    except Exception as e:  # noqa: BLE001
+        from xuangubao.gate import XgbDisabledError
+
+        if isinstance(e, XgbDisabledError):
+            return _xgb_disabled_response(pool=pool_name, source="xuangubao")
+        if isinstance(e, (urllib.error.URLError, TimeoutError, json.JSONDecodeError, ValueError)):
+            return JSONResponse({"ok": False, "error": str(e), "pool": pool_name}, status_code=502)
         return JSONResponse({"ok": False, "error": str(e), "pool": pool_name}, status_code=502)
     note = None
     try:
@@ -2992,6 +3007,38 @@ def zt_fry_board(
     return JSONResponse(payload, status_code=status)
 
 
+class XuangubaoStatusBody(BaseModel):
+    enabled: bool = Field(..., description="true=开启选股宝请求；false=暂停")
+    note: str | None = Field(None, description="可选说明，暂停时展示")
+
+
+@app.get("/api/xuangubao/status")
+def xuangubao_status() -> JSONResponse:
+    """选股宝模块启停状态（暂停时不对外请求）。"""
+    from xuangubao.gate import get_status
+
+    return JSONResponse(get_status())
+
+
+@app.put("/api/xuangubao/status")
+def xuangubao_status_set(body: XuangubaoStatusBody) -> JSONResponse:
+    """手动开启 / 暂停选股宝模块。"""
+    from xuangubao.gate import set_enabled
+
+    note_s = body.note.strip() if isinstance(body.note, str) and body.note.strip() else None
+    out = set_enabled(bool(body.enabled), note=note_s)
+    # 暂停时顺带关掉概念同步定时任务，避免空跑；开启不自动打开任务
+    if not body.enabled:
+        try:
+            from scheduler import jobs as jobs_mod
+
+            jobs_mod.ensure_default_jobs()
+            jobs_mod.update_job("xgb_concept_sync", enabled=False)
+        except Exception:  # noqa: BLE001
+            pass
+    return JSONResponse(out)
+
+
 @app.get("/api/zt/limit-up-sources")
 def zt_limit_up_sources() -> JSONResponse:
     """列出涨停双数据源及当前上游 URL 模板。"""
@@ -3119,6 +3166,16 @@ def zt_plate_data(
     ),
 ) -> JSONResponse:
     """代理选股宝题材概况（涨跌幅/上涨下跌平盘家数），同源 flash-api /api/plate/data。"""
+    try:
+        from xuangubao.gate import ensure_enabled
+
+        ensure_enabled()
+    except Exception as e:  # noqa: BLE001
+        from xuangubao.gate import XgbDisabledError
+
+        if isinstance(e, XgbDisabledError):
+            return _xgb_disabled_response(source="xuangubao")
+        raise
     ids = [p.strip() for p in (plates or "").split(",") if p.strip().isdigit()]
     if not ids:
         return JSONResponse({"ok": False, "error": "plates 须为数字 id"}, status_code=400)
@@ -3178,6 +3235,9 @@ def _xgb_plate_headers() -> dict[str, str]:
 
 
 def _xgb_fetch_plate_set(pid: str) -> dict[str, Any] | None:
+    from xuangubao.gate import ensure_enabled
+
+    ensure_enabled()
     url = f"{XUANGUBAO_PLATE_SET}?{urllib.parse.urlencode({'id': pid})}"
     raw = _http_get_text(url, headers=_xgb_plate_headers())
     payload = json.loads(raw)
@@ -3187,6 +3247,12 @@ def _xgb_fetch_plate_set(pid: str) -> dict[str, Any] | None:
 
 def _xgb_fetch_plate_stats(pid: str) -> dict[str, Any]:
     """plate/data 补 limit_up_count / top_n 等概况字段。"""
+    from xuangubao.gate import XgbDisabledError, ensure_enabled
+
+    try:
+        ensure_enabled()
+    except XgbDisabledError:
+        return {}
     fields = (
         "plate_name,desc,core_avg_pcp,rise_count,fall_count,stay_count,"
         "limit_up_count,fund_flow,stocks,core_stocks,top_n_stocks,bottom_n_stocks"
@@ -3217,6 +3283,16 @@ def zt_plate_stocks(
     plate_id: str = Query(..., description="选股宝题材 plate_id，如 72262350"),
 ) -> JSONResponse:
     """概念详情+成分股：优先 plate_set，概况补 plate/data，行情补本地缓存。"""
+    try:
+        from xuangubao.gate import ensure_enabled
+
+        ensure_enabled()
+    except Exception as e:  # noqa: BLE001
+        from xuangubao.gate import XgbDisabledError
+
+        if isinstance(e, XgbDisabledError):
+            return _xgb_disabled_response(source="xuangubao")
+        raise
     pid = (plate_id or "").strip()
     if not pid.isdigit():
         return JSONResponse({"ok": False, "error": "plate_id 须为数字"}, status_code=400)
@@ -3397,6 +3473,16 @@ def zt_plate_kline(
     index_type: int = Query(1, description="选股宝指数类型，实测 1/2 可用"),
 ) -> JSONResponse:
     """概念指数日线：代理 flash-api /api/plate/index_history。"""
+    try:
+        from xuangubao.gate import ensure_enabled
+
+        ensure_enabled()
+    except Exception as e:  # noqa: BLE001
+        from xuangubao.gate import XgbDisabledError
+
+        if isinstance(e, XgbDisabledError):
+            return _xgb_disabled_response(source="xuangubao")
+        raise
     pid = (plate_id or "").strip()
     if not pid.isdigit():
         return JSONResponse({"ok": False, "error": "plate_id 须为数字"}, status_code=400)
@@ -3678,10 +3764,15 @@ def _feedgen_stock_messages_fallback(
 def zt_surge_plates() -> JSONResponse:
     """选股宝盘中异动·题材催化。"""
     try:
+        from xuangubao.gate import XgbDisabledError
         from xuangubao.surge import fetch_surge_plates
 
         data = fetch_surge_plates()
     except Exception as e:  # noqa: BLE001
+        from xuangubao.gate import XgbDisabledError as _XgbOff
+
+        if isinstance(e, _XgbOff):
+            return _xgb_disabled_response(source="xuangubao")
         return JSONResponse({"ok": False, "error": str(e)}, status_code=502)
     return JSONResponse(
         {
@@ -3703,6 +3794,10 @@ def zt_surge_stocks(
 
         data = fetch_surge_stocks(normal=bool(int(normal)))
     except Exception as e:  # noqa: BLE001
+        from xuangubao.gate import XgbDisabledError
+
+        if isinstance(e, XgbDisabledError):
+            return _xgb_disabled_response(source="xuangubao")
         return JSONResponse({"ok": False, "error": str(e)}, status_code=502)
     return JSONResponse(
         {
@@ -3730,6 +3825,7 @@ def zt_market_indicator(
             status_code=400,
         )
     try:
+        from xuangubao.gate import XgbDisabledError
         from xuangubao.indicator import fetch_market_indicator
 
         data = fetch_market_indicator(fields=fields, date=day)
@@ -3739,6 +3835,10 @@ def zt_market_indicator(
             status_code=400,
         )
     except Exception as e:  # noqa: BLE001
+        from xuangubao.gate import XgbDisabledError as _XgbOff
+
+        if isinstance(e, _XgbOff):
+            return _xgb_disabled_response(source="xuangubao", points=[])
         return JSONResponse({"ok": False, "error": str(e)}, status_code=502)
     return JSONResponse(
         {
@@ -3761,6 +3861,16 @@ def xgb_stocks_messages(
 
     上游偶发空 body（HTTP 200 + Content-Length: 0）时，回退 feedgen 按标的资讯。
     """
+    try:
+        from xuangubao.gate import ensure_enabled
+
+        ensure_enabled()
+    except Exception as e:  # noqa: BLE001
+        from xuangubao.gate import XgbDisabledError
+
+        if isinstance(e, XgbDisabledError):
+            return _xgb_disabled_response(source="xuangubao")
+        raise
     yahoo = _xgb_yahoo_symbol(symbol)
     if not yahoo:
         return JSONResponse(

@@ -90,6 +90,9 @@ def _pct_to_percent(raw: Any) -> float | None:
 
 
 def _http_get_json(url: str, *, timeout: float = 12.0) -> Any:
+    from xuangubao.gate import ensure_enabled
+
+    ensure_enabled()
     req = urllib.request.Request(
         url,
         headers={

@@ -1,9 +1,15 @@
 /**
  * 选股宝情绪条：涨跌家数 / 涨停跌停 / 炸板率 / 温度
+ * 模块暂停时展示停用状态，可一键开启。
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { getXgbMarketIndicator, type XgbMarketIndicatorPoint } from '@/services/sdk';
+import {
+  getXgbMarketIndicator,
+  getXuangubaoStatus,
+  setXuangubaoStatus,
+  type XgbMarketIndicatorPoint,
+} from '@/services/sdk';
 import styles from './XgbMoodBar.module.css';
 
 function fmtRatio(v: number | null | undefined): string {
@@ -16,28 +22,98 @@ function fmtTemp(v: number | null | undefined): string {
   return Number(v).toFixed(1);
 }
 
-export function XgbMoodBar() {
-  const [point, setPoint] = useState<XgbMarketIndicatorPoint | null>(null);
-  const [hidden, setHidden] = useState(false);
+type Props = {
+  /** 为 false 时（如涨停驱动/题材前瞻页）不展示「选股宝已暂停」条 */
+  showPaused?: boolean;
+};
 
-  const load = useCallback(async () => {
+export function XgbMoodBar({ showPaused = true }: Props) {
+  const [point, setPoint] = useState<XgbMarketIndicatorPoint | null>(null);
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const refreshStatus = useCallback(async () => {
+    try {
+      const st = await getXuangubaoStatus();
+      setEnabled(st.enabled);
+      setNote(st.note || st.message || '');
+      return st.enabled;
+    } catch {
+      setEnabled(null);
+      return null;
+    }
+  }, []);
+
+  const loadIndicator = useCallback(async () => {
     try {
       const points = await getXgbMarketIndicator({ force: true });
       const last = points.length ? points[points.length - 1] : null;
       setPoint(last);
-      setHidden(!last);
     } catch {
-      setHidden(true);
+      setPoint(null);
     }
   }, []);
 
   useEffect(() => {
-    void load();
-    const t = window.setInterval(() => void load(), 30000);
-    return () => window.clearInterval(t);
-  }, [load]);
+    let timer: number | undefined;
+    let cancelled = false;
 
-  if (hidden || !point) return null;
+    const tick = async () => {
+      const on = await refreshStatus();
+      if (cancelled) return;
+      if (on) {
+        await loadIndicator();
+        if (!cancelled) {
+          timer = window.setTimeout(() => void tick(), 30000);
+        }
+      } else {
+        setPoint(null);
+      }
+    };
+
+    void tick();
+    return () => {
+      cancelled = true;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [refreshStatus, loadIndicator]);
+
+  const enableModule = async () => {
+    setBusy(true);
+    try {
+      const st = await setXuangubaoStatus({ enabled: true });
+      setEnabled(true);
+      setNote(st.note || st.message || '');
+      await loadIndicator();
+    } catch {
+      /* ignore */
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (enabled === false) {
+    if (!showPaused) return null;
+    return (
+      <div className={`${styles.bar} ${styles.paused}`} aria-label="选股宝已暂停">
+        <span className={styles.label}>选股宝已暂停</span>
+        <span className={styles.pausedNote}>
+          {note || '已停止对外请求与相关定时任务'}
+        </span>
+        <button
+          type="button"
+          className={styles.enableBtn}
+          disabled={busy}
+          onClick={() => void enableModule()}
+        >
+          {busy ? '开启中…' : '手动开启'}
+        </button>
+      </div>
+    );
+  }
+
+  if (!point) return null;
 
   return (
     <div className={styles.bar} aria-label="选股宝盘中情绪">

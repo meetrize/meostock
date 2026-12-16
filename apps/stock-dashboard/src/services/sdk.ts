@@ -1320,6 +1320,54 @@ export type XgbMarketIndicatorPoint = {
   market_temperature?: number | null;
 };
 
+export type XuangubaoStatus = {
+  ok: boolean;
+  enabled: boolean;
+  updated_at?: number | null;
+  note?: string;
+  message?: string;
+};
+
+export async function getXuangubaoStatus(): Promise<XuangubaoStatus> {
+  const res = await fetch('/api/xuangubao/status', { cache: 'no-store' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error || `xuangubao status ${res.status}`);
+  }
+  return {
+    ok: true,
+    enabled: Boolean(data.enabled),
+    updated_at: data.updated_at ?? null,
+    note: typeof data.note === 'string' ? data.note : '',
+    message: typeof data.message === 'string' ? data.message : '',
+  };
+}
+
+export async function setXuangubaoStatus(options: {
+  enabled: boolean;
+  note?: string;
+}): Promise<XuangubaoStatus> {
+  const res = await fetch('/api/xuangubao/status', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      enabled: Boolean(options.enabled),
+      ...(options.note != null ? { note: options.note } : {}),
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error || `xuangubao status ${res.status}`);
+  }
+  return {
+    ok: true,
+    enabled: Boolean(data.enabled),
+    updated_at: data.updated_at ?? null,
+    note: typeof data.note === 'string' ? data.note : '',
+    message: typeof data.message === 'string' ? data.message : '',
+  };
+}
+
 export async function getXgbMarketIndicator(options?: {
   force?: boolean;
   date?: string;

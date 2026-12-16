@@ -140,6 +140,20 @@
   cursor: not-allowed;
 }
 
+.pausedBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-shrink: 0;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-secondary, #e4e8ee);
+  background: color-mix(in srgb, var(--bg-secondary, #f7f9fb) 82%, #c26400 18%);
+  font-size: 12px;
+  color: var(--text-secondary, #6b7a90);
+}
+
 .frame {
   flex: 1;
   min-height: 0;

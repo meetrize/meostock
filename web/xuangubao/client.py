@@ -33,6 +33,9 @@ def http_get_json(
     timeout: float = 12.0,
     headers: dict[str, str] | None = None,
 ) -> Any:
+    from .gate import ensure_enabled
+
+    ensure_enabled()
     req = urllib.request.Request(
         url,
         headers={**DEFAULT_HEADERS, **(headers or {})},
@@ -53,6 +56,9 @@ def flash_get(
 ) -> Any:
     import urllib.parse
 
+    from .gate import ensure_enabled
+
+    ensure_enabled()
     q = urllib.parse.urlencode({k: v for k, v in (params or {}).items() if v is not None})
     url = f"{FLASH_API}{path}"
     if q:

@@ -4,13 +4,18 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { RefreshCw, Palette, BarChart2, Info, Database, Layers, User } from 'lucide-react';
+import { RefreshCw, Palette, BarChart2, Info, Database, Layers, User, PauseCircle } from 'lucide-react';
 import { Card, NumberField, useToast } from '@/components/common';
 import { useAppSettings } from '@/contexts';
 import { useAuth } from '@/contexts/AuthProvider';
 import { AuthModal } from '@/components/auth/AuthModal';
 import type { QuoteCacheMode, QuoteSource } from '@/types';
 import { syncQuoteSourceToServer } from '@/services/quoteCache';
+import {
+  getXuangubaoStatus,
+  setXuangubaoStatus,
+  type XuangubaoStatus,
+} from '@/services/sdk';
 import { AiModelSettings } from './AiModelSettings';
 import { SourceLaneMatrix } from './SourceLaneMatrix';
 import styles from './Settings.module.css';
@@ -107,6 +112,34 @@ export function Settings() {
   const [maDraft, setMaDraft] = useState(maPeriods.join(', '));
   const [rsiDraft, setRsiDraft] = useState(rsiPeriods.join(', '));
   const [klineBulk, setKlineBulk] = useState<KlineBulkProgress | null>(null);
+  const [xgbStatus, setXgbStatus] = useState<XuangubaoStatus | null>(null);
+  const [xgbBusy, setXgbBusy] = useState(false);
+
+  const refreshXgbStatus = useCallback(async () => {
+    try {
+      const st = await getXuangubaoStatus();
+      setXgbStatus(st);
+    } catch {
+      setXgbStatus(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshXgbStatus();
+  }, [refreshXgbStatus]);
+
+  const toggleXgb = async (enabled: boolean) => {
+    setXgbBusy(true);
+    try {
+      const st = await setXuangubaoStatus({ enabled });
+      setXgbStatus(st);
+      toast.success(enabled ? '选股宝模块已开启' : '选股宝模块已暂停');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setXgbBusy(false);
+    }
+  };
 
   const refreshKlineBulk = useCallback(async () => {
     try {
@@ -409,6 +442,50 @@ export function Settings() {
 
       <Card>
         <AiModelSettings />
+      </Card>
+
+      <Card>
+        <div className={styles.section}>
+          <div className={styles.sectionHeader}>
+            <PauseCircle size={18} className={styles.sectionIcon} />
+            <h3>选股宝模块</h3>
+          </div>
+          <div className={styles.sectionContent}>
+            <div className={styles.settingItem}>
+              <div className={styles.settingInfo}>
+                <span className={styles.settingLabel}>
+                  状态：{xgbStatus == null ? '…' : xgbStatus.enabled ? '运行中' : '已暂停'}
+                </span>
+                <span className={styles.settingDesc}>
+                  {xgbStatus?.message ||
+                    '暂停后不再请求选股宝上游，相关定时任务也会跳过；可随时手动开启。'}
+                </span>
+              </div>
+              <div className={styles.colorModeOptions}>
+                <button
+                  type="button"
+                  className={`${styles.colorModeBtn}${
+                    xgbStatus && !xgbStatus.enabled ? ` ${styles.active}` : ''
+                  }`}
+                  disabled={xgbBusy || xgbStatus?.enabled === false}
+                  onClick={() => void toggleXgb(false)}
+                >
+                  暂停
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.colorModeBtn}${
+                    xgbStatus?.enabled ? ` ${styles.active}` : ''
+                  }`}
+                  disabled={xgbBusy || xgbStatus?.enabled === true}
+                  onClick={() => void toggleXgb(true)}
+                >
+                  开启
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       </Card>
 
       <Card>

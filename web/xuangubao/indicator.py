@@ -57,6 +57,10 @@ def fetch_market_indicator(
     try:
         payload = flash_get("/api/market_indicator/line", params, timeout=10.0)
     except Exception as e:  # noqa: BLE001
+        from .gate import XgbDisabledError
+
+        if isinstance(e, XgbDisabledError):
+            raise
         _log.warning("market_indicator failed: %s", e)
         if hit:
             return hit[1]
