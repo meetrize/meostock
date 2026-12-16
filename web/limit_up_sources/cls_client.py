@@ -126,12 +126,17 @@ def fetch_cls_up_down(date: str | None = None) -> dict[str, Any]:
         _CACHE[cache_key] = (now + _TTL_ERR, payload)
         return payload
 
-    continuous = data.get("continuous_limit_up") or []
     plates = data.get("plate_stock") or []
-    if not isinstance(continuous, list):
-        continuous = []
     if not isinstance(plates, list):
         plates = []
+    # 上游 continuous_limit_up 板高常与表格 up_num 不一致（如「6天4板」被标成 3 板），
+    # 一律按 plate_stock.up_num 重算连板梯队。
+    try:
+        from zt_history.cls_map import build_continuous_ladder_from_plates
+
+        continuous = build_continuous_ladder_from_plates(plates)
+    except Exception:  # noqa: BLE001
+        continuous = []
 
     payload = {
         "ok": True,

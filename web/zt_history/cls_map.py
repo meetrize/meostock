@@ -53,6 +53,83 @@ def parse_limit_up_days(up_num: Any) -> int:
     return 1
 
 
+def parse_up_num_span(up_num: Any) -> tuple[int, int]:
+    """解析 up_num → (天数, 板数)。无天数时天数=板数；空/首板 → (1, 1)。"""
+    text = str(up_num or "").strip()
+    if not text or "首板" in text:
+        return 1, 1
+    m = _UP_NUM_RE.search(text)
+    if m:
+        try:
+            days = max(1, int(m.group(1)))
+            boards = max(1, int(m.group(2)))
+            return days, boards
+        except ValueError:
+            pass
+    boards = parse_limit_up_days(text)
+    return boards, boards
+
+
+def build_continuous_ladder_from_plates(plates: list[Any]) -> list[dict[str, Any]]:
+    """按表格 up_num 汇总连板梯队（≥2 板），忽略上游 continuous_limit_up。
+
+    按完整 up_num 文案分组（如「6天4板」与「4天3板」分开），板数降序、天数降序。
+    """
+    if not isinstance(plates, list):
+        return []
+    by_code: dict[str, dict[str, Any]] = {}
+    for plate in plates:
+        if not isinstance(plate, dict):
+            continue
+        for stock in plate.get("stock_list") or []:
+            if not isinstance(stock, dict):
+                continue
+            code = str(stock.get("secu_code") or "").strip().lower()
+            name = str(stock.get("secu_name") or "").strip()
+            key = code or name
+            if not key or key in by_code:
+                continue
+            up_num = str(stock.get("up_num") or "").strip()
+            days, boards = parse_up_num_span(up_num)
+            if boards < 2:
+                continue
+            label = up_num or f"{boards}板"
+            by_code[key] = {
+                "secu_code": stock.get("secu_code") or "",
+                "secu_name": name,
+                "up_num": up_num,
+                "label": label,
+                "days": days,
+                "height": boards,
+            }
+
+    groups: dict[str, dict[str, Any]] = {}
+    for item in by_code.values():
+        label = str(item["label"])
+        g = groups.get(label)
+        if g is None:
+            g = {
+                "height": item["height"],
+                "days": item["days"],
+                "label": label,
+                "stock_list": [],
+            }
+            groups[label] = g
+        g["stock_list"].append(
+            {
+                "secu_code": item["secu_code"],
+                "secu_name": item["secu_name"],
+                "up_num": item["up_num"],
+            }
+        )
+
+    ordered = sorted(
+        groups.values(),
+        key=lambda g: (-int(g["height"]), -int(g["days"]), str(g["label"])),
+    )
+    return ordered
+
+
 def parse_limit_ts(time_str: Any) -> int | None:
     text = str(time_str or "").strip()
     if not text:
@@ -329,7 +406,7 @@ def day_snapshot_to_cls_payload(data: dict[str, Any]) -> dict[str, Any]:
         "source_name": "涨跌停历史",
         "date": data.get("trade_date"),
         "captured_at": data.get("captured_at"),
-        "continuous_limit_up": [],
+        "continuous_limit_up": build_continuous_ladder_from_plates(plate_stock),
         "plate_stock": plate_stock,
         "plate_count": len(plate_stock),
         "stock_count": sum(len(p.get("stock_list") or []) for p in plate_stock),

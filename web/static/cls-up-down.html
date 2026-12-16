@@ -83,6 +83,10 @@
       padding: 2px 8px; border-radius: 4px; background: var(--chip);
     }
     .ladder .hgt { color: var(--red); font-weight: 650; }
+    .ladder .item a {
+      color: var(--text); text-decoration: none; font-weight: 600;
+    }
+    .ladder .item a:hover { color: var(--blue); text-decoration: underline; }
     .group {
       background: var(--panel); border: 1px solid var(--line);
       border-radius: 4px; margin-bottom: 2px; overflow: hidden;
@@ -290,6 +294,75 @@
       );
     }
 
+    /** 解析「6天4板」/「4板」→ { days, boards }；空/首板 → 1 */
+    function parseUpNum(upNum) {
+      const text = String(upNum || '').trim();
+      if (!text || text.indexOf('首板') >= 0) return { days: 1, boards: 1 };
+      let m = text.match(/(\d+)\s*天\s*(\d+)\s*板/);
+      if (m) {
+        return {
+          days: Math.max(1, parseInt(m[1], 10) || 1),
+          boards: Math.max(1, parseInt(m[2], 10) || 1),
+        };
+      }
+      m = text.match(/(\d+)\s*板/);
+      if (m) {
+        const n = Math.max(1, parseInt(m[1], 10) || 1);
+        return { days: n, boards: n };
+      }
+      return { days: 1, boards: 1 };
+    }
+
+    /**
+     * 按表格 up_num 汇总连板梯队（≥2 板）。
+     * 上游 continuous_limit_up 板高常不准，一律以 plate_stock 为准。
+     */
+    function buildLadderFromPlates(plates) {
+      const byCode = new Map();
+      (Array.isArray(plates) ? plates : []).forEach((p) => {
+        (Array.isArray(p.stock_list) ? p.stock_list : []).forEach((s) => {
+          const code = String(s.secu_code || '').trim().toLowerCase();
+          const name = String(s.secu_name || '').trim();
+          const key = code || name;
+          if (!key || byCode.has(key)) return;
+          const upNum = String(s.up_num || '').trim();
+          const parsed = parseUpNum(upNum);
+          if (parsed.boards < 2) return;
+          byCode.set(key, {
+            secu_code: s.secu_code || '',
+            secu_name: name,
+            up_num: upNum,
+            label: upNum || (parsed.boards + '板'),
+            days: parsed.days,
+            height: parsed.boards,
+          });
+        });
+      });
+      const groups = new Map();
+      byCode.forEach((item) => {
+        let g = groups.get(item.label);
+        if (!g) {
+          g = {
+            height: item.height,
+            days: item.days,
+            label: item.label,
+            stock_list: [],
+          };
+          groups.set(item.label, g);
+        }
+        g.stock_list.push({
+          secu_code: item.secu_code,
+          secu_name: item.secu_name,
+          up_num: item.up_num,
+        });
+      });
+      return Array.from(groups.values()).sort((a, b) => {
+        if (b.height !== a.height) return b.height - a.height;
+        if (b.days !== a.days) return b.days - a.days;
+        return String(a.label).localeCompare(String(b.label), 'zh');
+      });
+    }
+
     function renderLadder(rows) {
       const el = document.getElementById('ladder');
       if (!Array.isArray(rows) || !rows.length) {
@@ -301,10 +374,19 @@
       el.innerHTML =
         '<span class="h">连板梯队</span>' +
         rows.map((g) => {
-          const names = (g.stock_list || []).map((s) => s.secu_name).join('、');
+          const names = (g.stock_list || []).map((s) => {
+            const href = klineUrl(s.secu_code);
+            const name = esc(s.secu_name || '');
+            if (!href || href === '#') return name;
+            return (
+              '<a href="' + esc(href) +
+              '" target="_blank" rel="noopener noreferrer">' + name + '</a>'
+            );
+          }).join('、');
+          const label = g.label || ((g.height != null ? g.height : '') + '板');
           return (
-            '<span class="item"><span class="hgt">' + esc(g.height) + '板</span>' +
-            esc(names) + '</span>'
+            '<span class="item"><span class="hgt">' + esc(label) + '</span>' +
+            names + '</span>'
           );
         }).join('');
     }
@@ -351,8 +433,7 @@
 
     function render(payload) {
       const plates = Array.isArray(payload.plate_stock) ? payload.plate_stock : [];
-      const continuous = Array.isArray(payload.continuous_limit_up)
-        ? payload.continuous_limit_up : [];
+      const continuous = buildLadderFromPlates(plates);
       const stockCount = plates.reduce(
         (n, p) => n + ((p.stock_list && p.stock_list.length) || 0), 0
       );
