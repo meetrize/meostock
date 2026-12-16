@@ -345,3 +345,157 @@ INFO:     127.0.0.1:64558 - "POST /api/zt/history/capture?pool=limit_up&force=1&
 INFO:     127.0.0.1:64574 - "GET /api/zt/history/cls-day?date=20261215 HTTP/1.1" 200 OK
 INFO:     127.0.0.1:64577 - "GET /dashboard/zt-history HTTP/1.1" 200 OK
 INFO:     127.0.0.1:64577 - "GET /cls-up-down?embed=1&from=history&date=20261215 HTTP/1.1" 200 OK
+启动大盘云图 Next.js → http://127.0.0.1:8766/dapan/
+▲ Next.js 16.3.3
+- Local:         http://127.0.0.1:8766
+- Network:       http://127.0.0.1:8766
+✓ Ready in 162ms
+✓ Running next.config.ts took 91ms
+大盘云图已就绪
+
+服务已就绪（Ctrl+C 停止全部）· 监听 0.0.0.0:8765
+  本机:
+    K 线:     http://127.0.0.1:8765/
+    看板:     http://127.0.0.1:8765/dashboard/
+    行情:     http://127.0.0.1:8765/dashboard/quotes
+    大盘云图: http://127.0.0.1:8765/dapan/
+    涨停复盘: http://127.0.0.1:8765/fupan
+    插件中转: http://127.0.0.1:8765/xnge/
+  局域网:
+    http://192.168.31.111:8765/
+    http://192.168.31.111:8765/dashboard/quotes
+  公网(frp): http://117.72.44.160:53076/
+
+INFO:     Started server process [23444]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8765 (Press CTRL+C to quit)
+INFO:     127.0.0.1:64022 - "GET /dashboard/quotes HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64023 - "GET /api/cache/symbols/search?market=us&q=ORCL HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64026 - "GET /api/cache/symbols/search?market=us&q=%e7%94%b2%e9%aa%a8%e6%96%87 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64029 - "GET /api/cache/snapshot?market=us&slim=1 HTTP/1.1" 200 OK
+重启前清理旧服务…
+释放 大盘云图（端口 8766）: 23342
+端口已空闲: 8765, 8766
+启动大盘云图 Next.js → http://127.0.0.1:8766/dapan/
+▲ Next.js 16.3.3
+- Local:         http://127.0.0.1:8766
+- Network:       http://127.0.0.1:8766
+✓ Ready in 124ms
+✓ Running next.config.ts took 30ms
+大盘云图已就绪
+
+服务已就绪（Ctrl+C 停止全部）· 监听 0.0.0.0:8765
+  本机:
+    K 线:     http://127.0.0.1:8765/
+    看板:     http://127.0.0.1:8765/dashboard/
+    行情:     http://127.0.0.1:8765/dashboard/quotes
+    大盘云图: http://127.0.0.1:8765/dapan/
+    涨停复盘: http://127.0.0.1:8765/fupan
+    插件中转: http://127.0.0.1:8765/xnge/
+  局域网:
+    http://192.168.31.111:8765/
+    http://192.168.31.111:8765/dashboard/quotes
+  公网(frp): http://117.72.44.160:53076/
+
+INFO:     Started server process [34070]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8765 (Press CTRL+C to quit)
+INFO:     127.0.0.1:55833 - "GET / HTTP/1.1" 200 OK
+重启前清理旧服务…
+INFO:     127.0.0.1:55838 - "GET /dashboard/quotes HTTP/1.1" 200 OK
+释放 FastAPI（端口 8765）: 34070
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [34070]
+端口已空闲: 8765, 8766
+启动大盘云图 Next.js → http://127.0.0.1:8766/dapan/
+▲ Next.js 16.3.3
+- Local:         http://127.0.0.1:8766
+- Network:       http://127.0.0.1:8766
+✓ Ready in 76ms
+✓ Running next.config.ts took 14ms
+大盘云图已就绪
+
+服务已就绪（Ctrl+C 停止全部）· 监听 0.0.0.0:8765
+  本机:
+    K 线:     http://127.0.0.1:8765/
+    看板:     http://127.0.0.1:8765/dashboard/
+    行情:     http://127.0.0.1:8765/dashboard/quotes
+    大盘云图: http://127.0.0.1:8765/dapan/
+    涨停复盘: http://127.0.0.1:8765/fupan
+    插件中转: http://127.0.0.1:8765/xnge/
+  局域网:
+    http://192.168.31.111:8765/
+    http://192.168.31.111:8765/dashboard/quotes
+  公网(frp): http://117.72.44.160:53076/
+
+INFO:     Started server process [34420]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8765 (Press CTRL+C to quit)
+重启前停止旧实例…
+端口已空闲: 8765, 8766
+启动大盘云图 Next.js → http://127.0.0.1:8766/dapan/
+▲ Next.js 16.3.3
+- Local:         http://127.0.0.1:8766
+- Network:       http://127.0.0.1:8766
+✓ Ready in 78ms
+✓ Running next.config.ts took 15ms
+大盘云图已就绪
+
+服务已就绪（Ctrl+C 停止全部）· 监听 0.0.0.0:8765
+  本机:
+    K 线:     http://127.0.0.1:8765/
+    看板:     http://127.0.0.1:8765/dashboard/
+    行情:     http://127.0.0.1:8765/dashboard/quotes
+    大盘云图: http://127.0.0.1:8765/dapan/
+    涨停复盘: http://127.0.0.1:8765/fupan
+    插件中转: http://127.0.0.1:8765/xnge/
+  局域网:
+    http://192.168.31.111:8765/
+    http://192.168.31.111:8765/dashboard/quotes
+  公网(frp): http://117.72.44.160:53076/
+
+INFO:     Started server process [36516]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8765 (Press CTRL+C to quit)
+INFO:     127.0.0.1:56424 - "GET / HTTP/1.1" 200 OK
+重启前停止旧实例…
+INFO:     127.0.0.1:56429 - "GET /dashboard/ HTTP/1.1" 200 OK
+停止旧 run_web pid=36423
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [36516]
+端口已空闲: 8765, 8766
+启动大盘云图 Next.js → http://127.0.0.1:8766/dapan/
+▲ Next.js 16.3.3
+- Local:         http://127.0.0.1:8766
+- Network:       http://127.0.0.1:8766
+✓ Ready in 80ms
+✓ Running next.config.ts took 16ms
+大盘云图已就绪
+
+服务已就绪（Ctrl+C 停止全部）· 监听 0.0.0.0:8765
+  本机:
+    K 线:     http://127.0.0.1:8765/
+    看板:     http://127.0.0.1:8765/dashboard/
+    行情:     http://127.0.0.1:8765/dashboard/quotes
+    大盘云图: http://127.0.0.1:8765/dapan/
+    涨停复盘: http://127.0.0.1:8765/fupan
+    插件中转: http://127.0.0.1:8765/xnge/
+  局域网:
+    http://192.168.31.111:8765/
+    http://192.168.31.111:8765/dashboard/quotes
+  公网(frp): http://117.72.44.160:53076/
+
+INFO:     Started server process [36818]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8765 (Press CTRL+C to quit)
+INFO:     127.0.0.1:56507 - "GET /dashboard/ HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56607 - "GET / HTTP/1.1" 200 OK

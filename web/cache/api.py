@@ -478,6 +478,43 @@ def cache_snapshot(
     )
 
 
+@router.get("/symbols/search")
+def cache_symbols_search(
+    market: str = Query(..., description="cn|hk|us|…"),
+    q: str = Query(..., description="代码或中文名关键字"),
+    limit: int = Query(50, ge=1, le=200),
+) -> JSONResponse:
+    """代码表模糊搜索（代码/名称），含尚无行情快照的标的。"""
+    if not _ENABLED:
+        return JSONResponse({"ok": False, "error": "quote cache disabled"}, status_code=503)
+    market = _market_key(market)
+    needle = (q or "").strip()
+    if not needle:
+        return JSONResponse({"ok": True, "market": market, "q": "", "items": [], "total": 0})
+    try:
+        items = models.search_symbols(market, needle, limit=limit)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+    # 尽量补上已有快照报价
+    codes = [str(it.get("code") or "") for it in items if it.get("code")]
+    quotes = models.read_snapshot(market, codes=codes, slim=True, pad_seeds=False) if codes else []
+    by_code = {str(x.get("code") or "").upper(): x for x in quotes}
+    merged: list[dict[str, Any]] = []
+    for it in items:
+        code = str(it.get("code") or "")
+        hit = by_code.get(code.upper())
+        merged.append({**it, **hit} if hit else it)
+    return JSONResponse(
+        {
+            "ok": True,
+            "market": market,
+            "q": needle,
+            "total": len(merged),
+            "items": merged,
+        }
+    )
+
+
 @router.post("/sync")
 def cache_sync(body: SyncBody) -> JSONResponse:
     if not _ENABLED:

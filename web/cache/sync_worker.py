@@ -393,14 +393,14 @@ def _cn_seed_rows() -> list[dict[str, Any]]:
 
 def _finalize_full_rows(market: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """落库前用代码表补齐，避免半截同步把全表裁短。"""
-    if market != "cn":
+    if market not in ("cn", "hk", "us"):
         return rows
-    seeds = models.read_symbol_seeds("cn")
+    seeds = models.read_symbol_seeds(market)
     if not seeds:
         return rows
     padded = models.pad_snapshot_with_seeds(rows, seeds)
-    # 若补价结果仍远少于代码表，拒绝覆盖（保留库内旧数据由上层处理）
-    if len(seeds) >= 3000 and len(padded) < int(len(seeds) * 0.7):
+    # A 股代码表较稳定：补齐后仍过少则拒绝覆盖
+    if market == "cn" and len(seeds) >= 3000 and len(padded) < int(len(seeds) * 0.7):
         raise RuntimeError(
             f"cn snapshot too small after pad: {len(padded)}/{len(seeds)}"
         )

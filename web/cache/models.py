@@ -713,11 +713,89 @@ def pad_snapshot_with_seeds(
 _SLIM_KEEP_ALWAYS = frozenset({"code", "name", "klineSymbol", "quoteReady"})
 
 
+def search_symbols(
+    market: str,
+    q: str,
+    *,
+    limit: int = 50,
+) -> list[dict[str, Any]]:
+    """按代码/中文名模糊搜代码表（含尚无快照报价的标的）。"""
+    needle = (q or "").strip()
+    if not needle:
+        return []
+    lim = max(1, min(int(limit or 50), 200))
+    like = f"%{needle}%"
+    # 去市场前缀后再匹配代码（usORCL / ORCL）
+    bare = needle
+    for p in ("sh", "sz", "bj", "hk", "us", "SH", "SZ", "BJ", "HK", "US"):
+        if bare.startswith(p) and len(bare) > len(p):
+            bare = bare[len(p) :]
+            break
+    like_bare = f"%{bare}%"
+    conn = get_conn()
+    with _lock:
+        rows = conn.execute(
+            """
+            SELECT code, symbol, name FROM symbol
+            WHERE market = ? AND status = 'active'
+              AND (
+                code LIKE ? COLLATE NOCASE
+                OR IFNULL(symbol, '') LIKE ? COLLATE NOCASE
+                OR IFNULL(name, '') LIKE ?
+                OR code LIKE ? COLLATE NOCASE
+                OR IFNULL(symbol, '') LIKE ? COLLATE NOCASE
+              )
+            ORDER BY
+              CASE
+                WHEN upper(code) = upper(?) THEN 0
+                WHEN upper(code) = upper(?) THEN 1
+                WHEN IFNULL(name, '') = ? THEN 2
+                WHEN upper(code) LIKE upper(?) THEN 3
+                WHEN IFNULL(name, '') LIKE ? THEN 4
+                ELSE 5
+              END,
+              length(code) ASC,
+              code ASC
+            LIMIT ?
+            """,
+            (
+                market,
+                like,
+                like,
+                like,
+                like_bare,
+                like_bare,
+                bare,
+                needle,
+                needle,
+                f"{bare}%",
+                like,
+                lim,
+            ),
+        ).fetchall()
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        code = str(r["code"] or "").strip()
+        if not code:
+            continue
+        kline = str(r["symbol"] or "").strip() or code
+        out.append(
+            {
+                "code": code,
+                "name": str(r["name"] or "") or code,
+                "klineSymbol": kline,
+                "quoteReady": False,
+            }
+        )
+    return out
+
+
 def read_snapshot(
     market: str,
     *,
     codes: list[str] | None = None,
     slim: bool = False,
+    pad_seeds: bool = True,
 ) -> list[dict[str, Any]]:
     conn = get_conn()
     wanted: set[str] = set()
@@ -752,6 +830,11 @@ def read_snapshot(
     for r in rows:
         out.append(row_to_quote_item(dict(r), slim=slim))
     if not codes:
+        # 全市场列表：用代码表补齐未出快照的标的（如美股 ORCL），便于搜索
+        if pad_seeds and market in ("cn", "hk", "us"):
+            seeds = read_symbol_seeds(market)
+            if seeds:
+                out = pad_snapshot_with_seeds(out, seeds)
         return out
 
     filtered: list[dict[str, Any]] = []
@@ -766,6 +849,30 @@ def read_snapshot(
                 continue
             seen.add(uid)
             filtered.append(item)
+    # 按码查询时也回退代码表，避免「有码无快照」搜不到
+    if pad_seeds and market in ("cn", "hk", "us") and codes:
+        have = {str(x.get("code") or "").upper() for x in filtered}
+        seeds = read_symbol_seeds(market)
+        for seed in seeds:
+            code = str(seed.get("code") or "").strip()
+            kline = str(seed.get("klineSymbol") or seed.get("symbol") or code)
+            keys = _code_match_keys(code) | _code_match_keys(kline)
+            if not (keys & wanted):
+                continue
+            if code.upper() in have:
+                continue
+            filtered.append(
+                {
+                    "code": code,
+                    "name": str(seed.get("name") or code),
+                    "klineSymbol": kline,
+                    "quoteReady": False,
+                    "price": None,
+                    "change": None,
+                    "changePercent": None,
+                }
+            )
+            have.add(code.upper())
     return filtered
 
 

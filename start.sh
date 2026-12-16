@@ -22,7 +22,7 @@ print_banner() {
   meostock 一键启动
 ══════════════════════════════════════════════════════════════
 
-  本脚本会启动：
+  本脚本会先清理旧进程再启动（可重复执行 = 重启）：
     • FastAPI  Web 服务     → ${BASE}/
     • 大盘云图 Next.js      → http://127.0.0.1:${DAPAN_PORT}/dapan/
       （经 FastAPI 反代为 ${BASE}/dapan/）

@@ -650,6 +650,70 @@ function isLegacyMarket(m: MarketId): boolean {
   return !isTushareMarketId(m);
 }
 
+/** 去掉市场前缀与美股交易所后缀，便于 ORCL / usORCL / ORCL.OQ 互搜 */
+function bareTicker(raw: string): string {
+  let s = String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^(sh|sz|bj|hk|us)/, '');
+  s = s.replace(/\.(oq|n|a|o|p|ob|pk|otc)$/i, '');
+  return s;
+}
+
+/** 子序列模糊：needle 字符按序出现在 hay 中（短码/中文名容错） */
+function fuzzySubsequence(hay: string, needle: string): boolean {
+  if (!needle) return true;
+  if (hay.includes(needle)) return true;
+  if (needle.length < 2) return false;
+  let i = 0;
+  for (const ch of hay) {
+    if (ch === needle[i]) i += 1;
+    if (i >= needle.length) return true;
+  }
+  return false;
+}
+
+function rowMatchesQuery(
+  row: { code?: string; name?: string; klineSymbol?: string },
+  qRaw: string
+): boolean {
+  const q = qRaw.trim().toLowerCase();
+  if (!q) return true;
+  const code = String(row.code ?? '').toLowerCase();
+  const name = String(row.name ?? '').toLowerCase();
+  const kline = String(row.klineSymbol ?? '').toLowerCase();
+  const codeBare = bareTicker(code);
+  const klineBare = bareTicker(kline);
+  const qBare = bareTicker(q);
+  return (
+    code.includes(q) ||
+    name.includes(q) ||
+    kline.includes(q) ||
+    codeBare.includes(qBare) ||
+    klineBare.includes(qBare) ||
+    fuzzySubsequence(codeBare, qBare) ||
+    fuzzySubsequence(name, q) ||
+    fuzzySubsequence(klineBare, qBare)
+  );
+}
+
+function searchRank(
+  row: { code?: string; name?: string; klineSymbol?: string },
+  qRaw: string
+): number {
+  const q = qRaw.trim().toLowerCase();
+  const qBare = bareTicker(q);
+  const codeBare = bareTicker(String(row.code ?? ''));
+  const name = String(row.name ?? '').toLowerCase();
+  if (codeBare === qBare) return 0;
+  if (name === q) return 1;
+  if (codeBare.startsWith(qBare)) return 2;
+  if (name.startsWith(q)) return 3;
+  if (codeBare.includes(qBare)) return 4;
+  if (name.includes(q)) return 5;
+  return 6;
+}
+
 function emptyRow(partial: Partial<QuoteRow> & Pick<QuoteRow, 'code' | 'name' | 'klineSymbol'>): QuoteRow {
   return {
     price: null,
@@ -1697,6 +1761,8 @@ export function QuotesMarket() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(readPageSize);
   const [query, setQuery] = useState('');
+  /** 代码表搜索补缺（快照里没有的标的，如美股 ORCL） */
+  const [catalogHits, setCatalogHits] = useState<TopicRow[]>([]);
   /** 刷新后下一次补行情跳过服务端日 K 缓存 */
   const forceQuotesRef = useRef(false);
   /** 离开美股前记住的非美股排序，切回其他市场时恢复 */
@@ -2316,13 +2382,65 @@ export function QuotesMarket() {
     return set;
   }, [limitReasonMap, limitThemeFilter]);
 
+  // 有搜索词时：向代码表补缺（解决快照缺 ORCL 等仍可搜到）
+  useEffect(() => {
+    const q = query.trim();
+    if (!q || !isLegacyMarket(market) || (market !== 'cn' && market !== 'hk' && market !== 'us')) {
+      setCatalogHits([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const qs = new URLSearchParams({
+            market,
+            q,
+            limit: '80',
+          });
+          const res = await fetch(`/api/cache/symbols/search?${qs}`, { cache: 'no-store' });
+          const data = await res.json();
+          if (cancelled || !data?.ok || !Array.isArray(data.items)) {
+            if (!cancelled) setCatalogHits([]);
+            return;
+          }
+          const hits = (data.items as Array<Record<string, unknown>>).map((item) =>
+            quoteToTopic(
+              itemToQuoteRow({
+                ...item,
+                // 美股代码表多为 ORCL；统一成页面展示码
+                code:
+                  market === 'us'
+                    ? bareTicker(String(item.code || '')).toUpperCase()
+                    : String(item.code || ''),
+                klineSymbol:
+                  String(item.klineSymbol || item.symbol || '') ||
+                  (market === 'us'
+                    ? `us${bareTicker(String(item.code || '')).toUpperCase()}`
+                    : String(item.code || '')),
+              })
+            )
+          );
+          if (!cancelled) setCatalogHits(hits);
+        } catch {
+          if (!cancelled) setCatalogHits([]);
+        }
+      })();
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [query, market]);
+
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
     // 概念/实控人过滤未拿到库反查结果前不落回「仅当前页」，避免假结果
     if (conceptFilters.length && !conceptFilterCodes) return [];
     if (controllerFilter && !controllerFilterCodes) return [];
     if (controllerTypeFilter && !controllerTypeFilterCodes) return [];
-    return rows.filter((r) => {
+
+    const passExtraFilters = (r: TopicRow) => {
       if (conceptFilters.length && conceptFilterCodes) {
         const pure = pureAshareCode(r.code);
         if (!conceptFilterCodes.has(pure)) return false;
@@ -2339,14 +2457,42 @@ export function QuotesMarket() {
         const pure = pureAshareCode(r.code);
         if (!limitThemeCodes.has(pure)) return false;
       }
+      return true;
+    };
+
+    const fromRows = rows.filter((r) => {
+      if (!passExtraFilters(r)) return false;
       if (!q) return true;
-      const code = String(r.code ?? '').toLowerCase();
-      const name = String(r.name ?? '').toLowerCase();
-      const kline = String(r.klineSymbol ?? '').toLowerCase();
-      return code.includes(q) || name.includes(q) || kline.includes(q);
+      return rowMatchesQuery(r, q);
     });
+
+    if (!q) return fromRows;
+
+    // 合并代码表命中：快照没有的标的也显示
+    const seen = new Set(
+      fromRows.map((r) => bareTicker(String(r.code || '')).toUpperCase())
+    );
+    const extras: TopicRow[] = [];
+    for (const hit of catalogHits) {
+      if (!passExtraFilters(hit)) continue;
+      if (!rowMatchesQuery(hit, q)) continue;
+      const key = bareTicker(String(hit.code || '')).toUpperCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      extras.push(hit);
+    }
+
+    const merged = [...fromRows, ...extras];
+    merged.sort((a, b) => {
+      const ra = searchRank(a, q);
+      const rb = searchRank(b, q);
+      if (ra !== rb) return ra - rb;
+      return String(a.code || '').localeCompare(String(b.code || ''), 'en');
+    });
+    return merged;
   }, [
     rows,
+    catalogHits,
     query,
     conceptFilters,
     conceptFilterCodes,
@@ -3129,7 +3275,7 @@ export function QuotesMarket() {
                   setQuery(e.target.value);
                   setPage(1);
                 }}
-                placeholder="搜索代码/名称"
+                placeholder="模糊搜索代码/中文名"
               />
               {renderConceptFilterBar()}
               <button
