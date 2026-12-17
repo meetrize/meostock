@@ -56,6 +56,29 @@ def normalize_symbol(raw: str) -> dict[str, str]:
         code = s[4:].strip().upper()
         return {"market": "futures", "symbol": code, "display": f"fut:{code}"}
 
+    if re.match(r"^sge:", s, re.I):
+        code = s[4:].strip().upper()
+        return {"market": "sge", "symbol": code, "display": f"sge:{code}"}
+
+    if re.match(r"^xau:", s, re.I):
+        code = s[4:].strip().upper() or "XAU"
+        return {"market": "xau", "symbol": code, "display": f"xau:{code}"}
+
+    if re.match(r"^xag:", s, re.I):
+        code = s[4:].strip().upper() or "XAG"
+        return {"market": "xag", "symbol": code, "display": f"xag:{code}"}
+
+    # 国际现货黄金/白银（无前缀时）
+    if re.fullmatch(r"(?i)XAU|XAUUSD", s):
+        return {"market": "xau", "symbol": "XAU", "display": "xau:XAU"}
+    if re.fullmatch(r"(?i)XAG|XAGUSD", s):
+        return {"market": "xag", "symbol": "XAG", "display": "xag:XAG"}
+
+    # 上金所常见现货码（无前缀时）
+    if re.fullmatch(r"(?i)AU9999|AUTD|SHAU|AG9999|PT9995|PD9995", s):
+        code = s.upper()
+        return {"market": "sge", "symbol": code, "display": f"sge:{code}"}
+
     low = s.lower()
     if low.startswith("us"):
         ticker = s[2:].upper()
@@ -190,14 +213,16 @@ _EM_KLINE_HOSTS = (
     "push2his.eastmoney.com",
 )
 
-# trends2 另备 push2 / 33 节点（竞价 iscr=1 常用）
+# trends2：优先 push2 实时节点（his 节点对本机常掐断）
 _EM_TRENDS_HOSTS = (
+    "push2.eastmoney.com",
+    "82.push2.eastmoney.com",
+    "7.push2.eastmoney.com",
+    "push2delay.eastmoney.com",
     "33.push2his.eastmoney.com",
     "82.push2his.eastmoney.com",
     "63.push2his.eastmoney.com",
     "push2his.eastmoney.com",
-    "push2delay.eastmoney.com",
-    "push2.eastmoney.com",
     "91.push2his.eastmoney.com",
 )
 
@@ -1823,6 +1848,290 @@ def fetch_futures_bars(symbol: str, period: str) -> tuple[list[dict[str, Any]], 
     raise RuntimeError("futures kline failed: " + " | ".join(errors))
 
 
+def _fetch_sge_trends_raw(secid: str, *, ndays: int = 5) -> tuple[list[str], str]:
+    """东财 trends2 原始分时行（优先 push2）。"""
+    days = max(1, min(int(ndays or 1), 5))
+    params = {
+        "secid": secid,
+        "fields1": "f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13",
+        "fields2": "f51,f53,f56,f58",
+        "ndays": str(days),
+        "iscr": "0",
+        "ut": "fa5fd1943c7b386f172d6893dbfba10b",
+    }
+    qs = urllib.parse.urlencode(params)
+    last_err: Exception | None = None
+    data: dict[str, Any] | None = None
+    for host in _EM_TRENDS_HOSTS:
+        url = f"https://{host}/api/qt/stock/trends2/get?{qs}"
+        try:
+            data = _http_json(url, timeout=8.0)
+            break
+        except (
+            urllib.error.URLError,
+            TimeoutError,
+            OSError,
+            json.JSONDecodeError,
+            ValueError,
+        ) as e:
+            last_err = e
+            time.sleep(0.08)
+            continue
+    if data is None:
+        raise RuntimeError(f"eastmoney sge trends2 failed: {last_err}")
+    body = data.get("data") if isinstance(data.get("data"), dict) else {}
+    name = str((body or {}).get("name") or secid)
+    trends = (body or {}).get("trends") if isinstance(body, dict) else None
+    if not isinstance(trends, list):
+        return [], name
+    return [str(x) for x in trends], name
+
+
+def _sge_trends_to_daily_bars(trends: list[str]) -> list[dict[str, Any]]:
+    """分时点（time,price,vol,avg）聚合成日 K。"""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    tz = ZoneInfo("Asia/Shanghai")
+    by_day: dict[str, dict[str, Any]] = {}
+    for row in trends:
+        parts = str(row).split(",")
+        if len(parts) < 2:
+            continue
+        try:
+            dt = datetime.strptime(parts[0][:16], "%Y-%m-%d %H:%M").replace(tzinfo=tz)
+            price = float(parts[1])
+        except (TypeError, ValueError):
+            continue
+        if price <= 0:
+            continue
+        day = dt.strftime("%Y-%m-%d")
+        vol = 0.0
+        try:
+            if len(parts) > 2 and parts[2] not in ("", "-"):
+                vol = float(parts[2])
+        except (TypeError, ValueError):
+            vol = 0.0
+        cur = by_day.get(day)
+        if cur is None:
+            by_day[day] = {
+                "timestamp": int(
+                    dt.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+                    * 1000
+                ),
+                "open": price,
+                "high": price,
+                "low": price,
+                "close": price,
+                "volume": vol,
+            }
+        else:
+            cur["high"] = max(float(cur["high"]), price)
+            cur["low"] = min(float(cur["low"]), price)
+            cur["close"] = price
+            cur["volume"] = float(cur.get("volume") or 0) + vol
+    return sorted(by_day.values(), key=lambda b: int(b["timestamp"]))
+
+
+def fetch_sge_bars(symbol: str, period: str) -> tuple[list[dict[str, Any]], str, str]:
+    """上金所现货 K 线：东财日 K 主；his 不可用时用 trends2 近几日聚合兜底。"""
+    code = (symbol or "").strip().upper()
+    if not code:
+        raise ValueError("empty sge symbol")
+    secid = f"118.{code}"
+    period = period if period in ("1d", "1w", "1M", "1m", "5m", "15m", "30m", "60m") else "1d"
+    errors: list[str] = []
+
+    try:
+        bars, name = _fetch_em_bars_by_secid(
+            secid,
+            period,
+            day_tz="Asia/Shanghai",
+            minute_tz="Asia/Shanghai",
+            daily_open_hm=(9, 0),
+            timeout=6.0,
+            lmt=500,
+        )
+        if bars:
+            return bars, name or code, "eastmoney"
+        errors.append("eastmoney: empty")
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"eastmoney: {e}")
+
+    # his 常被掐：用 push2 trends2 聚合日线（最多约 5 个交易日）
+    if period in ("1d", "1w", "1M"):
+        try:
+            trends, name = _fetch_sge_trends_raw(secid, ndays=5)
+            bars = _sge_trends_to_daily_bars(trends)
+            if bars:
+                return bars, name or code, "eastmoney-trends"
+            errors.append("trends2: empty")
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"trends2: {e}")
+
+        # 再退一步：用本地 sge 快照拼一根日 K，保证 Portal 标题价可用时面积不至于全空
+        try:
+            from cache import models as _models
+
+            snap = _models.read_snapshot("sge", codes=[code], slim=False) or []
+            row = next((r for r in snap if str(r.get("code") or "").upper() == code), None)
+            price = float((row or {}).get("price") or 0)
+            if price > 0:
+                from datetime import datetime
+                from zoneinfo import ZoneInfo
+
+                day = datetime.now(ZoneInfo("Asia/Shanghai")).replace(
+                    hour=0, minute=0, second=0, microsecond=0
+                )
+                open_p = float(row.get("open") or price)
+                high_p = float(row.get("high") or price)
+                low_p = float(row.get("low") or price)
+                bar = {
+                    "timestamp": int(day.timestamp() * 1000),
+                    "open": open_p,
+                    "high": high_p,
+                    "low": low_p,
+                    "close": price,
+                    "volume": float(row.get("volume") or 0),
+                }
+                return [bar], str(row.get("name") or code), "sge-snapshot"
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"snapshot: {e}")
+
+    raise RuntimeError("sge kline failed: " + " | ".join(errors))
+
+
+_SPOT_METAL_NAMES = {"XAU": "现货黄金", "XAG": "现货白银"}
+_SPOT_METAL_ALIASES = {
+    "XAUUSD": "XAU",
+    "GOLD": "XAU",
+    "XAGUSD": "XAG",
+    "SILVER": "XAG",
+}
+
+
+def _fetch_spot_metal_bars_sina(
+    symbol: str, *, default_name: str
+) -> tuple[list[dict[str, Any]], str]:
+    """新浪 GlobalFuturesDaily：XAU/XAG 伦敦现货日 K（dict 行）。"""
+    code = (symbol or "").strip().upper()
+    code = _SPOT_METAL_ALIASES.get(code, code)
+    url = (
+        "https://stock2.finance.sina.com.cn/futures/api/json.php/"
+        f"GlobalFuturesService.getGlobalFuturesDailyKLine?symbol={urllib.parse.quote(code)}"
+    )
+    raw = _http_text(url, timeout=15.0, referer="https://finance.sina.com.cn/")
+    name = _SPOT_METAL_NAMES.get(code, default_name)
+    if not raw or raw.strip() in ("null", "[]"):
+        return [], name
+    data = json.loads(raw)
+    if not isinstance(data, list):
+        return [], name
+    bars: list[dict[str, Any]] = []
+    for row_v in data:
+        if isinstance(row_v, dict):
+            day = str(row_v.get("date") or "")
+            bar = _parse_day_bar(
+                day,
+                row_v.get("open"),
+                row_v.get("high"),
+                row_v.get("low"),
+                row_v.get("close"),
+                row_v.get("volume") or 0,
+            )
+        elif isinstance(row_v, (list, tuple)) and len(row_v) >= 5:
+            day = str(row_v[0] or "")
+            bar = _parse_day_bar(
+                day,
+                row_v[1],
+                row_v[2],
+                row_v[3],
+                row_v[4],
+                row_v[5] if len(row_v) > 5 else 0,
+            )
+        else:
+            continue
+        if bar:
+            bars.append(bar)
+    bars.sort(key=lambda b: b["timestamp"])
+    return bars[-500:], name
+
+
+def _fetch_spot_metal_bars(
+    *,
+    market: str,
+    symbol: str,
+    period: str,
+    default_code: str,
+    default_name: str,
+) -> tuple[list[dict[str, Any]], str, str]:
+    code = (symbol or default_code).strip().upper() or default_code
+    code = _SPOT_METAL_ALIASES.get(code, code)
+    period = period if period in ("1d", "1w", "1M", "1m", "5m", "15m", "30m", "60m") else "1d"
+    errors: list[str] = []
+
+    if period in ("1d", "1w", "1M"):
+        try:
+            bars, name = _fetch_spot_metal_bars_sina(code, default_name=default_name)
+            if bars:
+                return bars, name, "sina-global"
+            errors.append("sina-global: empty")
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"sina-global: {e}")
+
+        try:
+            from cache import models as _models
+
+            snap = _models.read_snapshot(market, codes=[code], slim=False) or []
+            row = next((r for r in snap if str(r.get("code") or "").upper() == code), None)
+            price = float((row or {}).get("price") or 0)
+            if price > 0:
+                from datetime import datetime
+                from zoneinfo import ZoneInfo
+
+                day = datetime.now(ZoneInfo("UTC")).replace(
+                    hour=0, minute=0, second=0, microsecond=0
+                )
+                open_p = float(row.get("open") or price)
+                high_p = float(row.get("high") or price)
+                low_p = float(row.get("low") or price)
+                bar = {
+                    "timestamp": int(day.timestamp() * 1000),
+                    "open": open_p,
+                    "high": high_p,
+                    "low": low_p,
+                    "close": price,
+                    "volume": float(row.get("volume") or 0),
+                }
+                return [bar], str(row.get("name") or default_name), f"{market}-snapshot"
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"snapshot: {e}")
+
+    raise RuntimeError(f"{market} kline failed: " + " | ".join(errors or ["unsupported period"]))
+
+
+def fetch_xau_bars(symbol: str, period: str) -> tuple[list[dict[str, Any]], str, str]:
+    """国际现货黄金 XAU：新浪 GlobalFuturesDaily 主；快照拼一根日 K 兜底。"""
+    return _fetch_spot_metal_bars(
+        market="xau",
+        symbol=symbol,
+        period=period,
+        default_code="XAU",
+        default_name="现货黄金",
+    )
+
+
+def fetch_xag_bars(symbol: str, period: str) -> tuple[list[dict[str, Any]], str, str]:
+    """国际现货白银 XAG：新浪 GlobalFuturesDaily 主；快照拼一根日 K 兜底。"""
+    return _fetch_spot_metal_bars(
+        market="xag",
+        symbol=symbol,
+        period=period,
+        default_code="XAG",
+        default_name="现货白银",
+    )
+
+
 def fetch_kline_bars(norm: dict[str, str], period: str) -> tuple[list[dict[str, Any]], str, str]:
     """
     返回 (bars, name, source)。
@@ -1848,6 +2157,15 @@ def fetch_kline_bars(norm: dict[str, str], period: str) -> tuple[list[dict[str, 
 
     if market == "futures":
         return fetch_futures_bars(symbol, period)
+
+    if market == "sge":
+        return fetch_sge_bars(symbol, period)
+
+    if market == "xau":
+        return fetch_xau_bars(symbol, period)
+
+    if market == "xag":
+        return fetch_xag_bars(symbol, period)
 
     raise ValueError(f"unsupported market: {market}")
 
@@ -1922,7 +2240,7 @@ def patch_daily_live_bar(
         return bars, None, False
     market = (norm.get("market") or "").lower()
     symbol = norm.get("symbol") or ""
-    if market not in ("cn", "hk", "us", "yf", "futures") or not symbol:
+    if market not in ("cn", "hk", "us", "yf", "futures", "sge", "xau", "xag") or not symbol:
         return bars, None, False
 
     before_sig = _bar_sig(bars[-1], len(bars))
@@ -1958,6 +2276,36 @@ def patch_daily_live_bar(
         yf_sym = norm.get("yf_symbol") or symbol
         try:
             fresh, fname = fetch_yf_bars(yf_sym, "1d")
+        except Exception:
+            return bars, None, False
+        if not fresh:
+            return bars, None, False
+        name = fname or None
+        out, changed = merge_recent_daily_bars(bars, fresh, tail=12)
+        return out, name, changed
+    elif market == "sge":
+        try:
+            fresh, fname, _src = fetch_sge_bars(symbol, "1d")
+        except Exception:
+            return bars, None, False
+        if not fresh:
+            return bars, None, False
+        name = fname or None
+        out, changed = merge_recent_daily_bars(bars, fresh, tail=12)
+        return out, name, changed
+    elif market == "xau":
+        try:
+            fresh, fname, _src = fetch_xau_bars(symbol, "1d")
+        except Exception:
+            return bars, None, False
+        if not fresh:
+            return bars, None, False
+        name = fname or None
+        out, changed = merge_recent_daily_bars(bars, fresh, tail=12)
+        return out, name, changed
+    elif market == "xag":
+        try:
+            fresh, fname, _src = fetch_xag_bars(symbol, "1d")
         except Exception:
             return bars, None, False
         if not fresh:

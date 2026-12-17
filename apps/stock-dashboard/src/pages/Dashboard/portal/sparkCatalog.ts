@@ -29,6 +29,35 @@ function fut(type: string, code: string, name: string): SparkPanelDef {
   };
 }
 
+/** 上金所现货（东财 118.*） */
+function sge(type: string, code: string, name: string): SparkPanelDef {
+  return {
+    type,
+    name,
+    market: 'sge',
+    code,
+    klineSymbol: `sge:${code}`,
+    group: 'metals',
+  };
+}
+
+/** 国际现货贵金属（东财 122.* / 新浪 hf_*） */
+function spotMetal(
+  type: string,
+  market: 'xau' | 'xag',
+  code: string,
+  name: string
+): SparkPanelDef {
+  return {
+    type,
+    name,
+    market,
+    code,
+    klineSymbol: `${market}:${code}`,
+    group: 'metals',
+  };
+}
+
 export const SPARK_PANELS = [
   yf('spark.dji', 'yf:US', '^DJI', '道指', 'global'),
   yf('spark.ixic', 'yf:US', '^IXIC', '纳指', 'global'),
@@ -52,8 +81,11 @@ export const SPARK_PANELS = [
   fut('spark.fut.icm', 'ICM', '中证500期'),
   fut('spark.fut.imm', 'IMM', '中证1000期'),
 
-  yf('spark.gc', 'yf:METALS', 'GC=F', '黄金', 'metals'),
-  yf('spark.si', 'yf:METALS', 'SI=F', '白银', 'metals'),
+  spotMetal('spark.au9999', 'xau', 'XAU', '现货黄金'),
+  spotMetal('spark.xag', 'xag', 'XAG', '现货白银'),
+  sge('spark.sge.au9999', 'AU9999', '黄金9999'),
+  yf('spark.gc', 'yf:METALS', 'GC=F', 'COMEX黄金', 'metals'),
+  yf('spark.si', 'yf:METALS', 'SI=F', 'COMEX白银', 'metals'),
   yf('spark.cl', 'yf:METALS', 'CL=F', 'WTI原油', 'metals'),
   yf('spark.bz', 'yf:METALS', 'BZ=F', '布伦特', 'metals'),
   yf('spark.hg', 'yf:METALS', 'HG=F', '铜', 'metals'),
@@ -100,3 +132,9 @@ export const DEFAULT_GLOBAL_SPARK_TYPES: SparkWidgetType[] = SPARK_PANELS.filter
 export const DEFAULT_FUTURES_SPARK_TYPES: SparkWidgetType[] = SPARK_PANELS.filter(
   (p) => p.group === 'futures'
 ).map((p) => p.type);
+
+/** 默认展示的贵金属：国际现货黄金/白银（伦敦金银/美元） */
+export const DEFAULT_METALS_SPARK_TYPES: SparkWidgetType[] = [
+  'spark.au9999',
+  'spark.xag',
+];

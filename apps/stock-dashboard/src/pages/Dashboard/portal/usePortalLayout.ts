@@ -141,6 +141,68 @@ function ensureMacroRatesOnce(state: PortalPersistedState): PortalPersistedState
   return changed ? { ...state, presets } : state;
 }
 
+function ensureSparkOnce(
+  state: PortalPersistedState,
+  opts: {
+    flag: string;
+    type: 'spark.au9999' | 'spark.xag';
+    id: string;
+  }
+): PortalPersistedState {
+  const { flag, type, id } = opts;
+  try {
+    if (localStorage.getItem(flag) === '1') return state;
+  } catch {
+    /* ignore */
+  }
+  const catalog = WIDGET_CATALOG[type];
+  if (!catalog) return state;
+  let changed = false;
+  const presets = state.presets.map((preset) => {
+    if (preset.widgets.some((w) => w.type === type)) return preset;
+    changed = true;
+    const w = catalog.defaultLayout.w;
+    const h = catalog.defaultLayout.h;
+    const pos = findDropPosition(preset.layout, w, h);
+    const layoutItem = applyCatalogConstraints(type, {
+      i: id,
+      x: pos.x,
+      y: pos.y,
+      w,
+      h,
+    });
+    return {
+      ...preset,
+      widgets: [...preset.widgets, { id, type }],
+      layout: [...preset.layout, layoutItem],
+    };
+  });
+  try {
+    localStorage.setItem(flag, '1');
+  } catch {
+    /* ignore */
+  }
+  return changed ? { ...state, presets } : state;
+}
+
+/** 一次性把「现货黄金」(XAU) 面板补进已保存布局；之后尊重用户删除 */
+function ensureSpotGoldOnce(state: PortalPersistedState): PortalPersistedState {
+  return ensureSparkOnce(state, {
+    flag: 'mootdx.portal.ensure.au9999.v2',
+    type: 'spark.au9999',
+    id: 'spark-au9999',
+  });
+}
+
+/** 一次性把「现货白银」(XAG) 面板补进已保存布局；之后尊重用户删除 */
+function ensureSpotSilverOnce(state: PortalPersistedState): PortalPersistedState {
+  return ensureSparkOnce(state, {
+    flag: 'mootdx.portal.ensure.xag.v1',
+    type: 'spark.xag',
+    id: 'spark-xag',
+  });
+}
+
 /** 北向日频净买入已停更：从已持久化布局中移除，避免继续展示误导口径 */
 function stripNorthboundWidget(state: PortalPersistedState): PortalPersistedState {
   let changed = false;
@@ -189,7 +251,9 @@ function normalizeCustomStockWidgets(
 }
 
 function upgradePortalState(state: PortalPersistedState): PortalPersistedState {
-  return normalizeCustomStockWidgets(stripNorthboundWidget(state));
+  return ensureSpotSilverOnce(
+    ensureSpotGoldOnce(normalizeCustomStockWidgets(stripNorthboundWidget(state)))
+  );
 }
 
 function loadState(): PortalPersistedState {

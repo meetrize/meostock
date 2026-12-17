@@ -42,8 +42,10 @@ PORTAL_CURVE_SPECS: list[CurveSpec] = [
     {"type": "spark.fut.icm", "klineSymbol": "fut:ICM", "eodLane": "cn", "name": "中证500期"},
     {"type": "spark.fut.imm", "klineSymbol": "fut:IMM", "eodLane": "cn", "name": "中证1000期"},
     # —— 商品 ——
-    {"type": "spark.gc", "klineSymbol": "yf:GC=F", "eodLane": "us", "name": "黄金"},
-    {"type": "spark.si", "klineSymbol": "yf:SI=F", "eodLane": "us", "name": "白银"},
+    {"type": "spark.au9999", "klineSymbol": "xau:XAU", "eodLane": "us", "name": "现货黄金"},
+    {"type": "spark.xag", "klineSymbol": "xag:XAG", "eodLane": "us", "name": "现货白银"},
+    {"type": "spark.gc", "klineSymbol": "yf:GC=F", "eodLane": "us", "name": "COMEX黄金"},
+    {"type": "spark.si", "klineSymbol": "yf:SI=F", "eodLane": "us", "name": "COMEX白银"},
     {"type": "spark.cl", "klineSymbol": "yf:CL=F", "eodLane": "us", "name": "WTI原油"},
     {"type": "spark.bz", "klineSymbol": "yf:BZ=F", "eodLane": "us", "name": "布伦特"},
     {"type": "spark.hg", "klineSymbol": "yf:HG=F", "eodLane": "us", "name": "铜"},

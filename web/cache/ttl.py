@@ -134,12 +134,17 @@ def is_session_open(market: str, now: datetime | None = None) -> bool:
             return True
         m = "us"
 
-    if m in ("cn", "fund", "index", "futures"):
+    if m in ("xau", "xag"):
+        # 伦敦金/银近 7×24（周末仍有报价窗口），按工作日全天可刷新
+        dt = (now or datetime.now(tz=_SH)).astimezone(_SH)
+        return dt.weekday() < 5
+
+    if m in ("cn", "fund", "index", "futures", "sge"):
         dt = (now or datetime.now(tz=_SH)).astimezone(_SH)
         if dt.weekday() >= 5 or is_cn_holiday(dt.date()):
             return False
         t = dt.time()
-        # 含集合竞价缓冲
+        # 含集合竞价缓冲；上金所另有夜盘，日间窗口先与 A 股对齐
         return _in_window(t, time(9, 15), time(11, 35)) or _in_window(
             t, time(12, 55), time(15, 5)
         )
@@ -173,7 +178,7 @@ def ttl_seconds(mode: str, market: str, now: datetime | None = None) -> float:
     if m.startswith("yf:"):
         boost = {"speed": 1800, "balanced": 600, "realtime": 120}
         return float(boost[mode])
-    if m == "futures":
+    if m in ("futures", "sge", "xau", "xag"):
         boost = {"speed": 900, "balanced": 180, "realtime": 60}
         if is_session_open(market, now):
             return float(boost[mode])

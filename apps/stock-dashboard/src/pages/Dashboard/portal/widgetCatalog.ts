@@ -110,6 +110,13 @@ const SPARK_GROUP_LANE: Record<(typeof SPARK_PANELS)[number]['group'], SourceLan
   rates: 'yfinance',
 };
 
+/** 个别面板覆盖来源轨（现货金/银走目录/东财+新浪） */
+const SPARK_LANE_OVERRIDE: Partial<Record<(typeof SPARK_PANELS)[number]['type'], SourceLane>> = {
+  'spark.au9999': 'lazy-catalog',
+  'spark.xag': 'lazy-catalog',
+  'spark.sge.au9999': 'lazy-catalog',
+};
+
 const indexEntries = Object.fromEntries(
   MAIN_INDEX_PANELS.map((p) => [
     p.type,
@@ -130,10 +137,16 @@ const sparkEntries = Object.fromEntries(
     {
       type: p.type as SparkWidgetType,
       name: p.name,
-      description: `${p.code} · 标题报价 + 面积走势`,
+      description:
+        p.type === 'spark.au9999'
+          ? `${p.code} · 伦敦金/美元 · 东财+新浪报价 + 面积走势`
+          : p.type === 'spark.xag'
+            ? `${p.code} · 伦敦银/美元 · 东财+新浪报价 + 面积走势`
+            : `${p.code} · 标题报价 + 面积走势`,
       group: SPARK_GROUP_TO_CATALOG[p.group],
-      lane: SPARK_GROUP_LANE[p.group],
+      lane: SPARK_LANE_OVERRIDE[p.type] || SPARK_GROUP_LANE[p.group],
       defaultLayout: { ...INDEX_LAYOUT },
+      starred: p.type === 'spark.au9999' || p.type === 'spark.xag' ? true : undefined,
     } satisfies WidgetCatalogEntry,
   ])
 ) as Record<SparkWidgetType, WidgetCatalogEntry>;

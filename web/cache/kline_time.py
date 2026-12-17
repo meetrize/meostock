@@ -22,8 +22,11 @@ def market_day_tz(market: str, symbol: str = "") -> str:
         return "America/New_York"
     if m == "hk":
         return "Asia/Hong_Kong"
-    if m == "futures":
+    if m in ("futures", "sge"):
         return "Asia/Shanghai"
+    if m in ("xau", "xag"):
+        # 伦敦金/银按 UTC 日切对齐新浪 GlobalFuturesDaily
+        return "UTC"
     if m == "yf":
         sym = (symbol or "").upper()
         if sym.endswith(".HK"):

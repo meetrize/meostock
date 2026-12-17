@@ -15,7 +15,7 @@ LANE_META: dict[str, dict[str, str]] = {
 }
 
 EM_SINA_MARKETS = ("cn", "hk", "us")
-LAZY_MARKETS = ("fund", "index", "futures")
+LAZY_MARKETS = ("fund", "index", "futures", "sge", "xau", "xag")
 YF_MARKETS = (
     "yf:METALS",
     "yf:COMMODITIES",

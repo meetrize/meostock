@@ -76,6 +76,15 @@ export function getSessionOpenSpec(market, symbol = "") {
     // 其它 yfinance 标的按美股常规时段
     return { timeZone: "America/New_York", openHour: 9, openMinute: 30, label: "YF≈美股 09:30 ET" };
   }
+  if (m === "XAU") {
+    return { timeZone: "UTC", openHour: 0, openMinute: 0, label: "伦敦金 当日 00:00 UTC" };
+  }
+  if (m === "XAG") {
+    return { timeZone: "UTC", openHour: 0, openMinute: 0, label: "伦敦银 当日 00:00 UTC" };
+  }
+  if (m === "SGE") {
+    return { timeZone: "Asia/Shanghai", openHour: 9, openMinute: 0, label: "上金所 09:00" };
+  }
   // A 股 / 基金 / 指数
   return { timeZone: "Asia/Shanghai", openHour: 9, openMinute: 30, label: "A股 09:30" };
 }

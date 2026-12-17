@@ -37,7 +37,11 @@ export const FUTURES_CURATED: CuratedQuote[] = [
 ];
 
 export const METALS_CURATED: CuratedQuote[] = [
-  { market: 'yf:METALS', code: 'GC=F', name: '黄金' },
+  { market: 'xau', code: 'XAU', name: '现货黄金' },
+  { market: 'xag', code: 'XAG', name: '现货白银' },
+  { market: 'sge', code: 'AU9999', name: '黄金9999' },
+  { market: 'sge', code: 'AUTD', name: '黄金T+D' },
+  { market: 'yf:METALS', code: 'GC=F', name: 'COMEX黄金' },
   { market: 'yf:METALS', code: 'SI=F', name: '白银' },
   { market: 'yf:METALS', code: 'CL=F', name: 'WTI原油' },
   { market: 'yf:METALS', code: 'BZ=F', name: '布伦特' },

@@ -111,23 +111,79 @@ export function createKlineData(sdk = new StockSDK()) {
     return null;
   }
 
+  function resolveXau(input) {
+    const s = String(input || "").trim();
+    if (!s) return null;
+    if (/^xau:/i.test(s)) return { symbol: "XAU", code: "XAU" };
+    if (/^(XAU|XAUUSD)$/i.test(s)) return { symbol: "XAU", code: "XAU" };
+    return null;
+  }
+
+  function resolveXag(input) {
+    const s = String(input || "").trim();
+    if (!s) return null;
+    if (/^xag:/i.test(s)) return { symbol: "XAG", code: "XAG" };
+    if (/^(XAG|XAGUSD)$/i.test(s)) return { symbol: "XAG", code: "XAG" };
+    return null;
+  }
+
+  function resolveSge(input) {
+    let s = String(input || "").trim();
+    if (!s) return null;
+    if (/^sge:/i.test(s)) s = s.slice(4);
+    const code = s.toUpperCase();
+    if (/^(AU9999|AUTD|SHAU|AG9999|PT9995|PD9995)$/.test(code)) {
+      return { symbol: code, code };
+    }
+    return null;
+  }
+
   function resolveMarket(input) {
     if (/^yf:/i.test(String(input || "")) || resolveYf(input)) return "YF";
-    if (resolveFutures(input)) return "FUT";
+    if (/^fut:/i.test(String(input || "")) || resolveFutures(input)) return "FUT";
+    if (resolveXau(input)) return "XAU";
+    if (resolveXag(input)) return "XAG";
+    if (resolveSge(input)) return "SGE";
     return normalizeSymbol(input).market;
   }
 
   function canLoadSymbol(input) {
     const s = String(input || "").trim();
     if (!s) return false;
-    if (/^yf:/i.test(s) || /^fut:/i.test(s)) return true;
-    if (resolveFutures(s) || resolveYf(s)) return true;
+    if (
+      /^yf:/i.test(s) ||
+      /^fut:/i.test(s) ||
+      /^xau:/i.test(s) ||
+      /^xag:/i.test(s) ||
+      /^sge:/i.test(s)
+    ) {
+      return true;
+    }
+    if (
+      resolveXau(s) ||
+      resolveXag(s) ||
+      resolveSge(s) ||
+      resolveFutures(s) ||
+      resolveYf(s)
+    ) {
+      return true;
+    }
     try {
       normalizeSymbol(s);
       return true;
     } catch (_) {
       return false;
     }
+  }
+
+  function toCacheSymbol(input) {
+    const xau = resolveXau(input);
+    if (xau) return "xau:XAU";
+    const xag = resolveXag(input);
+    if (xag) return "xag:XAG";
+    const sge = resolveSge(input);
+    if (sge) return `sge:${sge.symbol}`;
+    return String(input || "").trim();
   }
 
   function toSdkApiSymbol(input, market) {
@@ -162,6 +218,7 @@ export function createKlineData(sdk = new StockSDK()) {
     if (m === "US") return "America/New_York";
     if (m === "HK") return "Asia/Hong_Kong";
     if (m === "YF") return "America/New_York";
+    if (m === "XAU" || m === "XAG") return "UTC";
     return "Asia/Shanghai";
   }
 
@@ -303,6 +360,18 @@ export function createKlineData(sdk = new StockSDK()) {
         },
       };
     }
+    const xau = resolveXau(symbol);
+    if (xau) {
+      return fetchLazyMarketQuote("xau", "XAU", "XAU");
+    }
+    const xag = resolveXag(symbol);
+    if (xag) {
+      return fetchLazyMarketQuote("xag", "XAG", "XAG");
+    }
+    const sge = resolveSge(symbol);
+    if (sge) {
+      return fetchLazyMarketQuote("sge", sge.symbol, "SGE");
+    }
     const market = resolveMarket(symbol);
     const apiSym = toSdkApiSymbol(symbol, market);
     let list;
@@ -319,11 +388,37 @@ export function createKlineData(sdk = new StockSDK()) {
    * @param {string} period
    * @param {{ force?: boolean, localFirst?: boolean }} [opts]
    */
+  async function fetchLazyMarketQuote(marketId, code, marketLabel) {
+    const qs = new URLSearchParams({ market: marketId });
+    const res = await fetch(`/api/cache/snapshot?${qs}`);
+    const data = await res.json().catch(() => ({}));
+    const items = Array.isArray(data.items) ? data.items : [];
+    const want = String(code || "").toUpperCase();
+    const row =
+      items.find((r) => String(r.code || "").toUpperCase() === want) || items[0] || null;
+    if (!row || row.price == null) throw new Error(`${marketLabel} 行情为空`);
+    return {
+      market: marketLabel,
+      quote: {
+        code: String(row.code || code),
+        name: String(row.name || code),
+        price: Number(row.price),
+        change: Number(row.change ?? 0),
+        changePercent: Number(row.changePercent ?? 0),
+        prevClose: row.prevClose != null ? Number(row.prevClose) : undefined,
+        open: row.open != null ? Number(row.open) : undefined,
+        high: row.high != null ? Number(row.high) : undefined,
+        low: row.low != null ? Number(row.low) : undefined,
+        volume: row.volume != null ? Number(row.volume) : undefined,
+      },
+    };
+  }
+
   async function fetchKlineFromCache(symbol, period, opts = {}) {
     const force = !!opts.force;
     const localFirst = !!opts.localFirst;
     const qs = new URLSearchParams({
-      symbol: String(symbol || "").trim(),
+      symbol: toCacheSymbol(symbol),
       period: period === "fs" ? "1m" : period || "1d",
     });
     if (force) qs.set("force", "1");
@@ -335,7 +430,18 @@ export function createKlineData(sdk = new StockSDK()) {
       throw new Error(data.error || "本地 K 线缓存未命中");
     }
     const mkt = String(data.market || "").toUpperCase();
-    const market = mkt === "YF" ? "YF" : mkt === "FUTURES" ? "FUT" : mkt || "CN";
+    const market =
+      mkt === "YF"
+        ? "YF"
+        : mkt === "FUTURES"
+          ? "FUT"
+          : mkt === "XAU"
+            ? "XAU"
+            : mkt === "XAG"
+              ? "XAG"
+              : mkt === "SGE"
+                ? "SGE"
+                : mkt || "CN";
     const out = {
       market,
       bars: dedupeDayLikeBars(data.bars, market, period),
@@ -357,6 +463,15 @@ export function createKlineData(sdk = new StockSDK()) {
       out.market = "FUT";
       if (fut) out.futures = fut;
     }
+    if (out.market === "XAU" || resolveXau(symbol)) {
+      out.market = "XAU";
+    }
+    if (out.market === "XAG" || resolveXag(symbol)) {
+      out.market = "XAG";
+    }
+    if (out.market === "SGE" || resolveSge(symbol)) {
+      out.market = "SGE";
+    }
     return out;
   }
 
@@ -369,7 +484,7 @@ export function createKlineData(sdk = new StockSDK()) {
    */
   async function fetchKlineBefore(symbol, period, beforeTs, opts = {}) {
     const qs = new URLSearchParams({
-      symbol: String(symbol || "").trim(),
+      symbol: toCacheSymbol(symbol),
       period: period === "fs" ? "1m" : period || "1d",
       before_ts: String(Math.floor(Number(beforeTs) || 0)),
       limit: String(Math.max(1, Math.min(Number(opts.limit) || 500, 1000))),
@@ -391,6 +506,9 @@ export function createKlineData(sdk = new StockSDK()) {
 
   async function fetchKlineLegacy(symbol, period) {
     const rawSym = String(symbol || "").trim();
+    if (resolveXau(rawSym) || resolveXag(rawSym) || resolveSge(rawSym)) {
+      throw new Error("现货贵金属请走本地缓存（xau:/xag:/sge:）");
+    }
     if (/^yf:/i.test(rawSym)) {
       const code = rawSym.slice(3);
       const yfPeriod = period === "fs" ? "1m" : period || "1d";
@@ -561,7 +679,11 @@ export function createKlineData(sdk = new StockSDK()) {
     resolveMarket,
     resolveFutures,
     resolveYf,
+    resolveXau,
+    resolveXag,
+    resolveSge,
     canLoadSymbol,
+    toCacheSymbol,
     toSdkApiSymbol,
     toYahooHkSymbol,
     searchFuturesCatalog,

@@ -36,6 +36,24 @@ _EXCHANGE_MID = {
     "GFEX": 225,
 }
 
+# 上海黄金交易所现货（东财 secid 市场号 118）
+_SGE_SECID_MID = 118
+_SGE_CATALOG: tuple[tuple[str, str], ...] = (
+    ("AU9999", "黄金9999"),
+    ("AUTD", "黄金T+D"),
+    ("SHAU", "上海金"),
+)
+
+# 国际现货贵金属（东财 122.* / 新浪 hf_*）
+_XAU_EM_SECID = "122.XAU"
+_XAU_CATALOG: tuple[tuple[str, str], ...] = (
+    ("XAU", "现货黄金"),
+)
+_XAG_EM_SECID = "122.XAG"
+_XAG_CATALOG: tuple[tuple[str, str], ...] = (
+    ("XAG", "现货白银"),
+)
+
 _BROWSER_UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
@@ -193,6 +211,252 @@ def catalog_futures() -> list[dict[str, Any]]:
         row["_exchange"] = str(item.get("exchange") or "SHFE")
         rows.append(row)
     return rows
+
+
+def catalog_sge() -> list[dict[str, Any]]:
+    """上海黄金交易所现货目录（东财 118.*）。"""
+    rows: list[dict[str, Any]] = []
+    for code, name in _SGE_CATALOG:
+        rows.append(
+            _empty_row(code=code, name=name, kline_symbol=f"sge:{code}")
+        )
+    return rows
+
+
+def enrich_sge_quotes(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """东财 ulist 批量补上金所现货报价。"""
+    out = [dict(r) for r in rows]
+    codes = [str(r.get("code") or "").upper() for r in out if r.get("code")]
+    if not codes:
+        return out
+    secids = ",".join(f"{_SGE_SECID_MID}.{c}" for c in codes)
+    params = {
+        "fltt": "2",
+        "secids": secids,
+        "fields": "f2,f3,f4,f5,f12,f14,f15,f16,f17,f18,f47,f48",
+    }
+    url = (
+        "https://push2.eastmoney.com/api/qt/ulist.np/get?"
+        + urllib.parse.urlencode(params)
+    )
+    try:
+        data = _http_json(url, timeout=10.0)
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, ValueError):
+        return out
+    body = data.get("data") if isinstance(data.get("data"), dict) else None
+    diff = body.get("diff") if isinstance(body, dict) else None
+    if not isinstance(diff, list):
+        return out
+    by_code: dict[str, dict[str, Any]] = {}
+    for item in diff:
+        if not isinstance(item, dict):
+            continue
+        code = str(item.get("f12") or "").upper()
+        if not code:
+            continue
+        price = item.get("f2")
+        try:
+            price_f = float(price) if price is not None else None
+        except (TypeError, ValueError):
+            price_f = None
+        if price_f is None or price_f <= 0:
+            continue
+        try:
+            chg = float(item["f4"]) if item.get("f4") is not None else None
+        except (TypeError, ValueError):
+            chg = None
+        try:
+            pct = float(item["f3"]) if item.get("f3") is not None else None
+        except (TypeError, ValueError):
+            pct = None
+        by_code[code] = {
+            "name": str(item.get("f14") or code),
+            "price": price_f,
+            "change": chg,
+            "changePercent": pct,
+            "high": item.get("f15"),
+            "low": item.get("f16"),
+            "open": item.get("f17"),
+            "prevClose": item.get("f18"),
+            "volume": item.get("f47"),
+            "amount": (
+                (float(item["f48"]) / 10000.0)
+                if item.get("f48") not in (None, "", "-")
+                else None
+            ),
+            "quoteReady": True,
+        }
+    for row in out:
+        code = str(row.get("code") or "").upper()
+        patch = by_code.get(code)
+        if patch:
+            row.update(patch)
+    return out
+
+
+def catalog_xau() -> list[dict[str, Any]]:
+    """国际现货黄金 XAU（伦敦金 / 黄金美元）。"""
+    rows: list[dict[str, Any]] = []
+    for code, name in _XAU_CATALOG:
+        rows.append(_empty_row(code=code, name=name, kline_symbol=f"xau:{code}"))
+    return rows
+
+
+def _num_or_none(v: Any) -> float | None:
+    if v is None or v == "" or v == "-":
+        return None
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    if x != x:
+        return None
+    return x
+
+
+def _quote_spot_metal_eastmoney(secid: str, *, fallback_name: str) -> dict[str, Any] | None:
+    """东财 stock/get secid=122.*（价格字段常为 ×100 整数）。"""
+    params = {
+        "secid": secid,
+        "fields": "f43,f44,f45,f46,f57,f58,f60,f169,f170",
+    }
+    url = "https://push2.eastmoney.com/api/qt/stock/get?" + urllib.parse.urlencode(params)
+    try:
+        data = _http_json(url, timeout=8.0)
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, ValueError):
+        return None
+    body = data.get("data") if isinstance(data.get("data"), dict) else None
+    if not isinstance(body, dict):
+        return None
+    price = _num_or_none(body.get("f43"))
+    if price is None or price <= 0:
+        return None
+    # 122.* 外汇/贵金属现货多为 ×100；白银现价约数十美元，也可能已是真实价
+    scale = 100.0 if price >= 500 else 1.0
+    price_f = price / scale
+    prev = _num_or_none(body.get("f60"))
+    prev_f = (prev / scale) if prev is not None else None
+    open_v = _num_or_none(body.get("f46"))
+    high_v = _num_or_none(body.get("f44"))
+    low_v = _num_or_none(body.get("f45"))
+    chg = _num_or_none(body.get("f169"))
+    pct = _num_or_none(body.get("f170"))
+    return {
+        "name": str(body.get("f58") or fallback_name),
+        "price": price_f,
+        "change": (chg / scale) if chg is not None else None,
+        "changePercent": (pct / 100.0) if pct is not None and abs(pct) > 20 else pct,
+        "high": (high_v / scale) if high_v is not None else None,
+        "low": (low_v / scale) if low_v is not None else None,
+        "open": (open_v / scale) if open_v is not None else None,
+        "prevClose": prev_f,
+        "quoteReady": True,
+    }
+
+
+def _quote_spot_metal_sina(hf_code: str, *, fallback_name: str) -> dict[str, Any] | None:
+    """新浪 hf_XAU / hf_XAG 实时报价兜底。"""
+    url = f"https://hq.sinajs.cn/list=hf_{hf_code}"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": _BROWSER_UA,
+            "Referer": "https://finance.sina.com.cn/",
+            "Accept": "*/*",
+        },
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8.0) as resp:
+            raw = resp.read().decode("gbk", errors="replace")
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return None
+    m = None
+    if '"' in raw:
+        try:
+            m = raw.split('"', 2)[1]
+        except IndexError:
+            m = None
+    if not m:
+        return None
+    parts = m.split(",")
+    if len(parts) < 9:
+        return None
+    price = _num_or_none(parts[0])
+    if price is None or price <= 0:
+        return None
+    prev = _num_or_none(parts[7])
+    open_v = _num_or_none(parts[8])
+    high_v = _num_or_none(parts[4]) if len(parts) > 4 else None
+    low_v = _num_or_none(parts[5]) if len(parts) > 5 else None
+    chg = (price - prev) if prev is not None else None
+    pct = ((chg / prev) * 100.0) if chg is not None and prev else None
+    name = parts[13].strip() if len(parts) > 13 and parts[13].strip() else fallback_name
+    return {
+        "name": name,
+        "price": price,
+        "change": chg,
+        "changePercent": pct,
+        "high": high_v,
+        "low": low_v,
+        "open": open_v,
+        "prevClose": prev,
+        "quoteReady": True,
+    }
+
+
+def _quote_xau_eastmoney() -> dict[str, Any] | None:
+    return _quote_spot_metal_eastmoney(_XAU_EM_SECID, fallback_name="现货黄金")
+
+
+def _quote_xau_sina() -> dict[str, Any] | None:
+    return _quote_spot_metal_sina("XAU", fallback_name="现货黄金")
+
+
+def enrich_xau_quotes(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """国际现货黄金：东财 122.XAU 主，新浪 hf_XAU 兜底。"""
+    out = [dict(r) for r in rows]
+    if not out:
+        return out
+    patch = _quote_xau_eastmoney() or _quote_xau_sina()
+    if not patch:
+        return out
+    for row in out:
+        if str(row.get("code") or "").upper() != "XAU":
+            continue
+        keep_name = str(row.get("name") or "").strip()
+        row.update(patch)
+        if keep_name:
+            row["name"] = keep_name
+    return out
+
+
+def catalog_xag() -> list[dict[str, Any]]:
+    """国际现货白银 XAG（伦敦银 / 白银美元）。"""
+    rows: list[dict[str, Any]] = []
+    for code, name in _XAG_CATALOG:
+        rows.append(_empty_row(code=code, name=name, kline_symbol=f"xag:{code}"))
+    return rows
+
+
+def enrich_xag_quotes(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """国际现货白银：东财 122.XAG 主，新浪 hf_XAG 兜底。"""
+    out = [dict(r) for r in rows]
+    if not out:
+        return out
+    patch = _quote_spot_metal_eastmoney(_XAG_EM_SECID, fallback_name="现货白银") or _quote_spot_metal_sina(
+        "XAG", fallback_name="现货白银"
+    )
+    if not patch:
+        return out
+    for row in out:
+        if str(row.get("code") or "").upper() != "XAG":
+            continue
+        keep_name = str(row.get("name") or "").strip()
+        row.update(patch)
+        if keep_name:
+            row["name"] = keep_name
+    return out
 
 
 def _http_json(url: str, *, timeout: float = 12.0) -> dict[str, Any]:

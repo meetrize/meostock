@@ -39,6 +39,8 @@ const SPARK_EOD_OVERRIDE: Partial<Record<string, PortalEodLane>> = {
   'spark.gdaxi': 'eu',
   'spark.ftse': 'eu',
   'spark.stoxx50e': 'eu',
+  'spark.au9999': 'us',
+  'spark.xag': 'us',
 };
 
 function sparkEodLane(p: SparkPanelDef): PortalEodLane {

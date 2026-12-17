@@ -14,9 +14,15 @@ from cache.providers.em_snapshot import fetch_market_snapshot
 from cache.providers.lazy_markets import (
     catalog_futures,
     catalog_index,
+    catalog_sge,
+    catalog_xag,
+    catalog_xau,
     catalog_yf,
     enrich_futures_quotes,
     enrich_index_quotes,
+    enrich_sge_quotes,
+    enrich_xag_quotes,
+    enrich_xau_quotes,
     enrich_yf_quotes,
     fetch_fund_snapshot,
     merge_keep_quotes,
@@ -34,6 +40,9 @@ _ALL_SYNC_MARKETS: tuple[str, ...] = (
     "hk",
     "us",
     "futures",
+    "sge",
+    "xau",
+    "xag",
     "fund",
     "index",
     "yf:METALS",
@@ -51,6 +60,9 @@ _MARKET_LABELS = {
     "hk": "港股",
     "us": "美股",
     "futures": "期货",
+    "sge": "上金所现货",
+    "xau": "现货黄金XAU",
+    "xag": "现货白银XAG",
     "fund": "基金",
     "index": "指数",
     "yf:METALS": "贵金属/能源",
@@ -574,6 +586,62 @@ def _run_sync(market: str, *, force: bool = False) -> dict[str, Any]:
                 rows = merge_keep_quotes(enriched, prev)
                 got = sum(1 for r in rows if r.get("price") is not None)
                 source = "eastmoney" if got else "static"
+            n = models.replace_snapshot(market, rows, source=source)
+            if progress_cb:
+                progress_cb(n, n)
+        elif market == "sge":
+            prev = models.read_snapshot(market)
+            base = catalog_sge()
+            if track:
+                _job_expected[market] = max(len(base), 1)
+            if progress_cb:
+                progress_cb(0, len(base))
+            ready_n = sum(1 for r in prev if r.get("quoteReady") and r.get("price") is not None)
+            if not force and prev and ready_n >= max(1, int(len(prev) * 0.5)):
+                rows = merge_keep_quotes(base, prev)
+                source = "cache+static"
+            else:
+                try:
+                    enriched = enrich_sge_quotes(base)
+                except Exception:
+                    enriched = base
+                rows = merge_keep_quotes(enriched, prev)
+                got = sum(1 for r in rows if r.get("price") is not None)
+                source = "eastmoney" if got else "static"
+            n = models.replace_snapshot(market, rows, source=source)
+            if progress_cb:
+                progress_cb(n, n)
+        elif market == "xau":
+            prev = models.read_snapshot(market)
+            base = catalog_xau()
+            if track:
+                _job_expected[market] = max(len(base), 1)
+            if progress_cb:
+                progress_cb(0, len(base))
+            try:
+                enriched = enrich_xau_quotes(base)
+            except Exception:
+                enriched = base
+            rows = merge_keep_quotes(enriched, prev)
+            got = sum(1 for r in rows if r.get("price") is not None)
+            source = "eastmoney/sina" if got else ("cache+static" if prev else "static")
+            n = models.replace_snapshot(market, rows, source=source)
+            if progress_cb:
+                progress_cb(n, n)
+        elif market == "xag":
+            prev = models.read_snapshot(market)
+            base = catalog_xag()
+            if track:
+                _job_expected[market] = max(len(base), 1)
+            if progress_cb:
+                progress_cb(0, len(base))
+            try:
+                enriched = enrich_xag_quotes(base)
+            except Exception:
+                enriched = base
+            rows = merge_keep_quotes(enriched, prev)
+            got = sum(1 for r in rows if r.get("price") is not None)
+            source = "eastmoney/sina" if got else ("cache+static" if prev else "static")
             n = models.replace_snapshot(market, rows, source=source)
             if progress_cb:
                 progress_cb(n, n)

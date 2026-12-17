@@ -6,6 +6,7 @@ import { MAIN_INDEX_PANELS } from './indexCatalog';
 import {
   DEFAULT_FUTURES_SPARK_TYPES,
   DEFAULT_GLOBAL_SPARK_TYPES,
+  DEFAULT_METALS_SPARK_TYPES,
 } from './sparkCatalog';
 import { applyCatalogConstraints } from './widgetCatalog';
 import type {
@@ -55,10 +56,17 @@ export function createDefaultWatchPreset(): PortalPreset {
 
   const afterFutY =
     futStartY + Math.ceil(DEFAULT_FUTURES_SPARK_TYPES.length / 6) * sparkH;
+  const metalsParts = DEFAULT_METALS_SPARK_TYPES.map((t, i) => {
+    const row = Math.floor(i / 6);
+    const col = i % 6;
+    return item(`spark-${t}`, t, col * 2, afterFutY + row * sparkH, 2, sparkH);
+  });
+  const afterMetalsY =
+    afterFutY + Math.ceil(DEFAULT_METALS_SPARK_TYPES.length / 6) * sparkH;
 
   const macroH = 5;
   const stripH = 3;
-  const macroY = afterFutY;
+  const macroY = afterMetalsY;
   const stripY = macroY + macroH;
   const listsY = stripY + stripH;
 
@@ -73,6 +81,7 @@ export function createDefaultWatchPreset(): PortalPreset {
     item('stat-margin', 'stat.margin', 10, statsY, 2, 2),
     ...globalParts,
     ...futParts,
+    ...metalsParts,
     item('macro-rates', 'macro.rates', 0, macroY, 12, macroH),
     item('strip-rates', 'strip.rates', 0, stripY, 6, stripH),
     item('strip-fx', 'strip.fx', 6, stripY, 6, stripH),

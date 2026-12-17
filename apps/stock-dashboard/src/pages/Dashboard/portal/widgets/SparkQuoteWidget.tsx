@@ -43,7 +43,7 @@ function sameCode(a: string, b: string): boolean {
   const na = normalizeStockCode(a) || a;
   const nb = normalizeStockCode(b) || b;
   if (na.toLowerCase() === nb.toLowerCase()) return true;
-  const strip = (s: string) => s.replace(/^(yf:|fut:)/i, '');
+  const strip = (s: string) => s.replace(/^(yf:|fut:|sge:|xau:|xag:)/i, '');
   return strip(na).toUpperCase() === strip(nb).toUpperCase();
 }
 

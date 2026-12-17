@@ -24,7 +24,16 @@ export function laneOf(marketId: string): SourceLane {
   if (m.toLowerCase().startsWith('yf:')) return 'yfinance';
   const low = m.toLowerCase();
   if (low === 'cn' || low === 'hk' || low === 'us') return 'em-sina';
-  if (low === 'fund' || low === 'index' || low === 'futures') return 'lazy-catalog';
+  if (
+    low === 'fund' ||
+    low === 'index' ||
+    low === 'futures' ||
+    low === 'sge' ||
+    low === 'xau' ||
+    low === 'xag'
+  ) {
+    return 'lazy-catalog';
+  }
   return 'placeholder';
 }
 
@@ -33,7 +42,7 @@ export function marketsForLane(lane: SourceLane): string[] {
     case 'em-sina':
       return ['cn', 'hk', 'us'];
     case 'lazy-catalog':
-      return ['fund', 'index', 'futures'];
+      return ['fund', 'index', 'futures', 'sge', 'xau', 'xag'];
     case 'yfinance':
       return [
         'yf:METALS',
